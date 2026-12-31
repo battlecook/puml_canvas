@@ -2,6 +2,9 @@ import 'package:flutter/painting.dart';
 
 import 'colors.dart' as text_colors;
 
+/// One declaration with the selectors it is nested in, outermost first.
+typedef StyleRule = ({List<String> path, String property, String value});
+
 /// Declarations collected from PlantUML `<style>` blocks.
 ///
 /// Selectors nest (`ganttDiagram { task { FontColor red } }`); every
@@ -9,7 +12,14 @@ import 'colors.dart' as text_colors;
 class StyleSheet {
   final Map<String, String> _declarations = {};
 
-  bool get isEmpty => _declarations.isEmpty;
+  /// In the order they were written, with lower-cased selectors.
+  final rules = <StyleRule>[];
+
+  bool get isEmpty => rules.isEmpty;
+
+  /// Adds a rule that every declaration of a `<style>` block overrides.
+  void addDefault(List<String> path, String property, String value) => rules
+      .insert(0, (path: path, property: property.toLowerCase(), value: value));
 
   /// Adds the declarations of one `<style>` body (without the tags).
   /// Later declarations win over earlier ones.
@@ -30,8 +40,20 @@ class StyleSheet {
             for (final name in step.split(',')) '$key${name.trim()}.'
         ];
       }
+      final property = m.group(1)!.toLowerCase(), value = m.group(2)!.trim();
       for (final key in keys) {
-        _declarations['$key${m.group(1)!.toLowerCase()}'] = m.group(2)!.trim();
+        _declarations['$key$property'] = value;
+      }
+      var paths = [<String>[]];
+      for (final step in path) {
+        paths = [
+          for (final outer in paths)
+            for (final name in step.split(','))
+              [...outer, ...name.trim().split(RegExp(r'\s+'))]
+        ];
+      }
+      for (final path in paths) {
+        rules.add((path: path, property: property, value: value));
       }
     }
 

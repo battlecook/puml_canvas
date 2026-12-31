@@ -79,12 +79,8 @@ void main() {
       // The 20 PlantUML message arrow head/tail combos the user-supplied
       // repro covers. Each entry is (arrow, head, direction, tailDecoration).
       // The line style is implicitly solid for all of these.
-      const cases = <(
-        String,
-        ArrowHead,
-        MessageDirection,
-        EndpointDecoration?
-      )>[
+      const cases =
+          <(String, ArrowHead, MessageDirection, EndpointDecoration?)>[
         ('->', ArrowHead.filled, MessageDirection.forward, null),
         ('->>', ArrowHead.open, MessageDirection.forward, null),
         ('-\\', ArrowHead.open, MessageDirection.forward, null),
@@ -621,8 +617,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
             isEmpty);
         // The 21 arrow rows must NOT introduce extra participants — only
         // `a` and `b` should appear in declaration order.
-        expect(d.participantsInOrder().map((p) => p.alias).toList(),
-            ['a', 'b']);
+        expect(
+            d.participantsInOrder().map((p) => p.alias).toList(), ['a', 'b']);
       });
     });
 
@@ -854,8 +850,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         // Bidirectional arrows collapse — none should survive.
         expect(ms.where((m) => m.direction == MessageDirection.bidirectional),
             isEmpty);
-        expect(d.participantsInOrder().map((p) => p.alias).toList(),
-            ['a', 'b']);
+        expect(
+            d.participantsInOrder().map((p) => p.alias).toList(), ['a', 'b']);
       });
     });
 
@@ -928,7 +924,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
             lineStyle: LineStyle.solid);
       });
 
-      test('o<->o] : bidirectional with circle decorations + edge lost → forward',
+      test(
+          'o<->o] : bidirectional with circle decorations + edge lost → forward',
           () {
         expectEdgeLost(decode('o<->o]'),
             head: ArrowHead.openCircle,
@@ -971,8 +968,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         }
         expect(ms.where((m) => m.direction == MessageDirection.bidirectional),
             isEmpty);
-        expect(d.participantsInOrder().map((p) => p.alias).toList(),
-            ['a', 'b']);
+        expect(
+            d.participantsInOrder().map((p) => p.alias).toList(), ['a', 'b']);
       });
     });
 
@@ -1190,8 +1187,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         }
         expect(ms.where((m) => m.direction == MessageDirection.bidirectional),
             isEmpty);
-        expect(d.participantsInOrder().map((p) => p.alias).toList(),
-            ['a', 'b']);
+        expect(
+            d.participantsInOrder().map((p) => p.alias).toList(), ['a', 'b']);
       });
     });
 
@@ -1573,19 +1570,18 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         // Full event sequence including secondary events.
         final kinds = d.events.map((e) => e.runtimeType.toString()).toList();
         expect(kinds, [
-          'Message',     // alice -> bob ++
-          'Activate',    //   -> Activate(bob)
-          'Message',     // bob -> charlie --++
-          'Deactivate',  //   -> Deactivate(bob)
-          'Activate',    //   -> Activate(charlie)
-          'Message',     // charlie --> alice --
-          'Deactivate',  //   -> Deactivate(charlie)
+          'Message', // alice -> bob ++
+          'Activate', //   -> Activate(bob)
+          'Message', // bob -> charlie --++
+          'Deactivate', //   -> Deactivate(bob)
+          'Activate', //   -> Activate(charlie)
+          'Message', // charlie --> alice --
+          'Deactivate', //   -> Deactivate(charlie)
         ]);
         final acts = d.events.whereType<Activate>().toList();
         expect(acts.map((a) => a.participant).toList(), ['bob', 'charlie']);
         final deacts = d.events.whereType<Deactivate>().toList();
-        expect(deacts.map((d) => d.participant).toList(),
-            ['bob', 'charlie']);
+        expect(deacts.map((d) => d.participant).toList(), ['bob', 'charlie']);
         // The chained `--++` message records the target-side effect in the
         // legacy single-slot field for backward compatibility.
         expect(messages[1].activation, ActivationSuffix.activateTarget);
@@ -1686,7 +1682,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         expect(messages, hasLength(8));
         // Same order as the official renderer: self calls open an
         // activation, creating or destroying a participant does not.
-        final returns = messages.where((m) => m.lineStyle == LineStyle.dashed).toList();
+        final returns =
+            messages.where((m) => m.lineStyle == LineStyle.dashed).toList();
         expect(returns, hasLength(3));
         expect(returns[0].from, 'bob');
         expect(returns[0].to, 'bill');
@@ -1980,8 +1977,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
             'mainframe This is a **mainframe**\n'
             'Alice->Bob : Hi\n'
             '@enduml\n');
-        final span = parseInlineMarkup(
-            d.mainframeLabel!, const TextStyle(fontSize: 12));
+        final span =
+            parseInlineMarkup(d.mainframeLabel!, const TextStyle(fontSize: 12));
         String flatten(InlineSpan s) {
           final buf = StringBuffer();
           if (s is TextSpan) {
@@ -2192,12 +2189,10 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         expect(p.labelSections!, hasLength(2));
         expect(p.labelSections![0].lines, hasLength(1));
         expect(p.labelSections![0].lines[0].text, 'Title');
-        expect(p.labelSections![0].lines[0].style,
-            ParticipantLabelStyle.title);
+        expect(p.labelSections![0].lines[0].style, ParticipantLabelStyle.title);
         expect(p.labelSections![1].lines, hasLength(1));
         expect(p.labelSections![1].lines[0].text, 'SubTitle');
-        expect(p.labelSections![1].lines[0].style,
-            ParticipantLabelStyle.code);
+        expect(p.labelSections![1].lines[0].style, ParticipantLabelStyle.code);
         final bob = d.participants.firstWhere((p) => p.alias == 'Bob');
         expect(bob.labelSections, isNull);
       });
@@ -2389,8 +2384,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         final inner = outer.children.single;
         expect(inner.label, 'Inner');
         expect(inner.color, isNull);
-        expect(inner.participants.map((p) => p.alias).toList(),
-            ['Alice', 'John']);
+        expect(
+            inner.participants.map((p) => p.alias).toList(), ['Alice', 'John']);
         // Both inner participants and inner box should be enclosed by outer
         // when iterating allParticipants().
         expect(outer.allParticipants().map((p) => p.alias).toList(),
@@ -2431,8 +2426,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         final inner = outer.children.single;
         expect(inner.label, 'Subteam');
         expect(inner.color, isNull);
-        expect(inner.participants.map((p) => p.alias).toList(),
-            ['Alice', 'John']);
+        expect(
+            inner.participants.map((p) => p.alias).toList(), ['Alice', 'John']);
         // Messages: Bob->Alice, Alice->John, John->Other.
         final messages = d.events.whereType<Message>().toList();
         expect(messages, hasLength(3));
@@ -3210,7 +3205,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
             '}\n'
             '@enduml\n');
         expect(d.decorations.skin.sequenceArrowColor, const Color(0xFFFF0000));
-        expect(d.decorations.skin.sequenceLifeLineBackgroundColor, const Color(0xFFD3D3D3));
+        expect(d.decorations.skin.sequenceLifeLineBackgroundColor,
+            const Color(0xFFD3D3D3));
       });
 
       test('participant prefix block sets participant colors', () {
@@ -3220,8 +3216,10 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
             '  BorderColor Black\n'
             '}\n'
             '@enduml\n');
-        expect(d.decorations.skin.participantBackgroundColor, const Color(0xFFEEEEEE));
-        expect(d.decorations.skin.participantBorderColor, const Color(0xFF000000));
+        expect(d.decorations.skin.participantBackgroundColor,
+            const Color(0xFFEEEEEE));
+        expect(
+            d.decorations.skin.participantBorderColor, const Color(0xFF000000));
       });
 
       test('unknown inline key is silently ignored', () {
@@ -3691,8 +3689,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'ArrayList : Object[] elementData\n'
           'ArrayList : size()\n'
           '@enduml\n');
-      expect(d.nodes.map((c) => c.id),
-          containsAll(['Object', 'ArrayList']));
+      expect(d.nodes.map((c) => c.id), containsAll(['Object', 'ArrayList']));
       expect(d.relations, hasLength(1));
     });
 
@@ -3755,9 +3752,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       // one multi-line `note top of Foo`, and one free-standing
       // `note as N1`.
       expect(d.notes, hasLength(3));
-      expect(
-          d.notes.any(
-              (n) => n.id == 'N1' && n.label.contains('several')),
+      expect(d.notes.any((n) => n.id == 'N1' && n.label.contains('several')),
           isTrue);
       expect(
           d.notes.any((n) =>
@@ -3836,8 +3831,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'interface I1 \$tag13\n'
           'C1 -- I1\n'
           '@enduml\n');
-      expect(d.nodes.map((c) => c.id),
-          containsAll(['C1', 'E1', 'I1']));
+      expect(d.nodes.map((c) => c.id), containsAll(['C1', 'E1', 'I1']));
       expect(d.relations, hasLength(1));
     });
 
@@ -3895,8 +3889,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'C1 -- C2\n'
           'hide @unlinked\n'
           '@enduml\n');
-      expect(d.nodes.map((c) => c.id),
-          containsAll(['C1', 'C2', 'C3']));
+      expect(d.nodes.map((c) => c.id), containsAll(['C1', 'C2', 'C3']));
     });
 
     test('accepts `remove @unlinked` selector (source 50)', () {
@@ -3907,8 +3900,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'C1 -- C2\n'
           'remove @unlinked\n'
           '@enduml\n');
-      expect(d.nodes.map((c) => c.id),
-          ['C1', 'C2']);
+      expect(d.nodes.map((c) => c.id), ['C1', 'C2']);
     });
 
     test('accepts gradient colors on class and package (source 69)', () {
@@ -4178,10 +4170,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           ':actor3: --> (Usecase3)\n'
           '@enduml\n');
       expect(d.relations, hasLength(3));
-      expect(d.nodes.where((n) => n.kind == ElementKind.actor),
-          hasLength(3));
-      expect(d.nodes.where((n) => n.kind == ElementKind.usecase),
-          hasLength(3));
+      expect(d.nodes.where((n) => n.kind == ElementKind.actor), hasLength(3));
+      expect(d.nodes.where((n) => n.kind == ElementKind.usecase), hasLength(3));
     });
 
     test('"ignore newpage" is consumed as a no-op', () {
@@ -4290,8 +4280,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'actor/ Woman3\n'
           'actor/ :Last actor: as Person1\n'
           '@enduml\n');
-      final actors =
-          d.nodes.where((n) => n.kind == ElementKind.actor).toList();
+      final actors = d.nodes.where((n) => n.kind == ElementKind.actor).toList();
       expect(actors, hasLength(4));
     });
 
@@ -4427,13 +4416,10 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'UC2 ..> UC4 : <<include>>\n'
           'UC3 ..> UC4 : <<include>>\n'
           '@enduml\n');
-      expect(
-          d.nodes.where((n) => n.kind == ElementKind.actor), hasLength(2));
-      expect(d.nodes.where((n) => n.kind == ElementKind.usecase),
-          hasLength(4));
+      expect(d.nodes.where((n) => n.kind == ElementKind.actor), hasLength(2));
+      expect(d.nodes.where((n) => n.kind == ElementKind.usecase), hasLength(4));
       expect(d.containers.single.label, 'System');
-      expect(
-          d.containers.single.nodeIds, ['UC1', 'UC2', 'UC3', 'UC4']);
+      expect(d.containers.single.nodeIds, ['UC1', 'UC2', 'UC3', 'UC4']);
       expect(d.relations, hasLength(6));
     });
 
@@ -4466,13 +4452,12 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'User --> (Use the application) : A small label\n'
           ':Main Admin: ---> (Use the application) : This is\\nyet another\\nlabel\n'
           '@enduml\n');
-      final actors =
-          d.nodes.where((n) => n.kind == ElementKind.actor).toList();
+      final actors = d.nodes.where((n) => n.kind == ElementKind.actor).toList();
       expect(actors.map((n) => n.id).toSet(), {'User', 'Main Admin'});
       final useCases =
           d.nodes.where((n) => n.kind == ElementKind.usecase).toList();
-      expect(useCases.map((n) => n.id).toSet(),
-          {'Start', 'Use the application'});
+      expect(
+          useCases.map((n) => n.id).toSet(), {'Start', 'Use the application'});
       // Three relations with progressively longer dashed bodies.
       expect(d.relations, hasLength(3));
       expect(d.relations[0].from, 'User');
@@ -4489,13 +4474,11 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           ':user: -> (Use case 2)\n'
           '@enduml\n');
       expect(d.relations, hasLength(2));
-      final actors =
-          d.nodes.where((n) => n.kind == ElementKind.actor).toList();
+      final actors = d.nodes.where((n) => n.kind == ElementKind.actor).toList();
       expect(actors.single.id, 'user');
       final useCases =
           d.nodes.where((n) => n.kind == ElementKind.usecase).toList();
-      expect(useCases.map((n) => n.id).toSet(),
-          {'Use case 1', 'Use case 2'});
+      expect(useCases.map((n) => n.id).toSet(), {'Use case 1', 'Use case 2'});
       for (final r in d.relations) {
         expect(r.from, 'user');
       }
@@ -4621,8 +4604,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'N2 .. (Use)\n'
           '@enduml\n');
       // 2 actors + 2 use cases.
-      final actors =
-          d.nodes.where((n) => n.kind == ElementKind.actor).toList();
+      final actors = d.nodes.where((n) => n.kind == ElementKind.actor).toList();
       expect(actors.map((a) => a.id).toSet(), {'Admin', 'User'});
       final useCases =
           d.nodes.where((n) => n.kind == ElementKind.usecase).toList();
@@ -4637,7 +4619,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       expect(d.noteConnections, hasLength(2));
     });
 
-    test('direction-hint arrows -left-> / -right-> / -up-> / -down-> '
+    test(
+        'direction-hint arrows -left-> / -right-> / -up-> / -down-> '
         'parse without error', () {
       final d = parseUseCase('@startuml\n'
           ':user: -left-> (dummyLeft)\n'
@@ -4714,8 +4697,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       expect(d.relations[1].fromEnd, LinkEnd.triangle);
     });
 
-    test('parses trailing << Stereotype >> on all node declaration shapes',
-        () {
+    test('parses trailing << Stereotype >> on all node declaration shapes', () {
       // Exercises the four declaration forms that need to accept an optional
       // trailing `<< Stereotype >>` annotation:
       //   - bare identifier actor:  `User << Human >>`
@@ -4810,8 +4792,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  (checkout) -- clerk\n'
           '}\n'
           '@enduml\n');
-      final actors =
-          d.nodes.where((n) => n.kind == ElementKind.actor).toList();
+      final actors = d.nodes.where((n) => n.kind == ElementKind.actor).toList();
       final useCases =
           d.nodes.where((n) => n.kind == ElementKind.usecase).toList();
       expect(actors.map((n) => n.id), containsAll(['customer', 'clerk']));
@@ -4824,8 +4805,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       final dashed =
           d.relations.where((r) => r.line == LinkLine.dashed).toList();
       expect(dashed, hasLength(2));
-      expect(dashed.map((r) => r.label),
-          containsAll(['include', 'extends']));
+      expect(dashed.map((r) => r.label), containsAll(['include', 'extends']));
     });
 
     test('parses inline-style arrow modifiers on relations', () {
@@ -4877,10 +4857,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'usecase d #aliceblue;line:blue;line.dotted;text:blue\n'
           '@enduml\n');
       expect(d.nodes, hasLength(4));
-      expect(d.nodes.where((n) => n.kind == ElementKind.actor),
-          hasLength(2));
-      expect(d.nodes.where((n) => n.kind == ElementKind.usecase),
-          hasLength(2));
+      expect(d.nodes.where((n) => n.kind == ElementKind.actor), hasLength(2));
+      expect(d.nodes.where((n) => n.kind == ElementKind.usecase), hasLength(2));
     });
   });
 
@@ -5345,10 +5323,10 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'Web --> HTTP\n'
           'HTTP -- [Auth Service]\n'
           '@enduml\n');
-      expect(d.nodes.where((n) => n.kind == ElementKind.component),
-          hasLength(8));
-      expect(d.nodes.where((n) => n.kind == ElementKind.interface),
-          hasLength(2));
+      expect(
+          d.nodes.where((n) => n.kind == ElementKind.component), hasLength(8));
+      expect(
+          d.nodes.where((n) => n.kind == ElementKind.interface), hasLength(2));
       expect(d.containers, hasLength(3));
       expect(d.relations, hasLength(2));
     });
@@ -5982,8 +5960,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       expect(() => parseTiming(src), returnsNormally);
     });
 
-    test('T8 <-> annotation arrows with {label} and relative anchor parse',
-        () {
+    test('T8 <-> annotation arrows with {label} and relative anchor parse', () {
       const src = '@startuml\n'
           'robust "Web Browser" as WB\n'
           'concise "Web User" as WU\n'
@@ -6236,7 +6213,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       expect(d.lanes.single.alias, 'A');
     });
 
-    test('T18 analog between with negative bounds + ticks + pixels height '
+    test(
+        'T18 analog between with negative bounds + ticks + pixels height '
         'parses', () {
       const src = '@startuml\n'
           'analog "Vcore" as VDD\n'
@@ -6310,7 +6288,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       expect(() => parseTiming(src), returnsNormally);
     });
 
-    test('T22 inline `: description` after state and top-level <-> '
+    test(
+        'T22 inline `: description` after state and top-level <-> '
         'annotation parses', () {
       const src = '@startuml\n'
           'binary "Binary Serial Data" as D\n'
@@ -6347,180 +6326,6 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '@0 <-> @8 : Serial data bits for ASCII "A" (Little Endian)\n'
           '@enduml\n';
       expect(() => parseTiming(src), returnsNormally);
-    });
-  });
-
-  group('mindmap diagram', () {
-    MindmapDiagram parseMindmap(String src) {
-      final tokens = Lexer().tokenize(src);
-      final d = Parser().parse(tokens);
-      return d as MindmapDiagram;
-    }
-
-    test('parses root only', () {
-      final d = parseMindmap('@startmindmap\n* Root\n@endmindmap\n');
-      expect(d.root, isNotNull);
-      expect(d.root!.text, 'Root');
-      expect(d.root!.depth, 1);
-      expect(d.root!.children, isEmpty);
-    });
-
-    test('parses a tree with multiple depths', () {
-      final d = parseMindmap('@startmindmap\n'
-          '* Root\n'
-          '** Branch A\n'
-          '*** Leaf A1\n'
-          '*** Leaf A2\n'
-          '** Branch B\n'
-          '@endmindmap\n');
-      final root = d.root!;
-      expect(root.text, 'Root');
-      expect(root.children.map((c) => c.text), ['Branch A', 'Branch B']);
-      final branchA = root.children[0];
-      expect(branchA.depth, 2);
-      expect(branchA.children.map((c) => c.text), ['Leaf A1', 'Leaf A2']);
-    });
-
-    test('parses + and - side prefixes', () {
-      final d = parseMindmap('@startmindmap\n'
-          '* Root\n'
-          '+** Right\n'
-          '-** Left\n'
-          '@endmindmap\n');
-      final root = d.root!;
-      expect(root.children, hasLength(2));
-      expect(root.children[0].text, 'Right');
-      expect(root.children[0].side, MindmapSide.right);
-      expect(root.children[1].text, 'Left');
-      expect(root.children[1].side, MindmapSide.left);
-    });
-
-    test('parses color modifier', () {
-      final d = parseMindmap('@startmindmap\n'
-          '* Root\n'
-          '**[#FF0000] Red node\n'
-          '@endmindmap\n');
-      final node = d.root!.children.single;
-      expect(node.text, 'Red node');
-      expect(node.color, const Color(0xFFFF0000));
-    });
-
-    test('accepts multiple depth-1 nodes by attaching to first root', () {
-      // PlantUML mindmap sources in the wild sometimes use bare `*` for every
-      // level, relying on document order rather than marker depth to convey
-      // hierarchy. The mindmap parser is intentionally lenient here (matching
-      // the WBS parser): additional depth-1 nodes become children of the
-      // initial root rather than triggering a "may have only one root node"
-      // error.
-      final d = parseMindmap('@startmindmap\n* One\n* Two\n@endmindmap\n');
-      expect(d.root, isNotNull);
-      expect(d.root!.text, 'One');
-      expect(d.root!.children.map((c) => c.text), ['Two']);
-    });
-
-    test('accepts flat depth-1 mindmap with styled nodes', () {
-      // Verbatim reproduction of a user-reported source that previously failed
-      // with "Mindmap may have only one root node". After the lenient fix
-      // (W2), the source parses without throwing.
-      const source = '@startmindmap\n'
-          '<style>\n'
-          'mindmapDiagram {\n'
-          '.green { BackgroundColor lightgreen }\n'
-          '.rose { BackgroundColor #FFBBCC }\n'
-          '.your_style_name { BackgroundColor lightblue }\n'
-          '}\n'
-          '</style>\n'
-          '* root node\n'
-          '* some first level node <<green>>\n'
-          '* second level node <<rose>>\n'
-          '* another second level node <<your_style_name>>\n'
-          '* another first level node <<green>>\n'
-          '@endmindmap\n';
-      expect(() => parseMindmap(source), returnsNormally);
-    });
-  });
-
-  group('wbs diagram', () {
-    WbsDiagram parseWbs(String src) {
-      final tokens = Lexer().tokenize(src);
-      final d = Parser().parse(tokens);
-      return d as WbsDiagram;
-    }
-
-    test('parses root only', () {
-      final d = parseWbs('@startwbs\n* Root\n@endwbs\n');
-      expect(d.root, isNotNull);
-      expect(d.root!.text, 'Root');
-      expect(d.root!.depth, 1);
-      expect(d.root!.children, isEmpty);
-    });
-
-    test('parses a tree with multiple depths', () {
-      final d = parseWbs('@startwbs\n'
-          '* Business Plan\n'
-          '** Goals\n'
-          '*** Increase sales\n'
-          '*** Reduce costs\n'
-          '** Risks\n'
-          '*** Market risk\n'
-          '** Schedule\n'
-          '@endwbs\n');
-      final root = d.root!;
-      expect(root.text, 'Business Plan');
-      expect(
-        root.children.map((c) => c.text),
-        ['Goals', 'Risks', 'Schedule'],
-      );
-      final goals = root.children[0];
-      expect(goals.depth, 2);
-      expect(
-        goals.children.map((c) => c.text),
-        ['Increase sales', 'Reduce costs'],
-      );
-      final risks = root.children[1];
-      expect(risks.children.map((c) => c.text), ['Market risk']);
-      expect(root.children[2].children, isEmpty);
-    });
-
-    test('accepts multiple depth-1 nodes by attaching to first root', () {
-      // PlantUML WBS sources in the wild sometimes use bare `*` (or `+`)
-      // for every level, relying on document order rather than marker depth
-      // to convey hierarchy. The WBS parser is intentionally lenient here:
-      // additional depth-1 nodes become children of the initial root rather
-      // than triggering a "may have only one root node" error.
-      final d = parseWbs('@startwbs\n* One\n* Two\n@endwbs\n');
-      expect(d.root, isNotNull);
-      expect(d.root!.text, 'One');
-      expect(d.root!.children.map((c) => c.text), ['Two']);
-    });
-
-    test('parses +/- depth markers (PlantUML WBS syntax)', () {
-      const source = '@startwbs\n'
-          '+ New Job\n'
-          '++ Decide on Job Requirements\n'
-          '+++ Identity gaps\n'
-          '+++ Review JDs\n'
-          '++++ Sign-Up for courses\n'
-          '++++ Volunteer\n'
-          '++++ Reading\n'
-          '++- Checklist\n'
-          '+++- Responsibilities\n'
-          '+++- Location\n'
-          '++ CV Upload Done\n'
-          '+++ CV Updated\n'
-          '++++ Spelling & Grammar\n'
-          '++++ Check dates\n'
-          '---- Skills\n'
-          '+++ Recruitment sites chosen\n'
-          '@endwbs\n';
-      final d = parseWbs(source);
-      final root = d.root!;
-      expect(root.text, 'New Job');
-      expect(root.depth, 1);
-
-      int count(MindmapNode n) =>
-          1 + n.children.fold<int>(0, (a, c) => a + count(c));
-      expect(count(root), 16);
     });
   });
 
@@ -6718,8 +6523,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       final json = d.elements.single;
       expect(json.kind, ElementKind.json);
       expect(json.label, '<b>JSON basic element');
-      expect((json.data as Map)['JSON_Object'],
-          containsPair('k_obj', {'k': 'v'}));
+      expect(
+          (json.data as Map)['JSON_Object'], containsPair('k_obj', {'k': 'v'}));
     });
 
     test('allowmixing + many element types + json (source 25)', () {
@@ -6765,8 +6570,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       expect(d.containers, isNotEmpty);
     });
 
-    test('composite state + json without allowmixing (source 27)',
-        () {
+    test('composite state + json without allowmixing (source 27)', () {
       final d = parseAny('@startuml\n'
           'state "A" as stateA\n'
           'state "C" as stateC {\n'
@@ -7167,7 +6971,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           ['web01', 'web02', 'db01', 'db02']);
     });
 
-    test('parses !include directives, multi-address values and '
+    test(
+        'parses !include directives, multi-address values and '
         'description attributes', () {
       final d = parseNwdiag('@startnwdiag\n'
           '!include <office/Servers/application_server>\n'

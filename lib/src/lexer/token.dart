@@ -21,11 +21,13 @@ enum TokenType {
 
   /// Untouched text between `@startebnf` and `@endebnf`.
   ebnfBody,
+
+  /// Untouched text between `@startmindmap` and `@endmindmap`.
+  mindmapBody,
+
+  /// Untouched text between `@startwbs` and `@endwbs`.
+  wbsBody,
   endUml,
-  startMindmap,
-  endMindmap,
-  startWbs,
-  endWbs,
   startJson,
   endJson,
   startYaml,

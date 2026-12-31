@@ -8,7 +8,6 @@ class _FixedTextMeasurer implements TextMeasurer {
 }
 
 void main() {
-
   group('SequenceLayout', () {
     const layout = SequenceLayout();
     final measurer = _FixedTextMeasurer();
@@ -71,7 +70,8 @@ void main() {
       expect(topBoxes.map((b) => b.label), ['C', 'A', 'B']);
     });
 
-    test('default (hideUnlinked=false) keeps declared but unreferenced '
+    test(
+        'default (hideUnlinked=false) keeps declared but unreferenced '
         'participants — regression guard', () {
       final scene = layout.layout(
         const SequenceDiagram(
@@ -121,7 +121,8 @@ void main() {
       expect(labels, isNot(contains('Carol')));
     });
 
-    test('hideUnlinked: a created participant (Create event) is NOT hidden, '
+    test(
+        'hideUnlinked: a created participant (Create event) is NOT hidden, '
         'because the create message references it', () {
       // The parser lowers `A -> B **` into a Message(from:A, to:B) plus a
       // Create event. The Message reference is what makes B "linked".
@@ -389,10 +390,7 @@ void main() {
       // Two branches → one else divider line (dashed, no arrow head)
       final dividers = scene.shapes
           .whereType<SceneLine>()
-          .where((l) =>
-              l.dashed &&
-              l.head == null &&
-              l.from.dy == l.to.dy)
+          .where((l) => l.dashed && l.head == null && l.from.dy == l.to.dy)
           .toList();
       expect(dividers, hasLength(1));
     });
@@ -1725,216 +1723,6 @@ void main() {
       final scene = layout.layout(const TimingDiagram(), measurer);
       expect(scene.shapes, isEmpty);
       expect(scene.size, Size.zero);
-    });
-  });
-
-  group('MindmapLayout', () {
-    const layout = MindmapLayout();
-    final measurer = _FixedTextMeasurer();
-
-    test('empty diagram returns empty scene', () {
-      final scene = layout.layout(const MindmapDiagram(), measurer);
-      expect(scene.shapes, isEmpty);
-      expect(scene.size, Size.zero);
-    });
-
-    test('root-only emits one rounded box and no connectors', () {
-      final scene = layout.layout(
-        const MindmapDiagram(
-          root: MindmapNode(text: 'Root', depth: 1),
-        ),
-        measurer,
-      );
-      final boxes = scene.shapes.whereType<SceneRoundedBox>().toList();
-      final lines = scene.shapes.whereType<SceneLine>().toList();
-      expect(boxes, hasLength(1));
-      expect(lines, isEmpty);
-    });
-
-    test('emits a rounded box per node and a connector per parent->child edge',
-        () {
-      final scene = layout.layout(
-        const MindmapDiagram(
-          root: MindmapNode(
-            text: 'Root',
-            depth: 1,
-            children: [
-              MindmapNode(text: 'A', depth: 2),
-              MindmapNode(text: 'B', depth: 2),
-              MindmapNode(
-                text: 'C',
-                depth: 2,
-                children: [
-                  MindmapNode(text: 'C1', depth: 3),
-                ],
-              ),
-            ],
-          ),
-        ),
-        measurer,
-      );
-      final boxes = scene.shapes.whereType<SceneRoundedBox>().toList();
-      final lines = scene.shapes.whereType<SceneLine>().toList();
-      expect(boxes, hasLength(5));
-      expect(lines, hasLength(4));
-    });
-
-    test('explicit + and - prefixes place children on the requested side', () {
-      final scene = layout.layout(
-        const MindmapDiagram(
-          root: MindmapNode(
-            text: 'Root',
-            depth: 1,
-            children: [
-              MindmapNode(text: 'R', depth: 2, side: MindmapSide.right),
-              MindmapNode(text: 'L', depth: 2, side: MindmapSide.left),
-            ],
-          ),
-        ),
-        measurer,
-      );
-      final boxes = scene.shapes.whereType<SceneRoundedBox>().toList();
-      final root = boxes.firstWhere((b) => b.label == 'Root');
-      final r = boxes.firstWhere((b) => b.label == 'R');
-      final l = boxes.firstWhere((b) => b.label == 'L');
-      expect(r.rect.left, greaterThan(root.rect.right));
-      expect(l.rect.right, lessThan(root.rect.left));
-    });
-
-    test('color modifier overrides default node fill', () {
-      const red = Color(0xFFFF0000);
-      final scene = layout.layout(
-        const MindmapDiagram(
-          root: MindmapNode(
-            text: 'Root',
-            depth: 1,
-            children: [
-              MindmapNode(text: 'X', depth: 2, color: red),
-            ],
-          ),
-        ),
-        measurer,
-      );
-      final boxes = scene.shapes.whereType<SceneRoundedBox>().toList();
-      final x = boxes.firstWhere((b) => b.label == 'X');
-      expect(x.fill, red);
-    });
-  });
-
-  group('WbsLayout', () {
-    const layout = WbsLayout();
-    final measurer = _FixedTextMeasurer();
-
-    test('empty diagram returns empty scene', () {
-      final scene = layout.layout(const WbsDiagram(), measurer);
-      expect(scene.shapes, isEmpty);
-      expect(scene.size, Size.zero);
-    });
-
-    test('root-only emits one rounded box and no connectors', () {
-      final scene = layout.layout(
-        const WbsDiagram(
-          root: MindmapNode(text: 'Root', depth: 1),
-        ),
-        measurer,
-      );
-      final boxes = scene.shapes.whereType<SceneRoundedBox>().toList();
-      final lines = scene.shapes.whereType<SceneLine>().toList();
-      expect(boxes, hasLength(1));
-      expect(lines, isEmpty);
-    });
-
-    test('emits a rounded box per node and connectors per parent->child edge',
-        () {
-      final scene = layout.layout(
-        const WbsDiagram(
-          root: MindmapNode(
-            text: 'Root',
-            depth: 1,
-            children: [
-              MindmapNode(text: 'A', depth: 2),
-              MindmapNode(text: 'B', depth: 2),
-              MindmapNode(
-                text: 'C',
-                depth: 2,
-                children: [
-                  MindmapNode(text: 'C1', depth: 3),
-                ],
-              ),
-            ],
-          ),
-        ),
-        measurer,
-      );
-      final boxes = scene.shapes.whereType<SceneRoundedBox>().toList();
-      expect(boxes, hasLength(5));
-    });
-
-    test('children stack below the root with siblings spread horizontally', () {
-      final scene = layout.layout(
-        const WbsDiagram(
-          root: MindmapNode(
-            text: 'Root',
-            depth: 1,
-            children: [
-              MindmapNode(text: 'A', depth: 2),
-              MindmapNode(text: 'B', depth: 2),
-            ],
-          ),
-        ),
-        measurer,
-      );
-      final boxes = scene.shapes.whereType<SceneRoundedBox>().toList();
-      final root = boxes.firstWhere((b) => b.label == 'Root');
-      final a = boxes.firstWhere((b) => b.label == 'A');
-      final b = boxes.firstWhere((b) => b.label == 'B');
-      expect(a.rect.top, greaterThan(root.rect.bottom));
-      expect(b.rect.top, greaterThan(root.rect.bottom));
-      expect(a.rect.right, lessThanOrEqualTo(b.rect.left));
-    });
-
-    test('grandchildren stack below their parent', () {
-      final scene = layout.layout(
-        const WbsDiagram(
-          root: MindmapNode(
-            text: 'Root',
-            depth: 1,
-            children: [
-              MindmapNode(
-                text: 'P',
-                depth: 2,
-                children: [
-                  MindmapNode(text: 'Q', depth: 3),
-                ],
-              ),
-            ],
-          ),
-        ),
-        measurer,
-      );
-      final boxes = scene.shapes.whereType<SceneRoundedBox>().toList();
-      final p = boxes.firstWhere((b) => b.label == 'P');
-      final q = boxes.firstWhere((b) => b.label == 'Q');
-      expect(q.rect.top, greaterThan(p.rect.bottom));
-    });
-
-    test('color modifier overrides default node fill', () {
-      const red = Color(0xFFFF0000);
-      final scene = layout.layout(
-        const WbsDiagram(
-          root: MindmapNode(
-            text: 'Root',
-            depth: 1,
-            children: [
-              MindmapNode(text: 'X', depth: 2, color: red),
-            ],
-          ),
-        ),
-        measurer,
-      );
-      final boxes = scene.shapes.whereType<SceneRoundedBox>().toList();
-      final x = boxes.firstWhere((b) => b.label == 'X');
-      expect(x.fill, red);
     });
   });
 

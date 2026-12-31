@@ -468,6 +468,7 @@ class Message extends SequenceEvent {
   // Non-null when the target endpoint is anonymous (`->]` / `->?`). Same
   // alias caveat as [fromExternal].
   final MessageExternal? toExternal;
+
   /// Optional decoration drawn at the TAIL end of the arrow body (the
   /// endpoint opposite the head triangle for a forward / backward message,
   /// or the source endpoint for a forward bidirectional). Encodes the leading
@@ -475,6 +476,7 @@ class Message extends SequenceEvent {
   /// `x->o`. The head's own decoration (e.g. trailing `o` in `->o`) is
   /// captured by the visible shape in [head], not here.
   final EndpointDecoration? tailDecoration;
+
   /// Optional PlantUML "transmission duration" annotation embedded in the
   /// arrow body — `A ->(N) B` or `A (N)<- B`. When non-null, the arrow is
   /// rendered as a slanted/diagonal line: the head endpoint sits below the
@@ -482,6 +484,7 @@ class Message extends SequenceEvent {
   /// slant DOWN to the right; backward arrows slant DOWN to the left.
   /// Visualises "time passes during message transmission".
   final int? duration;
+
   /// When true, this message shares its START Y coordinate with the
   /// immediately preceding message rather than advancing past it. Set by the
   /// PlantUML `&` line-prefix marker (used together with `!pragma teoz` to
@@ -1467,42 +1470,82 @@ class TimingDiagram extends Diagram {
   });
 }
 
-enum MindmapSide { auto, left, right }
+enum MindmapSide { right, left }
 
+/// Node of a mind map or a work breakdown structure.
 class MindmapNode {
   final String text;
+
+  /// 1 for a root.
   final int depth;
+
+  /// In a mind map only that of the children of a root counts.
   final MindmapSide side;
+
+  /// Text without a box (`**_ text`).
+  final bool boxless;
   final Color? color;
+
+  /// Names in `<<...>>`, which select styles.
+  final List<String> stereotypes;
+
+  /// What the links of a WBS call the node.
+  final String? alias;
   final List<MindmapNode> children;
 
   const MindmapNode({
     required this.text,
     required this.depth,
-    this.side = MindmapSide.auto,
+    this.side = MindmapSide.right,
+    this.boxless = false,
     this.color,
+    this.stereotypes = const [],
+    this.alias,
     this.children = const [],
   });
 }
 
 class MindmapDiagram extends Diagram {
-  final MindmapNode? root;
+  /// Drawn one below the other.
+  final List<MindmapNode> roots;
+
+  /// `top to bottom direction`: the right side is below the root and the left
+  /// side above it.
+  final bool vertical;
+  final StyleSheet? style;
   @override
   final DiagramDecorations decorations;
 
   const MindmapDiagram({
-    this.root,
+    this.roots = const [],
+    this.vertical = false,
+    this.style,
     this.decorations = const DiagramDecorations(),
   });
 }
 
+/// Arrow between two nodes of a WBS, given by their aliases.
+class WbsLink {
+  final String from;
+  final String to;
+  final String? stereotype;
+  final Color? color;
+
+  const WbsLink(
+      {required this.from, required this.to, this.stereotype, this.color});
+}
+
 class WbsDiagram extends Diagram {
   final MindmapNode? root;
+  final List<WbsLink> links;
+  final StyleSheet? style;
   @override
   final DiagramDecorations decorations;
 
   const WbsDiagram({
     this.root,
+    this.links = const [],
+    this.style,
     this.decorations = const DiagramDecorations(),
   });
 }

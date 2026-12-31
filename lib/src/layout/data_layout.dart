@@ -328,20 +328,7 @@ class _Builder {
     // `__` at the start is not taken for markup.
     TextBlock block(String s) =>
         TextBlock.plain(s.startsWith('__') ? '~$s' : s, style, measurer);
-    final whole = block(line);
-    if (whole.size.width <= _maxWidth) return [whole];
-    final out = <TextBlock>[];
-    var current = '';
-    for (final word in line.split(' ')) {
-      final longer = current.isEmpty ? word : '$current $word';
-      if (current.isNotEmpty && block(longer).size.width > _maxWidth) {
-        out.add(block(current));
-        current = word;
-      } else {
-        current = longer;
-      }
-    }
-    return out..add(block(current));
+    return wrapWords(line, _maxWidth, (s) => block(s).size.width).map(block);
   }
 
   // Positions -----------------------------------------------------------

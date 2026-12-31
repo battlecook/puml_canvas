@@ -47,6 +47,12 @@
   groups, `a -- b`, shapes, descriptions, colours, `width = full` and
   `<style> nwdiagDiagram`. `NetworkDiagram` has `servers`, `groups` and
   `peers`; text that is no statement is an error now.
+- Mindmap and WBS diagrams, rewritten to look like in PlantUML: several
+  roots, `left side`, directions, indented lists, nodes without a box,
+  `<code>`, names and links in a WBS, and `<style>` with `:depth(n)`,
+  classes and `MaximumWidth`. `MindmapDiagram.root` is now `roots`,
+  `MindmapSide.auto` is gone, and the start and end tokens of both diagrams
+  are replaced by `TokenType.mindmapBody` and `wbsBody` (breaking).
 - Icons with a size and colour: `<&cog*2,color=red>`,
   `<&cog{scale=2,color=red}>`.
 - EBNF diagrams, rewritten: comments as notes, `{a}-`, `3 * a`, `a - b`,
@@ -73,8 +79,6 @@
 - Legacy activity diagrams (`(*) --> "A"`) with branches, synchronisation
   bars, partitions and `{{salt}}` blocks inside labels.
 - Sequence diagrams: participant stereotypes and labels on `...delays...`.
-- Mindmap: `#` markdown headers; title, caption, header, footer and legend
-  inside the body.
 - `PumlView`, `Renderer` and `FlutterTextMeasurer` take a `fontFamily`.
 - `tool/fidelity`: renders every example sample and compares it with the
   output of the official PlantUML jar.

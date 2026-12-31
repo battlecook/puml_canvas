@@ -90,8 +90,8 @@ void main() {
     test('libraries that are not bundled say so', () {
       expect(
           () => _pre('!include <office/Servers/server>\n'),
-          throwsA(isA<PreprocessorException>().having(
-              (e) => e.message, 'message', contains('not bundled'))));
+          throwsA(isA<PreprocessorException>()
+              .having((e) => e.message, 'message', contains('not bundled'))));
     });
 
     test('ArchiMate macros produce elements and relations', () {
@@ -131,7 +131,8 @@ void main() {
     });
 
     test('switch, backward and arrow styles', () {
-      final d = _activity('switch (t?)\ncase (A)\n:1;\ncase (B)\n:2;\nendswitch\n'
+      final d = _activity(
+          'switch (t?)\ncase (A)\n:1;\ncase (B)\n:2;\nendswitch\n'
           '-[#red,dashed]-> go;\n'
           'repeat\n:x;\nbackward:again;\nrepeat while (more?) is (yes) not (no)');
       expect((d.nodes[0] as SwitchBlock).cases.map((c) => c.label), ['A', 'B']);
@@ -160,7 +161,8 @@ void main() {
     });
 
     test('sequence diagrams are not mistaken for activities', () {
-      expect(_parse('@startuml\nA -> B : if (x) then\nB --> A : start\n@enduml'),
+      expect(
+          _parse('@startuml\nA -> B : if (x) then\nB --> A : start\n@enduml'),
           isA<SequenceDiagram>());
     });
   });
@@ -200,8 +202,8 @@ void main() {
   test('mindmap accepts markdown headers and decorations', () {
     final d = _parse('@startmindmap\ntitle T\ncaption C\n# root\n## child\n'
         'legend right\nL\nendlegend\n@endmindmap\n') as MindmapDiagram;
-    expect(d.root!.text, 'root');
-    expect(d.root!.children.single.text, 'child');
+    expect(d.roots.single.text, 'root');
+    expect(d.roots.single.children.single.text, 'child');
     expect((d.decorations.title, d.decorations.caption), ('T', 'C'));
     expect(d.decorations.legend!.text, 'L');
   });

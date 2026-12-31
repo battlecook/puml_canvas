@@ -77,6 +77,7 @@ class TextBlock {
         for (final line in (part as String).split('\n')) {
           final m = _rule.firstMatch(line.trim());
           final isRule = m != null &&
+              m[2] != '.' &&
               (m[1] != '==' || m[2]!.isEmpty || line.trim().endsWith('=='));
           if (isRule) {
             final title = m[2]!.replaceAll(RegExp(r'^[-=._]+$'), '').trim();
@@ -141,17 +142,18 @@ class TextBlock {
             lines.fold(0, (h, l) => h + l.size.height)));
   }
 
-  /// Draws at [origin]; rules run over [span] when given.
+  /// Draws at [origin]; rules run over [span] when given. [align] is the share
+  /// of the free space that goes before a line.
   void paint(List<SceneShape> out, Offset origin,
       {bool centered = false,
+      double? align,
       (double, double)? span,
       Color ink = textBlockInk}) {
     var y = origin.dy;
     final (left, right) = span ?? (origin.dx, origin.dx + size.width);
     for (final l in lines) {
-      final x = centered || l.rule != null
-          ? origin.dx + (size.width - l.size.width) / 2
-          : origin.dx;
+      final share = l.rule != null ? 0.5 : align ?? (centered ? 0.5 : 0);
+      final x = origin.dx + (size.width - l.size.width) * share;
       if (l.rule != null) {
         final middle = y + l.size.height / 2;
         void stroke(double from, double to, double at) => out.add(ScenePath(
@@ -216,4 +218,23 @@ class TextBlock {
     out.add(ScenePath(
         path: path, fill: line.style.color ?? textBlockInk, stroke: _clear));
   }
+}
+
+/// Breaks [line] at spaces so that every part is at most [maxWidth] wide,
+/// if its words are.
+List<String> wrapWords(
+    String line, double maxWidth, double Function(String) widthOf) {
+  if (widthOf(line) <= maxWidth) return [line];
+  final out = <String>[];
+  var current = '';
+  for (final word in line.split(' ')) {
+    final longer = current.isEmpty ? word : '$current $word';
+    if (current.isNotEmpty && widthOf(longer) > maxWidth) {
+      out.add(current);
+      current = word;
+    } else {
+      current = longer;
+    }
+  }
+  return out..add(current);
 }

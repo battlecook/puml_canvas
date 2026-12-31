@@ -29,6 +29,6 @@ void main() {
         '--_ another first right level node\n'
         '@endmindmap\n';
     final d = parseMindmap(source);
-    expect(d.root, isNotNull);
+    expect(d.roots, hasLength(1));
   });
 }

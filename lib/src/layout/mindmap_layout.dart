@@ -7,33 +7,12 @@ import 'decoration_wrapper.dart';
 import 'layout.dart';
 import 'scene.dart';
 import 'text_measurer.dart';
+import 'tree_style.dart';
 
+const _outer = 10.0;
+
+/// Mind maps (`@startmindmap`).
 class MindmapLayout implements DiagramLayout {
-  static const _padding = 24.0;
-  static const _nodePaddingX = 12.0;
-  static const _nodePaddingY = 8.0;
-  static const _minNodeWidth = 60.0;
-  static const _minNodeHeight = 28.0;
-  static const _horizontalGap = 60.0;
-  static const _verticalGap = 12.0;
-  static const _rootCornerRadius = 16.0;
-  static const _nodeCornerRadius = 10.0;
-
-  static const _rootFill = Color(0xFFFEF3C7);
-  static const _nodeFill = Color(0xFFFFFFFF);
-  static const _stroke = Color(0xFF000000);
-  static const _connector = Color(0xFF606060);
-
-  static const _nodeStyle = TextStyle(
-    color: Color(0xFF000000),
-    fontSize: 12,
-  );
-  static const _rootStyle = TextStyle(
-    color: Color(0xFF000000),
-    fontSize: 13,
-    fontWeight: FontWeight.w600,
-  );
-
   const MindmapLayout();
 
   @override
@@ -41,271 +20,213 @@ class MindmapLayout implements DiagramLayout {
     if (diagram is! MindmapDiagram) {
       throw ArgumentError('MindmapLayout expects MindmapDiagram');
     }
-    final root = diagram.root;
-    if (root == null) {
-      return wrapWithDecorations(
-        Scene(
-          size: Size.zero,
-          shapes: const [],
-          background: diagram.decorations.skin.backgroundColor,
-        ),
-        diagram.decorations,
-        measurer,
-      );
-    }
+    final inner = wrapWithDecorations(
+        _Builder(diagram, measurer).build(), diagram.decorations, measurer);
+    if (inner.size.isEmpty) return inner;
+    return Scene(
+      size: Size(
+        (inner.size.width + 2 * _outer).floorToDouble() + 1,
+        (inner.size.height + 2 * _outer).floorToDouble() + 1,
+      ),
+      shapes: [
+        for (final shape in inner.shapes) translateShape(shape, _outer, _outer)
+      ],
+      background: inner.background,
+    );
+  }
+}
 
-    final rootMeasured = _measure(root, isRoot: true, measurer: measurer);
-    final leftChildren = <MindmapNode>[];
-    final rightChildren = <MindmapNode>[];
-    for (final child in root.children) {
-      if (_resolveTopSide(child) == MindmapSide.left) {
-        leftChildren.add(child);
-      } else {
-        rightChildren.add(child);
+/// A node and everything beyond it. The tree grows along the main axis;
+/// brothers follow each other along the cross axis.
+class _Branch {
+  final TreeNode node;
+  final double main;
+  final List<_Branch> children;
+
+  /// Space the node takes on the cross axis, and that of all its children.
+  final double cross;
+  late final double beyond;
+
+  /// Middle of the node, from the middle of its brothers.
+  var center = 0.0;
+
+  _Branch(this.node, this.children, {required bool vertical})
+      : main = vertical ? node.size.height : node.size.width,
+        cross = (vertical ? node.size.width : node.size.height) +
+            (node.boxless ? 0 : 2 * node.margin) {
+    beyond = arrange(children);
+  }
+
+  /// Whether this node reaches to where the children of [other] are.
+  bool _reaches(_Branch other) => main > other.main + other.node.margin + 0.001;
+
+  /// Puts [items] next to each other and returns how much they take. A short
+  /// node may lie beside the children of its brother.
+  static double arrange(List<_Branch> items) {
+    if (items.isEmpty) return 0;
+    var low = double.infinity, high = double.negativeInfinity;
+    // Ends of what is placed: a node or its children, and how far it reaches.
+    for (final (i, item) in items.indexed) {
+      var center = i == 0 ? 0.0 : double.negativeInfinity;
+      for (final before in items.take(i)) {
+        void after(double a, double b) =>
+            center = math.max(center, before.center + (a + b) / 2);
+        after(before.cross, item.cross);
+        if (before.beyond > 0 && item.beyond > 0) {
+          after(before.beyond, item.beyond);
+        }
+        if (before.beyond > 0 && item._reaches(before)) {
+          after(before.beyond, item.cross);
+        }
+        if (item.beyond > 0 && before._reaches(item)) {
+          after(before.cross, item.beyond);
+        }
+      }
+      item.center = center;
+      final half = math.max(item.cross, item.beyond) / 2;
+      low = math.min(low, center - half);
+      high = math.max(high, center + half);
+    }
+    for (final item in items) {
+      item.center -= (low + high) / 2;
+    }
+    return high - low;
+  }
+}
+
+class _Builder {
+  final MindmapDiagram d;
+  final TreeStyles styles;
+  final shapes = <SceneShape>[];
+
+  _Builder(this.d, TextMeasurer measurer)
+      : styles = TreeStyles(
+            'mindmapDiagram',
+            d.style,
+            (fontSize: 14, margin: 10, corner: 25, arrowThickness: 1),
+            measurer);
+
+  bool get _vertical => d.vertical;
+
+  Scene build() {
+    var width = 0.0, y = 0.0;
+    for (final root in d.roots) {
+      final size = _tree(TreeNode(root, styles), y);
+      width = math.max(width, size.width);
+      y += size.height;
+    }
+    return Scene(
+      size: d.roots.isEmpty ? Size.zero : Size(width + 10, y),
+      shapes: shapes,
+      background: d.decorations.skin.backgroundColor ?? styles.background,
+    );
+  }
+
+  Size _tree(TreeNode root, double top) {
+    List<_Branch> side(MindmapSide side) => [
+          for (final child in root.children)
+            if (child.source.side == side) _branch(child)
+        ];
+    final right = side(MindmapSide.right), left = side(MindmapSide.left);
+    final cross = [
+      _Branch(root, const [], vertical: _vertical).cross,
+      _Branch.arrange(right),
+      _Branch.arrange(left)
+    ].reduce(math.max);
+
+    _place(root, 0, 0);
+    _placeAll(root, right, 0, 1);
+    _placeAll(root, left, 0, -1);
+    final all = root.all;
+    double start(TreeNode n) => _vertical ? n.at.dy : n.at.dx;
+    double end(TreeNode n) => _vertical ? n.rect.bottom : n.rect.right;
+    final low = all.map(start).reduce(math.min);
+    var high = all.map(end).reduce(math.max);
+    // Like PlantUML, room for the line of a root without children.
+    if (root.children.isEmpty) high += _gap(root, root);
+    final shift = _vertical
+        ? Offset(cross / 2, top - low)
+        : Offset(-low, top + cross / 2);
+    for (final node in all) {
+      node.at += shift;
+    }
+    _paint(root, right, left);
+    return _vertical ? Size(cross, high - low) : Size(high - low, cross);
+  }
+
+  _Branch _branch(TreeNode node) =>
+      _Branch(node, [for (final child in node.children) _branch(child)],
+          vertical: _vertical);
+
+  double _gap(TreeNode a, TreeNode b) =>
+      a.margin + b.margin + (_vertical ? 5 : 30);
+
+  /// [main] is the near end of the node for [sign] 1 and the far end for -1.
+  void _place(TreeNode node, double main, double center) {
+    final size = node.size;
+    node.at = _vertical
+        ? Offset(center - size.width / 2, main)
+        : Offset(main, center - size.height / 2);
+  }
+
+  void _placeAll(
+      TreeNode parent, List<_Branch> children, double center, int sign) {
+    final near = _vertical ? parent.at.dy : parent.at.dx;
+    final length = _vertical ? parent.size.height : parent.size.width;
+    for (final child in children) {
+      final gap = _gap(parent, child.node);
+      final middle = center + child.center;
+      _place(child.node,
+          sign > 0 ? near + length + gap : near - gap - child.main, middle);
+      _placeAll(child.node, child.children, middle, sign);
+    }
+  }
+
+  void _paint(TreeNode root, List<_Branch> right, List<_Branch> left) {
+    void branch(_Branch b, int sign) {
+      b.node.paint(shapes, indent: sign > 0 ? 3 : 0);
+      for (final child in b.children) {
+        _line(b.node, child.node, sign);
+        branch(child, sign);
       }
     }
 
-    final leftTree = leftChildren
-        .map((c) => _buildSubtree(c, MindmapSide.left, measurer))
-        .toList();
-    final rightTree = rightChildren
-        .map((c) => _buildSubtree(c, MindmapSide.right, measurer))
-        .toList();
-
-    final leftHeight = _totalHeight(leftTree);
-    final rightHeight = _totalHeight(rightTree);
-    final bodyHeight =
-        math.max(math.max(leftHeight, rightHeight), rootMeasured.size.height);
-
-    final rootY = _padding + (bodyHeight - rootMeasured.size.height) / 2;
-    final leftBlockTop = _padding + (bodyHeight - leftHeight) / 2;
-    final rightBlockTop = _padding + (bodyHeight - rightHeight) / 2;
-
-    final leftWidth = _maxDepthWidth(leftTree);
-    final rightWidth = _maxDepthWidth(rightTree);
-
-    final rootX = _padding + leftWidth;
-    final rootRect = Rect.fromLTWH(
-      rootX,
-      rootY,
-      rootMeasured.size.width,
-      rootMeasured.size.height,
-    );
-
-    final shapes = <SceneShape>[];
-
-    _placeSide(
-      rightTree,
-      leftEdgeX: rootRect.right + _horizontalGap,
-      topY: rightBlockTop,
-      side: MindmapSide.right,
-      shapes: shapes,
-      parentAttachPoint:
-          Offset(rootRect.right, rootRect.top + rootRect.height / 2),
-    );
-    _placeSide(
-      leftTree,
-      leftEdgeX: rootRect.left - _horizontalGap,
-      topY: leftBlockTop,
-      side: MindmapSide.left,
-      shapes: shapes,
-      parentAttachPoint:
-          Offset(rootRect.left, rootRect.top + rootRect.height / 2),
-    );
-
-    shapes.add(SceneRoundedBox(
-      rect: rootRect,
-      label: root.text,
-      textStyle: _rootStyle,
-      fill: root.color ?? _rootFill,
-      stroke: _stroke,
-      cornerRadius: _rootCornerRadius,
-    ));
-
-    final totalWidth =
-        rootRect.width + leftWidth + rightWidth + _padding * 2;
-    final totalHeight = bodyHeight + _padding * 2;
-
-    return wrapWithDecorations(
-      Scene(
-        size: Size(totalWidth, totalHeight),
-        shapes: shapes,
-        background: diagram.decorations.skin.backgroundColor,
-      ),
-      diagram.decorations,
-      measurer,
-    );
-  }
-
-  MindmapSide _resolveTopSide(MindmapNode child) {
-    if (child.side != MindmapSide.auto) return child.side;
-    return MindmapSide.right;
-  }
-
-  _NodeMeasured _measure(
-    MindmapNode node, {
-    required bool isRoot,
-    required TextMeasurer measurer,
-  }) {
-    final style = isRoot ? _rootStyle : _nodeStyle;
-    final ts = measurer.measure(node.text, style);
-    final w = math.max(_minNodeWidth, ts.width + _nodePaddingX * 2);
-    final h = math.max(_minNodeHeight, ts.height + _nodePaddingY * 2);
-    return _NodeMeasured(node: node, size: Size(w, h));
-  }
-
-  _Subtree _buildSubtree(
-    MindmapNode node,
-    MindmapSide side,
-    TextMeasurer measurer,
-  ) {
-    final measured = _measure(node, isRoot: false, measurer: measurer);
-    final children = <_Subtree>[];
-    for (final c in node.children) {
-      children.add(_buildSubtree(c, side, measurer));
-    }
-    final ownHeight = measured.size.height;
-    final childrenHeight = children.isEmpty
-        ? 0.0
-        : children.map((c) => c.height).reduce((a, b) => a + b) +
-            _verticalGap * (children.length - 1);
-    final height = math.max(ownHeight, childrenHeight);
-    final depthWidth = measured.size.width +
-        (children.isEmpty
-            ? 0.0
-            : _horizontalGap +
-                children
-                    .map((c) => c.depthWidth)
-                    .reduce((a, b) => math.max(a, b)));
-    return _Subtree(
-      measured: measured,
-      children: children,
-      side: side,
-      height: height,
-      depthWidth: depthWidth,
-    );
-  }
-
-  double _totalHeight(List<_Subtree> trees) {
-    if (trees.isEmpty) return 0;
-    return trees.map((t) => t.height).reduce((a, b) => a + b) +
-        _verticalGap * (trees.length - 1);
-  }
-
-  double _maxDepthWidth(List<_Subtree> trees) {
-    if (trees.isEmpty) return 0;
-    return trees
-        .map((t) => t.depthWidth + _horizontalGap)
-        .reduce((a, b) => math.max(a, b));
-  }
-
-  void _placeSide(
-    List<_Subtree> trees, {
-    required double leftEdgeX,
-    required double topY,
-    required MindmapSide side,
-    required List<SceneShape> shapes,
-    required Offset parentAttachPoint,
-  }) {
-    var y = topY;
-    for (final t in trees) {
-      _place(
-        t,
-        leftEdgeX: leftEdgeX,
-        topY: y,
-        side: side,
-        shapes: shapes,
-        parentAttachPoint: parentAttachPoint,
-      );
-      y += t.height + _verticalGap;
+    root.paint(shapes, indent: 3);
+    for (final (children, sign) in [(right, 1), (left, -1)]) {
+      for (final child in children) {
+        _line(root, child.node, sign);
+        branch(child, sign);
+      }
     }
   }
 
-  void _place(
-    _Subtree tree, {
-    required double leftEdgeX,
-    required double topY,
-    required MindmapSide side,
-    required List<SceneShape> shapes,
-    required Offset parentAttachPoint,
-  }) {
-    final w = tree.measured.size.width;
-    final h = tree.measured.size.height;
-    final nodeTop = topY + (tree.height - h) / 2;
-    final double nodeX;
-    if (side == MindmapSide.right) {
-      nodeX = leftEdgeX;
+  void _line(TreeNode a, TreeNode b, int sign) {
+    final p = a.rect, q = b.rect;
+    final double x1, y1, x2, y2;
+    if (_vertical) {
+      (x1, x2) = (p.center.dx, q.center.dx);
+      (y1, y2) = sign > 0 ? (p.bottom, q.top) : (p.top, q.bottom);
     } else {
-      nodeX = leftEdgeX - w;
+      (x1, x2) = sign > 0 ? (p.right, q.left) : (p.left, q.right);
+      (y1, y2) = (p.center.dy, q.center.dy);
     }
-    final rect = Rect.fromLTWH(nodeX, nodeTop, w, h);
-
-    final attachStart = side == MindmapSide.right
-        ? Offset(rect.left, rect.top + rect.height / 2)
-        : Offset(rect.right, rect.top + rect.height / 2);
-    shapes.add(SceneLine(
-      from: parentAttachPoint,
-      to: attachStart,
-      head: null,
-      stroke: _connector,
-      strokeWidth: 1.2,
-    ));
-
-    shapes.add(SceneRoundedBox(
-      rect: rect,
-      label: tree.measured.node.text,
-      textStyle: _nodeStyle,
-      fill: tree.measured.node.color ?? _nodeFill,
-      stroke: _stroke,
-      cornerRadius: _nodeCornerRadius,
-    ));
-
-    if (tree.children.isEmpty) return;
-
-    final childParentAttach = side == MindmapSide.right
-        ? Offset(rect.right, rect.top + rect.height / 2)
-        : Offset(rect.left, rect.top + rect.height / 2);
-    final childrenBlockHeight = tree.children
-            .map((c) => c.height)
-            .reduce((a, b) => a + b) +
-        _verticalGap * (tree.children.length - 1);
-    final childrenTop = topY + (tree.height - childrenBlockHeight) / 2;
-    final childLeftEdge = side == MindmapSide.right
-        ? rect.right + _horizontalGap
-        : rect.left - _horizontalGap;
-    var y = childrenTop;
-    for (final c in tree.children) {
-      _place(
-        c,
-        leftEdgeX: childLeftEdge,
-        topY: y,
-        side: side,
-        shapes: shapes,
-        parentAttachPoint: childParentAttach,
-      );
-      y += c.height + _verticalGap;
+    final s = sign.toDouble();
+    final path = Path()..moveTo(x1, y1);
+    if (_vertical) {
+      path
+        ..lineTo(x1, y1 + 3 * s)
+        ..cubicTo(x1, y1 + 10 * s, x2, y2 - 10 * s, x2, y2 - 3 * s);
+    } else {
+      path
+        ..lineTo(x1 + 10 * s, y1)
+        ..cubicTo(x1 + 25 * s, y1, x2 - 25 * s, y2, x2 - 10 * s, y2);
     }
+    path.lineTo(x2, y2);
+    final look = a.line;
+    shapes.add(ScenePath(
+        path: path,
+        stroke: look.color,
+        strokeWidth: look.width,
+        dash: look.dash));
   }
-}
-
-class _NodeMeasured {
-  final MindmapNode node;
-  final Size size;
-  const _NodeMeasured({required this.node, required this.size});
-}
-
-class _Subtree {
-  final _NodeMeasured measured;
-  final List<_Subtree> children;
-  final MindmapSide side;
-  final double height;
-  final double depthWidth;
-
-  const _Subtree({
-    required this.measured,
-    required this.children,
-    required this.side,
-    required this.height,
-    required this.depthWidth,
-  });
 }

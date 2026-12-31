@@ -14,10 +14,13 @@ class LexerException implements Exception {
   String toString() => 'LexerException($line:$column): $message';
 }
 
-final _endRegexRe =
-    RegExp(r'^[ \t]*@endregex.*', caseSensitive: false, multiLine: true);
-final _endEbnfRe =
-    RegExp(r'^[ \t]*@endebnf.*', caseSensitive: false, multiLine: true);
+/// Diagrams that are handed to their parser as they are.
+const _rawBodies = {
+  '@startregex': TokenType.regexBody,
+  '@startebnf': TokenType.ebnfBody,
+  '@startmindmap': TokenType.mindmapBody,
+  '@startwbs': TokenType.wbsBody,
+};
 final _endUmlRe =
     RegExp(r'^[ \t]*@enduml', caseSensitive: false, multiLine: true);
 
@@ -31,9 +34,6 @@ class Lexer {
     var inLegendBody = false;
     var inTitleBody = false;
     var inClassBody = false;
-    var inIndentedTreeBody = false;
-    TokenType? indentedTreeEndType;
-    String? indentedTreeEndKeyword;
     var inDataBody = false;
     TokenType? dataEndType;
     String? dataEndKeyword;
@@ -60,86 +60,6 @@ class Lexer {
           emit(endType, endKeyword, col + idx);
         } else {
           emit(TokenType.text, raw, col);
-        }
-        col += raw.length;
-        i = end;
-        continue;
-      }
-
-      if (inIndentedTreeBody &&
-          col == 1 &&
-          i < source.length &&
-          source[i] != '\n') {
-        var end = i;
-        while (end < source.length && source[end] != '\n') {
-          end++;
-        }
-        final raw = source.substring(i, end);
-        final trimmed = raw.trim();
-        if (trimmed.toLowerCase() == indentedTreeEndKeyword) {
-          final endKeyword = indentedTreeEndKeyword!;
-          final endType = indentedTreeEndType!;
-          inIndentedTreeBody = false;
-          indentedTreeEndType = null;
-          indentedTreeEndKeyword = null;
-          final idx = raw.toLowerCase().indexOf(endKeyword);
-          emit(endType, endKeyword, col + idx);
-          col += raw.length;
-          i = end;
-          continue;
-        }
-        // Multi-line `<marker>:body...;` accumulation. Detect a leading
-        // `+`/`-`/`*` marker followed by `:` (with optional `[#color]` between
-        // them) whose closing `;` is NOT on the same line. Concatenate
-        // subsequent lines (joined with `\n`) into the same text token until we
-        // hit one whose last non-whitespace character is `;`. This lets the
-        // parser handle Creole/HTML markup, lists, headings, and horizontal
-        // rules inside `**:..;` bodies as opaque label content.
-        if (trimmed.isNotEmpty && _isMultilineMarkerBodyOpen(trimmed)) {
-          final buf = StringBuffer(trimmed);
-          col += raw.length;
-          i = end;
-          // Track whether we're currently inside a `<code>...</code>` (or
-          // similar verbatim) block. A `;` at the end of a line inside such a
-          // block must NOT terminate the multi-line body — only a line that
-          // is exactly `;` (after trimming) or a line that ends with `;`
-          // outside any verbatim block terminates accumulation.
-          var codeDepth = _verbatimDepthDelta(trimmed);
-          while (i < source.length && source[i] == '\n') {
-            i++;
-            line++;
-            col = 1;
-            // Accumulate until we see a terminator line.
-            var innerEnd = i;
-            while (innerEnd < source.length && source[innerEnd] != '\n') {
-              innerEnd++;
-            }
-            final innerRaw = source.substring(i, innerEnd);
-            final innerTrim = innerRaw.trim();
-            if (innerTrim.toLowerCase() == indentedTreeEndKeyword) {
-              // Body unterminated at end-of-diagram — emit what we have and
-              // let the end keyword be handled on the next outer iteration.
-              break;
-            }
-            buf.write('\n');
-            buf.write(innerTrim);
-            col += innerRaw.length;
-            i = innerEnd;
-            // A lone `;` line always terminates. Otherwise only terminate on
-            // a `;`-ending line when we are NOT inside a verbatim block.
-            if (innerTrim == ';') {
-              break;
-            }
-            codeDepth += _verbatimDepthDelta(innerTrim);
-            if (codeDepth <= 0 && innerTrim.endsWith(';')) {
-              break;
-            }
-          }
-          emit(TokenType.text, buf.toString(), 1);
-          continue;
-        }
-        if (trimmed.isNotEmpty) {
-          emit(TokenType.text, trimmed, col);
         }
         col += raw.length;
         i = end;
@@ -493,40 +413,6 @@ class Lexer {
           }
         } else if (word == '@enduml') {
           emit(TokenType.endUml, word, startCol);
-        } else if (word == '@startmindmap') {
-          emit(TokenType.startMindmap, word, startCol);
-          while (i < source.length && source[i] != '\n') {
-            i++;
-            col++;
-          }
-          if (i < source.length && source[i] == '\n') {
-            emit(TokenType.newline, '\n', col);
-            i++;
-            line++;
-            col = 1;
-          }
-          inIndentedTreeBody = true;
-          indentedTreeEndType = TokenType.endMindmap;
-          indentedTreeEndKeyword = '@endmindmap';
-        } else if (word == '@endmindmap') {
-          emit(TokenType.endMindmap, word, startCol);
-        } else if (word == '@startwbs') {
-          emit(TokenType.startWbs, word, startCol);
-          while (i < source.length && source[i] != '\n') {
-            i++;
-            col++;
-          }
-          if (i < source.length && source[i] == '\n') {
-            emit(TokenType.newline, '\n', col);
-            i++;
-            line++;
-            col = 1;
-          }
-          inIndentedTreeBody = true;
-          indentedTreeEndType = TokenType.endWbs;
-          indentedTreeEndKeyword = '@endwbs';
-        } else if (word == '@endwbs') {
-          emit(TokenType.endWbs, word, startCol);
         } else if (word == '@startjson') {
           emit(TokenType.startJson, word, startCol);
           while (i < source.length && source[i] != '\n') {
@@ -595,16 +481,16 @@ class Lexer {
           dataEndKeyword = '@endgantt';
         } else if (word == '@endgantt') {
           emit(TokenType.endGantt, word, startCol);
-        } else if (word == '@startregex' || word == '@startebnf') {
-          final regex = word == '@startregex';
+        } else if (_rawBodies[word] case final type?) {
           final eol = source.indexOf('\n', i);
           final from = eol < 0 ? source.length : eol + 1;
-          final close = (regex ? _endRegexRe : _endEbnfRe)
+          final close = RegExp('^[ \\t]*@end${word.substring(6)}.*',
+                  caseSensitive: false, multiLine: true)
               .firstMatch(source.substring(from));
           final end = close == null ? source.length : from + close.start;
           final body = source.substring(from, end);
           line++;
-          emit(regex ? TokenType.regexBody : TokenType.ebnfBody, body, 1);
+          emit(type, body, 1);
           line += '\n'.allMatches(body).length;
           i = close == null ? end : from + close.end;
           col = 1;
@@ -2209,73 +2095,6 @@ class Lexer {
   static bool _isLineStart(List<Token> tokens) {
     if (tokens.isEmpty) return true;
     return tokens.last.type == TokenType.newline;
-  }
-
-  /// True when [trimmed] is an opening line of a WBS/mindmap multi-line body
-  /// marker (`<+/-/*>+[#color]?:body`) whose closing `;` is NOT on the same
-  /// line. The caller is responsible for accumulating subsequent lines until
-  /// the closing `;` is reached.
-  static bool _isMultilineMarkerBodyOpen(String trimmed) {
-    if (trimmed.isEmpty) return false;
-    final first = trimmed[0];
-    if (first != '+' && first != '-' && first != '*') return false;
-    var k = 0;
-    while (k < trimmed.length &&
-        (trimmed[k] == '+' || trimmed[k] == '-' || trimmed[k] == '*')) {
-      k++;
-    }
-    if (k == 0) return false;
-    // Optional `_` boxless suffix (`++_:body`).
-    if (k < trimmed.length && trimmed[k] == '_') k++;
-    // Skip whitespace between marker run and `[#color]?` / `:`.
-    while (k < trimmed.length && (trimmed[k] == ' ' || trimmed[k] == '\t')) {
-      k++;
-    }
-    // Optional `[#color]` inline color before `:`.
-    if (k < trimmed.length && trimmed[k] == '[') {
-      final close = trimmed.indexOf(']', k);
-      if (close < 0) return false;
-      k = close + 1;
-      while (k < trimmed.length && (trimmed[k] == ' ' || trimmed[k] == '\t')) {
-        k++;
-      }
-    }
-    if (k >= trimmed.length || trimmed[k] != ':') return false;
-    // Opening colon present; multi-line body is "open" if the line does NOT
-    // end with `;` (after trimming).
-    return !trimmed.endsWith(';');
-  }
-
-  /// Net change to verbatim-block nesting depth contributed by [trimmed].
-  /// Counts case-insensitive `<code>` / `</code>` (and similar `<pre>`) tags.
-  /// Used by the `**:..;` multi-line body accumulator so that a stray `;`
-  /// inside a verbatim block (e.g. `void f1();`) does not prematurely
-  /// terminate body accumulation.
-  static int _verbatimDepthDelta(String trimmed) {
-    if (trimmed.isEmpty) return 0;
-    final lower = trimmed.toLowerCase();
-    var delta = 0;
-    const openTags = ['<code>', '<pre>'];
-    const closeTags = ['</code>', '</pre>'];
-    for (final tag in openTags) {
-      var idx = 0;
-      while (true) {
-        final hit = lower.indexOf(tag, idx);
-        if (hit < 0) break;
-        delta++;
-        idx = hit + tag.length;
-      }
-    }
-    for (final tag in closeTags) {
-      var idx = 0;
-      while (true) {
-        final hit = lower.indexOf(tag, idx);
-        if (hit < 0) break;
-        delta--;
-        idx = hit + tag.length;
-      }
-    }
-    return delta;
   }
 
   /// True when the just-emitted `{` (last token in [tokens]) belongs to a

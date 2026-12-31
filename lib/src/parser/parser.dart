@@ -14,6 +14,7 @@ import 'network_parser.dart';
 import 'regex_parser.dart';
 import 'salt_parser.dart';
 import 'timing_parser.dart';
+import 'tree_parser.dart';
 
 class ParserException implements Exception {
   final String message;
@@ -109,16 +110,6 @@ class Parser {
     _classInlineMembers.clear();
 
     _skipNewlines();
-    if (_check(TokenType.startMindmap)) {
-      _advance();
-      _skipNewlines();
-      return _parseMindmapDiagram();
-    }
-    if (_check(TokenType.startWbs)) {
-      _advance();
-      _skipNewlines();
-      return _parseWbsDiagram();
-    }
     if (_check(TokenType.startJson)) {
       _advance();
       _skipNewlines();
@@ -151,6 +142,14 @@ class Parser {
     if (_check(TokenType.ebnfBody)) {
       final body = _advance();
       return EbnfParser().parse(body.lexeme, body.line);
+    }
+    if (_check(TokenType.mindmapBody)) {
+      final body = _advance();
+      return TreeParser.parseMindmap(body.lexeme, body.line);
+    }
+    if (_check(TokenType.wbsBody)) {
+      final body = _advance();
+      return TreeParser.parseWbs(body.lexeme, body.line);
     }
     _expect(TokenType.startUml);
     if (_check(TokenType.activityBody)) {
@@ -2481,331 +2480,6 @@ class Parser {
     return true;
   }
 
-  MindmapDiagram _parseMindmapDiagram() {
-    final root = _parseIndentedTree(
-      endType: TokenType.endMindmap,
-      diagramName: 'mindmap',
-    );
-    return MindmapDiagram(root: root, decorations: _decorations.build());
-  }
-
-  WbsDiagram _parseWbsDiagram() {
-    final root = _parseIndentedTree(
-      endType: TokenType.endWbs,
-      diagramName: 'wbs',
-    );
-    return WbsDiagram(root: root, decorations: _decorations.build());
-  }
-
-  MindmapNode? _parseIndentedTree({
-    required TokenType endType,
-    required String diagramName,
-  }) {
-    final body = <SourceLine>[];
-    while (!_check(endType) && !_check(TokenType.eof)) {
-      if (_check(TokenType.newline)) {
-        _advance();
-        continue;
-      }
-      if (!_check(TokenType.text)) {
-        final t = _peek();
-        throw ParserException(
-            'Expected $diagramName line, got ${t.type}', t.line, t.column);
-      }
-      final t = _advance();
-      body.add((text: t.lexeme, line: t.line, column: t.column));
-    }
-    final common = CommonStatements();
-    final lines = <_MindmapLine>[];
-    for (final t in common.strip(body)) {
-      final lower = t.text.trim().toLowerCase();
-      // PlantUML mindmap/wbs layout directives: `left to right direction`,
-      // `right to left direction`, `top to bottom direction`,
-      // `bottom to top direction`, each optionally followed by a
-      // `left side` / `right side` positioning qualifier. Standalone
-      // `left side` / `right side` directives (used between nodes to
-      // assign sides for subsequent `**:..;` bodies) are also accepted.
-      // All are consumed-and-ignored — visual layout is deferred.
-      if (_isMindmapDirectionOrSideDirective(lower)) {
-        continue;
-      }
-      // Cross-edges between aliased nodes (e.g. `t2 -> c1 <<foo>>` or
-      // `t2 ..> c2 #blue`). PlantUML allows these as additional relations
-      // inside WBS/mindmap bodies. We currently consume-and-ignore them.
-      if (_isIndentedTreeEdgeLine(t.text)) {
-        continue;
-      }
-      final parsed = _parseMindmapLine(t.text, t.line, t.column);
-      if (parsed != null) {
-        lines.add(parsed);
-      }
-    }
-    _decorations
-      ..title ??= common.title
-      ..caption ??= common.caption
-      ..header ??= common.header
-      ..footer ??= common.footer
-      ..legend ??= common.legend;
-    if (_check(endType)) {
-      _advance();
-    }
-    return _buildMindmapTree(lines, diagramName: diagramName);
-  }
-
-  /// Returns true when [raw] looks like an inter-node edge line of the form
-  /// `id -> id`, `id ..> id`, `id --> id` etc. used inside WBS bodies to
-  /// connect aliased nodes. The check is intentionally lenient: any line
-  /// that does not start with a `+`, `-`, or `*` marker but does contain
-  /// an arrow-like token is treated as a relation.
-  bool _isIndentedTreeEdgeLine(String raw) {
-    final s = raw.trim();
-    if (s.isEmpty) return false;
-    final first = s[0];
-    if (first == '+' || first == '-' || first == '*') return false;
-    // Look for an arrow-shape: `->`, `..>`, `-->`, `<-`, `<..`, etc.
-    return s.contains('->') ||
-        s.contains('<-') ||
-        s.contains('..>') ||
-        s.contains('<..');
-  }
-
-  /// Returns true when [lowerTrimmed] (already lower-cased and trimmed) is a
-  /// PlantUML mindmap/wbs layout directive line that should be consumed and
-  /// ignored at the parser level. Accepts the four canonical direction
-  /// directives (`left to right direction`, `right to left direction`,
-  /// `top to bottom direction`, `bottom to top direction`), each optionally
-  /// followed by a `left side` / `right side` positioning qualifier; plus
-  /// standalone `left side` / `right side` lines (used to assign the side
-  /// for subsequent `**:..;` body nodes).
-  bool _isMindmapDirectionOrSideDirective(String lowerTrimmed) {
-    if (lowerTrimmed.isEmpty) return false;
-    if (lowerTrimmed == 'left side' || lowerTrimmed == 'right side') {
-      return true;
-    }
-    const directions = [
-      'left to right direction',
-      'right to left direction',
-      'top to bottom direction',
-      'bottom to top direction',
-    ];
-    for (final d in directions) {
-      if (lowerTrimmed == d) return true;
-      if (lowerTrimmed == '$d left side') return true;
-      if (lowerTrimmed == '$d right side') return true;
-    }
-    return false;
-  }
-
-  _MindmapLine? _parseMindmapLine(String raw, int line, int col) {
-    var s = raw.trim();
-    if (s.isEmpty) return null;
-    MindmapSide side = MindmapSide.auto;
-    // WBS-style markers: lines whose leading run consists entirely of `+`
-    // and/or `-` characters (e.g. `+`, `++`, `+++`, `++-`, `----`). Depth is
-    // the total count of `+`/`-` characters; a trailing `-` (or all-`-` run)
-    // flips the node to the left side, mirroring PlantUML WBS semantics. A
-    // single trailing `_` after the run (e.g. `+_`, `++_`, `-_`) marks the
-    // node as boxless — we currently consume-and-ignore the boxless flag
-    // (visual rendering deferred).
-    if (s.startsWith('+') || s.startsWith('-')) {
-      var markerEnd = 0;
-      while (markerEnd < s.length &&
-          (s[markerEnd] == '+' || s[markerEnd] == '-')) {
-        markerEnd++;
-      }
-      // Optional `_` boxless suffix immediately after the `+`/`-` run.
-      var afterEnd = markerEnd;
-      if (afterEnd < s.length && s[afterEnd] == '_') {
-        afterEnd++;
-      }
-      // A WBS marker is followed by whitespace, `[`, `:`, or end-of-line;
-      // otherwise fall through to the legacy mindmap parsing (which treats
-      // `+`/`-` as a side prefix before a `*` depth run).
-      final afterMarker =
-          afterEnd >= s.length ? '' : s.substring(afterEnd, afterEnd + 1);
-      final isWbsMarker = markerEnd >= 1 &&
-          (afterEnd == s.length ||
-              afterMarker == ' ' ||
-              afterMarker == '\t' ||
-              afterMarker == '[' ||
-              afterMarker == ':');
-      if (isWbsMarker) {
-        final marker = s.substring(0, markerEnd);
-        final depth = markerEnd;
-        // Trailing `-` (e.g. `++-`) or all-`-` marker => left side.
-        final lastChar = marker[marker.length - 1];
-        side = lastChar == '-' ? MindmapSide.left : MindmapSide.right;
-        s = s.substring(afterEnd).trimLeft();
-        Color? color;
-        if (s.startsWith('[#')) {
-          final close = s.indexOf(']');
-          if (close > 2) {
-            final colorText = s.substring(2, close).trim();
-            color = text_colors.tryParseColor('#$colorText');
-            s = s.substring(close + 1);
-          }
-        }
-        // Multi-line `:text;` content marker (e.g. `++:Body text;`).
-        if (s.startsWith(':')) {
-          s = s.substring(1);
-          if (s.endsWith(';')) s = s.substring(0, s.length - 1);
-        }
-        final text = _stripTrailingStereotypeAndAlias(s.trim());
-        return _MindmapLine(
-          depth: depth,
-          side: side,
-          color: color,
-          text: text,
-          line: line,
-          column: col,
-        );
-      }
-    }
-    if (s.startsWith('+')) {
-      side = MindmapSide.right;
-      s = s.substring(1);
-    } else if (s.startsWith('-')) {
-      side = MindmapSide.left;
-      s = s.substring(1);
-    }
-    var depth = 0;
-    // `*` for org-mode trees, `#` for markdown ones.
-    while (depth < s.length && (s[depth] == '*' || s[depth] == '#')) {
-      depth++;
-    }
-    if (depth == 0) {
-      throw ParserException('Expected node line starting with *', line, col);
-    }
-    s = s.substring(depth);
-    // Trailing marker suffix: `<` flips this node to the left side (e.g.
-    // `***< New York`), `_` marks the node as boxless (currently consumed
-    // and ignored). Both must be immediately after the `*` run.
-    if (s.isNotEmpty && (s[0] == '<' || s[0] == '_')) {
-      if (s[0] == '<') side = MindmapSide.left;
-      s = s.substring(1);
-    }
-    Color? color;
-    s = s.trimLeft();
-    if (s.startsWith('[#')) {
-      final close = s.indexOf(']');
-      if (close > 2) {
-        final colorText = s.substring(2, close).trim();
-        color = text_colors.tryParseColor('#$colorText');
-        s = s.substring(close + 1);
-      }
-    }
-    // Multi-line `:text;` content marker (e.g. `**:Body text;`).
-    s = s.trimLeft();
-    if (s.startsWith(':')) {
-      s = s.substring(1);
-      if (s.endsWith(';')) s = s.substring(0, s.length - 1);
-    }
-    final text = _stripTrailingStereotypeAndAlias(s.trim());
-    return _MindmapLine(
-      depth: depth,
-      side: side,
-      color: color,
-      text: text,
-      line: line,
-      column: col,
-    );
-  }
-
-  /// Strips trailing `<<class>>` stereotypes and `as alias` clauses from a
-  /// mindmap/wbs node label, and unquotes a leading `"..."` quoted name.
-  /// Returns the visible node text. Stereotype/alias metadata is currently
-  /// consumed-and-ignored (visual styling deferred).
-  String _stripTrailingStereotypeAndAlias(String input) {
-    var s = input.trim();
-    // Repeatedly peel trailing `<<...>>` stereotypes.
-    while (s.endsWith('>>')) {
-      final open = s.lastIndexOf('<<');
-      if (open < 0) break;
-      s = s.substring(0, open).trim();
-    }
-    // Drop a trailing ` as <alias>` clause if present (only when the head
-    // is a quoted string — avoids stripping legitimate prose containing
-    // the word "as").
-    if (s.startsWith('"')) {
-      final closeQuote = s.indexOf('"', 1);
-      if (closeQuote > 0) {
-        final head = s.substring(1, closeQuote);
-        final tail = s.substring(closeQuote + 1).trim();
-        if (tail.isEmpty || tail.startsWith('as ') || tail == 'as') {
-          s = head;
-        }
-      }
-    }
-    return s;
-  }
-
-  MindmapNode? _buildMindmapTree(
-    List<_MindmapLine> lines, {
-    String diagramName = 'mindmap',
-  }) {
-    if (lines.isEmpty) return null;
-    final label = diagramName[0].toUpperCase() + diagramName.substring(1);
-    // WBS and mindmap sources in the wild sometimes use bare `+`/`*` for every
-    // level (relying on document order rather than marker depth to convey
-    // hierarchy). When we encounter additional depth-1 nodes after the first,
-    // treat them as children of the prior depth-1 root instead of throwing —
-    // this matches PlantUML's lenient handling for both WBS and mindmap.
-    final allowImpliedNesting =
-        diagramName == 'wbs' || diagramName == 'mindmap';
-    final stack = <_MindmapBuilder>[];
-    _MindmapBuilder? rootBuilder;
-    for (final l in lines) {
-      final node = _MindmapBuilder(
-        text: l.text,
-        depth: l.depth,
-        side: l.side,
-        color: l.color,
-      );
-      if (l.depth == 1) {
-        if (rootBuilder != null) {
-          if (allowImpliedNesting) {
-            // Attach to root as a child to keep parsing.
-            rootBuilder.children.add(node);
-            // Reset stack to (root, this) so subsequent deeper nodes can
-            // nest under the latest depth-1 sibling.
-            stack
-              ..clear()
-              ..add(rootBuilder)
-              ..add(node);
-            continue;
-          }
-          throw ParserException(
-              '$label may have only one root node', l.line, l.column);
-        }
-        rootBuilder = node;
-        stack
-          ..clear()
-          ..add(node);
-        continue;
-      }
-      if (rootBuilder == null) {
-        throw ParserException(
-            '$label child appears before root', l.line, l.column);
-      }
-      while (stack.isNotEmpty && stack.last.depth >= l.depth) {
-        stack.removeLast();
-      }
-      if (stack.isEmpty) {
-        if (allowImpliedNesting) {
-          // Re-seed from root when the stack drained (e.g. multiple
-          // independent subtrees nested under a shared root).
-          stack.add(rootBuilder);
-        } else {
-          throw ParserException(
-              '$label node depth jumps from 0 to ${l.depth}', l.line, l.column);
-        }
-      }
-      stack.last.children.add(node);
-      stack.add(node);
-    }
-    return rootBuilder?.build();
-  }
-
   DataDiagram _parseDataDiagram(DataFormat format, TokenType end) =>
       DataParser(format).parse(_takeLines(end));
 
@@ -2853,49 +2527,6 @@ class Parser {
     }
     if (_check(TokenType.endNwdiag)) _advance();
     return NetworkParser().parse(lines);
-  }
-}
-
-class _MindmapLine {
-  final int depth;
-  final MindmapSide side;
-  final Color? color;
-  final String text;
-  final int line;
-  final int column;
-
-  const _MindmapLine({
-    required this.depth,
-    required this.side,
-    required this.color,
-    required this.text,
-    required this.line,
-    required this.column,
-  });
-}
-
-class _MindmapBuilder {
-  final String text;
-  final int depth;
-  final MindmapSide side;
-  final Color? color;
-  final List<_MindmapBuilder> children = [];
-
-  _MindmapBuilder({
-    required this.text,
-    required this.depth,
-    required this.side,
-    required this.color,
-  });
-
-  MindmapNode build() {
-    return MindmapNode(
-      text: text,
-      depth: depth,
-      side: side,
-      color: color,
-      children: List.unmodifiable(children.map((c) => c.build())),
-    );
   }
 }
 

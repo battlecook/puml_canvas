@@ -11,9 +11,7 @@ import 'package:puml_canvas/src/parser/parser.dart';
 /// * M4 — Standalone `left side` / `right side` directives interleaved
 ///   between `**:..;` multi-line Creole/HTML body nodes.
 ///
-/// All three sources must parse without throwing. Layout/visual rendering of
-/// the directives is currently deferred — the parser-level fix consumes and
-/// ignores them so the diagram still builds.
+/// How the directives are drawn is tested in `mindmap_test.dart`.
 void main() {
   MindmapDiagram parseMindmap(String src) {
     final tokens = Lexer().tokenize(src);
@@ -34,9 +32,9 @@ void main() {
         '*** 7\n'
         '@endmindmap\n';
     final d = parseMindmap(source);
-    expect(d.root, isNotNull);
-    expect(d.root!.text, '1');
-    expect(d.root!.children.length, 2);
+    expect(d.roots, hasLength(1));
+    expect(d.roots.single.text, '1');
+    expect(d.roots.single.children.length, 2);
   });
 
   test('M3 — top to bottom direction left side directive parses', () {
@@ -51,9 +49,9 @@ void main() {
         '*** 7\n'
         '@endmindmap\n';
     final d = parseMindmap(source);
-    expect(d.root, isNotNull);
-    expect(d.root!.text, '1');
-    expect(d.root!.children.length, 2);
+    expect(d.roots, hasLength(1));
+    expect(d.roots.single.text, '1');
+    expect(d.roots.single.children.length, 2);
   });
 
   test('M4 — Creole/HTML bodies with left side / right side directives', () {
@@ -122,10 +120,10 @@ void main() {
         ';\n'
         '@endmindmap\n';
     final d = parseMindmap(source);
-    expect(d.root, isNotNull);
-    expect(d.root!.text, 'Creole on Mindmap');
+    expect(d.roots, hasLength(1));
+    expect(d.roots.single.text, 'Creole on Mindmap');
     // Four `**:..;` bodies become depth-2 children of the root.
-    expect(d.root!.children.length, 4);
+    expect(d.roots.single.children.length, 4);
   });
 
   test('M5 — `<code>` blocks with internal `;` do not terminate body', () {
@@ -149,13 +147,13 @@ void main() {
         ';\n'
         '@endmindmap\n';
     final d = parseMindmap(source);
-    expect(d.root, isNotNull);
-    expect(d.root!.text, 'Class Templates');
-    expect(d.root!.children.length, 2);
-    expect(d.root!.children[0].text, contains('Example 1'));
-    expect(d.root!.children[0].text, contains('void f1();'));
-    expect(d.root!.children[0].text, contains('</code>'));
-    expect(d.root!.children[1].text, contains('Example 2'));
-    expect(d.root!.children[1].text, contains('other template'));
+    expect(d.roots, hasLength(1));
+    expect(d.roots.single.text, 'Class Templates');
+    expect(d.roots.single.children.length, 2);
+    expect(d.roots.single.children[0].text, contains('Example 1'));
+    expect(d.roots.single.children[0].text, contains('void f1();'));
+    expect(d.roots.single.children[0].text, contains('</code>'));
+    expect(d.roots.single.children[1].text, contains('Example 2'));
+    expect(d.roots.single.children[1].text, contains('other template'));
   });
 }

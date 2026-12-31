@@ -525,76 +525,66 @@ map bodies just like in class bodies.
 
 ### Mindmaps
 
-Mindmaps use a dedicated `@startmindmap` / `@endmindmap` boundary and
-describe a tree by indenting each node with leading `*` characters
-(one `*` per depth level):
+`@startmindmap` draws trees like PlantUML. The number of signs is the level
+of a node; several roots are drawn one below the other:
 
 ```
 @startmindmap
 * Root
 ** Branch A
 *** Leaf A1
-*** Leaf A2
-** Branch B
+**_ Without a box
+left side
+**[#lightblue] Branch B <<important>>
+**:Text of
+several lines;
 @endmindmap
 ```
 
-| Feature              | Syntax                                              |
-| -------------------- | --------------------------------------------------- |
-| Diagram boundary     | `@startmindmap` / `@endmindmap`                     |
-| Root node            | `* Text` (exactly one per diagram)                  |
-| Child node           | `** Text`, `*** Text`, … (one `*` per depth level)  |
-| Force right side     | `+** Text` (top-level child placed on the right)    |
-| Force left side      | `-** Text` (top-level child placed on the left)     |
-| Colored node         | `**[#color] Text` (named or hex; same set as arrows) |
+| Feature          | Syntax                                                 |
+| ---------------- | ------------------------------------------------------ |
+| Levels           | `*`, `**`, …, `#`, `##`, … or `*` with indentation     |
+| Sides            | `++` right, `--` left, `left side`, `right side`       |
+| Direction        | `top to bottom direction`, `right to left direction`   |
+| Without a box    | `**_ Text`                                             |
+| Colour           | `**[#color] Text`                                      |
+| Several lines    | `**:Text` … `;`, also with Creole and `<code>`         |
+| Style            | `<<name>>` with `.name { }` in `<style>`               |
 
-Top-level children of the root with no explicit side prefix are
-auto-balanced left/right by alternating: the first auto child goes
-right, the second left, the third right, and so on. Each descendant
-inherits its top-level ancestor's side. The root renders as a
-yellow rounded rectangle and child nodes as white rounded rectangles;
-parent-to-child connectors are drawn as straight gray lines between
-the parent's outer edge and the child's inner edge.
-
-Multi-line text boxes (`**: text;` form) are not yet supported.
+`<style>` knows `node`, `rootNode`, `leafNode`, `boxless`, `arrow`,
+`:depth(n)`, `.name` and `.name *` with colours, fonts, `Padding`, `Margin`,
+`RoundCorner`, `LineStyle`, `LineThickness`, `MaximumWidth` and
+`HorizontalAlignment`. Shadows and gradients are not drawn.
 
 ### WBS
 
-WBS (work breakdown structure) diagrams use a dedicated `@startwbs` /
-`@endwbs` boundary and reuse the mindmap's indented-tree syntax, but
-render as a top-down hierarchical tree instead of a horizontal radial
-mindmap:
+`@startwbs` draws a work breakdown structure from the same kind of tree. The
+first level lies side by side, deeper ones hang on a trunk:
 
 ```
 @startwbs
 * Business Plan
 ** Goals
-*** Increase sales
-*** Reduce costs
-** Risks
+***(sales) Increase sales
+***< Reduce costs
+** "Risks" as risks
 *** Market risk
-*** Operational risk
-** Schedule
+risks -> sales #red
 @endwbs
 ```
 
-| Feature              | Syntax                                              |
-| -------------------- | --------------------------------------------------- |
-| Diagram boundary     | `@startwbs` / `@endwbs`                             |
-| Root node            | `* Text` (exactly one per diagram)                  |
-| Child node           | `** Text`, `*** Text`, … (one `*` per depth level)  |
-| Colored node         | `**[#color] Text` (named or hex; same set as arrows) |
+Colours, text of several lines, nodes without a box and `<style>` work as in
+mindmaps. In addition:
 
-The root renders at the top center as a yellow rounded rectangle;
-each subsequent depth level is placed in a row below the previous
-level. Each parent is centered horizontally above its children's
-subtree, and child subtrees are laid out left-to-right with a small
-horizontal gap so siblings never overlap. Parent-to-child connectors
-are drawn as gray lines from the parent's bottom to the child's top:
-straight vertical when the child sits directly under the parent, or
-as a three-segment manhattan path (down, across, down) when the
-child's X differs from the parent's. The `+` / `-` side prefixes and
-multi-line text boxes are not yet supported.
+| Feature           | Syntax                                                |
+| ----------------- | ----------------------------------------------------- |
+| Side of the trunk | `***<`, `***>`, or `---` and `+++`                    |
+| Names             | `**(name) Text`, `** "Text" as name`                  |
+| Links             | `a -> b`, `a -> b #color`, `a -> b <<style>>`         |
+| Join only         | `**_` without text hangs its children on the parent   |
+
+Unlike PlantUML, further nodes of the first level are taken as children of
+the root, and a tree may skip levels.
 
 ### JSON / YAML data diagrams
 
