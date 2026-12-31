@@ -99,9 +99,10 @@ class ClusterGraph {
     int weight = 1,
     bool sameLayer = false,
     Size? label,
+    bool labelOnLine = false,
   }) {
     _edges.add(_Edge(_nodes[from], _nodes[to], length, weight, sameLayer,
-        label == null || !leftToRight ? label : label.flipped));
+        label == null || !leftToRight ? label : label.flipped, labelOnLine));
     return _edges.length - 1;
   }
 
@@ -118,120 +119,128 @@ class ClusterGraph {
 
   // ------------------------------------------------------------- layering
 
+  /// Clusters are layered on their own first and then move as one block, so a
+  /// link into a cluster never pulls its content apart.
   void _assignLayers(int scale) {
-    final group = <_Vertex, _Vertex>{};
-    _Vertex find(_Vertex v) {
-      var root = v;
-      while (group[root] != null) {
-        root = group[root]!;
+    for (final c in _clusters.reversed) {
+      _layerLevel(c, scale);
+    }
+    _layerLevel(null, scale);
+  }
+
+  /// Layers the direct content of [level], whose clusters are done. Every
+  /// connected part starts at layer 0.
+  void _layerLevel(_Cluster? level, int scale) {
+    final nodes = [
+      for (final v in _nodes)
+        if (v.isIn(level)) v
+    ];
+    if (nodes.isEmpty) return;
+
+    // Items that share a layer form a group; `shift` is the layer of an item
+    // relative to its group.
+    final parent = <Object, (Object, int)>{};
+    (Object, int) find(Object item) {
+      var root = item, shift = 0;
+      while (parent[root] != null) {
+        final (next, by) = parent[root]!;
+        root = next;
+        shift += by;
       }
-      return root;
+      return (root, shift);
     }
 
-    for (final e in _edges) {
+    /// Group of [v] and its layer in there.
+    (Object, int) place(_Vertex v) {
+      final (root, shift) = find(v.itemIn(level));
+      return (root, shift + v.layer);
+    }
+
+    final links = [
+      for (final e in _edges)
+        if (e.from.isIn(level) &&
+            e.to.isIn(level) &&
+            !identical(e.from.itemIn(level), e.to.itemIn(level)))
+          e
+    ];
+    for (final e in links) {
       if (!e.sameLayer) continue;
-      final a = find(e.from), b = find(e.to);
-      if (!identical(a, b)) group[a] = b;
+      final (a, atA) = place(e.from);
+      final (b, atB) = place(e.to);
+      if (!identical(a, b)) parent[a] = (b, atB - atA);
     }
-    final index = <_Vertex, int>{};
-    int id(_Vertex v) => index.putIfAbsent(find(v), () => index.length);
-    for (final v in _nodes) {
-      id(v);
+    final index = <Object, int>{};
+    for (final v in nodes) {
+      index.putIfAbsent(place(v).$1, () => index.length);
     }
 
-    final wanted = <SimplexEdge>[];
-    for (final e in _edges) {
-      if (e.sameLayer) continue;
-      final a = id(e.from), b = id(e.to);
-      if (a == b) continue;
+    final wanted = <_Span>[];
+    void below(_Vertex upper, _Vertex lower, int length, int weight) {
+      final (a, atA) = place(upper);
+      final (b, atB) = place(lower);
+      if (identical(a, b)) return;
       wanted.add((
-        from: a,
-        to: b,
-        minLength: e.length * scale,
-        weight: e.weight,
+        from: index[a]!,
+        to: index[b]!,
+        length: length,
+        lift: atA - atB,
+        weight: weight,
       ));
     }
+
+    for (final e in links) {
+      if (!e.sameLayer) below(e.from, e.to, e.length * scale, e.weight);
+    }
     // Entry and exit nodes surround the other content of their cluster.
-    for (final v in _nodes) {
-      if (v.placement == NodePlacement.inside) continue;
-      for (final w in _nodes) {
-        if (w.placement == v.placement || !w.isIn(v.cluster)) continue;
-        final a = id(v), b = id(w);
-        if (a == b) continue;
-        final entry = v.placement == NodePlacement.entry;
-        wanted.add((
-          from: entry ? a : b,
-          to: entry ? b : a,
-          minLength: scale,
-          weight: 0,
-        ));
+    for (final v in nodes) {
+      if (v.placement == NodePlacement.inside || v.cluster != level) continue;
+      for (final w in nodes) {
+        if (w.placement == v.placement) continue;
+        v.placement == NodePlacement.entry
+            ? below(v, w, scale, 0)
+            : below(w, v, scale, 0);
       }
     }
     final edges = _withoutCycles(index.length, wanted);
+    final layer = networkSimplex(index.length, edges);
 
-    // A top and a bottom node per cluster keep its layers close together.
-    var count = index.length;
-    for (final c in _clusters) {
-      final top = count++, bottom = count++;
-      final members = {
-        for (final v in _nodes)
-          if (v.isIn(c)) id(v)
-      };
-      for (final m in members) {
-        edges
-          ..add((from: top, to: m, minLength: 0, weight: 0))
-          ..add((from: m, to: bottom, minLength: 0, weight: 0));
+    final part = List.generate(index.length, (i) => i);
+    int partOf(int i) {
+      while (part[i] != i) {
+        i = part[i];
       }
-      edges.add((from: top, to: bottom, minLength: 0, weight: 2));
-    }
-    final layer = networkSimplex(count, edges);
-    for (final v in _nodes) {
-      v.layer = layer[id(v)];
-    }
-    _startComponentsAtTop();
-  }
-
-  /// Moves every connected part of the graph up to the first layer.
-  void _startComponentsAtTop() {
-    final neighbours = <Object, List<Object>>{};
-    void link(Object a, Object b) {
-      (neighbours[a] ??= []).add(b);
-      (neighbours[b] ??= []).add(a);
+      return i;
     }
 
-    for (final e in _edges) {
-      link(e.from, e.to);
+    for (final e in edges) {
+      part[partOf(e.from)] = partOf(e.to);
     }
-    for (final v in _nodes) {
-      if (v.cluster != null) link(v, v.cluster!);
+    final top = <int, int>{};
+    final result = <_Vertex, (int, int)>{};
+    for (final v in nodes) {
+      final (root, at) = place(v);
+      final i = index[root]!, p = partOf(i), y = layer[i] + at;
+      result[v] = (p, y);
+      top[p] = math.min(top[p] ?? y, y);
     }
-    for (final c in _clusters) {
-      if (c.parent != null) link(c, c.parent!);
-    }
-    final seen = <Object>{};
-    for (final start in _nodes) {
-      if (!seen.add(start)) continue;
-      final part = <Object>[start];
-      for (var i = 0; i < part.length; i++) {
-        for (final w in neighbours[part[i]] ?? const <Object>[]) {
-          if (seen.add(w)) part.add(w);
-        }
-      }
-      final members = part.whereType<_Vertex>();
-      final top = members.map((v) => v.layer).reduce(math.min);
-      for (final v in members) {
-        v.layer -= top;
-      }
-    }
+    result.forEach((v, at) => v.layer = at.$2 - top[at.$1]!);
   }
 
   /// Turns the edges that close a cycle around.
-  List<SimplexEdge> _withoutCycles(int count, List<SimplexEdge> edges) {
+  List<SimplexEdge> _withoutCycles(int count, List<_Span> edges) {
     final out = List.generate(count, (_) => <int>[]);
     for (var i = 0; i < edges.length; i++) {
       out[edges[i].from].add(i);
     }
-    final result = [...edges];
+    final result = <SimplexEdge>[
+      for (final e in edges)
+        (
+          from: e.from,
+          to: e.to,
+          minLength: e.length + e.lift,
+          weight: e.weight,
+        )
+    ];
     final state = List.filled(count, 0); // 1: on the current path, 2: done
     for (var root = 0; root < count; root++) {
       if (state[root] != 0) continue;
@@ -250,7 +259,7 @@ class ClusterGraph {
           result[i] = (
             from: e.to,
             to: e.from,
-            minLength: e.minLength,
+            minLength: e.length - e.lift,
             weight: e.weight,
           );
         } else if (state[e.to] == 0) {
@@ -294,11 +303,15 @@ class ClusterGraph {
         final bend = _Vertex(
           label == null
               ? EdgeInsets.zero
-              : EdgeInsets.fromLTRB(
-                  leftToRight ? label.width + 4 : 0,
-                  label.height / 2,
-                  leftToRight ? 0 : label.width + 4,
-                  label.height / 2),
+              : e.labelOnLine
+                  ? EdgeInsets.symmetric(
+                      horizontal: label.width / 2 + 4,
+                      vertical: label.height / 2 + layerGap / 2)
+                  : EdgeInsets.fromLTRB(
+                      leftToRight ? label.width + 4 : 0,
+                      label.height / 2,
+                      leftToRight ? 0 : label.width + 4,
+                      label.height / 2),
           _passing(a, b, layer),
           NodePlacement.inside,
           isBend: true,
@@ -875,8 +888,11 @@ class ClusterGraph {
               math.min(a.dx + e.from.extent.right, b.dx + e.to.extent.right);
           final to =
               math.max(a.dx - e.from.extent.left, b.dx - e.to.extent.left);
-          label = Rect.fromLTWH((from + to - size.width) / 2,
-              top - size.height - 2, size.width, size.height);
+          label = Rect.fromLTWH(
+              (from + to - size.width) / 2,
+              e.labelOnLine ? top - size.height / 2 : top - size.height - 2,
+              size.width,
+              size.height);
         }
       } else {
         final straight =
@@ -895,7 +911,11 @@ class ClusterGraph {
           if (identical(bend, e.labelBend)) {
             final size = e.label!;
             label = Rect.fromLTWH(
-                leftToRight ? p.dx - size.width - 2 : p.dx + 2,
+                e.labelOnLine
+                    ? p.dx - size.width / 2
+                    : leftToRight
+                        ? p.dx - size.width - 2
+                        : p.dx + 2,
                 p.dy - size.height / 2,
                 size.width,
                 size.height);
@@ -942,6 +962,10 @@ class ClusterGraph {
     return ClusterLayout(nodes, clusters, routes, labels, bounds ?? Rect.zero);
   }
 }
+
+/// `layer[to] >= layer[from] + length + lift`. When turned around, the lift
+/// changes its sign.
+typedef _Span = ({int from, int to, int length, int lift, int weight});
 
 class _Cluster {
   final _Cluster? parent;
@@ -1009,9 +1033,10 @@ class _Edge {
   final int weight;
   final bool sameLayer;
   final Size? label;
+  final bool labelOnLine;
   final bends = <_Vertex>[];
   _Vertex? labelBend;
 
-  _Edge(
-      this.from, this.to, this.length, this.weight, this.sameLayer, this.label);
+  _Edge(this.from, this.to, this.length, this.weight, this.sameLayer,
+      this.label, this.labelOnLine);
 }

@@ -32,6 +32,7 @@ class Renderer {
           ..style = PaintingStyle.fill,
       );
     }
+    if (scene.scale != 1) canvas.scale(scene.scale);
     for (final shape in scene.shapes) {
       switch (shape) {
         case ScenePath():

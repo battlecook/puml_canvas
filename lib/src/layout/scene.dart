@@ -6,7 +6,15 @@ class Scene {
   final Size size;
   final List<SceneShape> shapes;
   final Color? background;
-  const Scene({required this.size, required this.shapes, this.background});
+
+  /// Factor to draw [shapes] with; [size] includes it.
+  final double scale;
+  const Scene({
+    required this.size,
+    required this.shapes,
+    this.background,
+    this.scale = 1,
+  });
 
   static const empty = Scene(size: Size.zero, shapes: []);
 }

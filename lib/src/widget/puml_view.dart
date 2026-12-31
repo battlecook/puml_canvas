@@ -13,10 +13,6 @@ class PumlView extends StatefulWidget {
   final Widget Function(BuildContext, Object)? errorBuilder;
   final FileLoader? fileLoader;
 
-  /// Opt-in flag for the Phase-5 Sugiyama-backed state diagram layout. False
-  /// (default) keeps the existing [StateLayout] path so output is unchanged.
-  final bool useSugiyamaForStates;
-
   /// Font family for diagram text. Null uses the platform default.
   final String? fontFamily;
 
@@ -25,7 +21,6 @@ class PumlView extends StatefulWidget {
     required this.source,
     this.errorBuilder,
     this.fileLoader,
-    this.useSugiyamaForStates = false,
     this.fontFamily,
   });
 
@@ -48,7 +43,6 @@ class _PumlViewState extends State<PumlView> {
     super.didUpdateWidget(old);
     if (old.source != widget.source ||
         old.fileLoader != widget.fileLoader ||
-        old.useSugiyamaForStates != widget.useSugiyamaForStates ||
         old.fontFamily != widget.fontFamily) {
       _compute();
     }
@@ -62,7 +56,7 @@ class _PumlViewState extends State<PumlView> {
       final pre = Preprocessor(fileLoader: widget.fileLoader)
           .preprocess(widget.source);
       final diagram = Parser().parse(Lexer().tokenize(pre));
-      _scene = AutoLayout(useSugiyamaForStates: widget.useSugiyamaForStates)
+      _scene = const AutoLayout()
           .layout(diagram, FlutterTextMeasurer(fontFamily: widget.fontFamily));
     } catch (e) {
       _error = e;

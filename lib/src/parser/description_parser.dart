@@ -7,6 +7,7 @@ import '../text/colors.dart' as text_colors;
 import 'line_body.dart';
 
 part 'class_parser.dart';
+part 'state_parser.dart';
 
 RegExp _re(String pattern) =>
     RegExp('^$pattern', caseSensitive: false, unicode: true);
@@ -61,9 +62,9 @@ const _reference = '(?:\\(\\)\\s*(?:"[^"]*"|$_word)'
     '|$_word)';
 
 const _leftEnd =
-    r'<\|\||<\|:|<\||<<|<|\}o|\}\||\}|\|o|\|\||\(\)|0\)|\)|\(|//?|\\\\?|[*+#^@0]|[ox](?=[-=.~])';
+    r'[ox]<|<\|\||<\|:|<\||<<|<|\}o|\}\||\}|\|o|\|\||\(\)|0\)|\)|\(|//?|\\\\?|[*+#^@0]|[ox](?=[-=.~])';
 const _rightEnd =
-    r'\|\|>|:\|>|\|>|>>|>|o\{|\|\{|\{|o\||\|\||\(\)|\(0|\(|\)|//?|\\\\?|[*+#^@0]|'
+    r'\|\|>|:\|>|\|>|>>|>[ox](?=\s)|>|o\{|\|\{|\{|o\||\|\||\(\)|\(0|\(|\)|//?|\\\\?|[*+#^@0]|'
     r'[ox](?=[\s"\[(:])';
 const _directionWord = r'left|right|up|down|le|ri|do|[lrud]';
 
@@ -78,6 +79,9 @@ RegExp _linkBetween(String reference) => _re('($reference)\\s*("[^"]*"\\s*)?'
 final _stereotypeRe = RegExp(r'<<\s*(.*?)\s*>>');
 final _tagRe = RegExp(r'\s\$([\p{L}\p{N}_-]+)', unicode: true);
 final _styleRe = RegExp(r'\s(#[^\s"\[{]+)');
+
+/// `##color`, `##[dashed]color`: the border.
+final _borderRe = RegExp(r'\s##(?:\[(\w+)\])?(\w*)');
 final _declarationRe = _re('($_keyword)(/)?(?=[\\s"\\[(:]|\$)\\s*(.*)\$');
 final _noteRe = _re(r'note\b\s*(left|right|top|bottom)?\s*(on\s+link)?'
     '\\s*(?:of\\s+($_reference(?:::(?:"[^"]*"|$_word))?))?\\s*(#[^\\s:]+)?\\s*(?::\\s*(.*))?\$');
@@ -189,6 +193,7 @@ class _Draft {
   LinkDirection? side;
   String? attachedMember;
   _ClassDraft? classifier;
+  String? description;
 
   _Draft(this.id, this.label, this.kind);
 
@@ -215,6 +220,7 @@ class _Draft {
       attachedTo: attachedTo,
       side: side,
       attachedMember: attachedMember,
+      description: description,
     );
   }
 }
@@ -364,6 +370,12 @@ class DescriptionParser extends LineBodyParser {
       return ' ';
     });
     rest = rest.replaceAll(RegExp(r'\[\[.*?\]\]'), ' ');
+    final styles = <String>[];
+    rest = rest.replaceAllMapped(_borderRe, (m) {
+      if (m[1] != null) styles.add('line.${m[1]}');
+      if (m[2]!.isNotEmpty) styles.add('line:${m[2]}');
+      return ' ';
+    });
     // Text in quotes and brackets is not an attribute.
     final kept = <String>[];
     rest = rest.replaceAllMapped(
@@ -376,10 +388,13 @@ class DescriptionParser extends LineBodyParser {
       return ' ';
     });
     rest = rest.replaceAllMapped(_styleRe, (m) {
-      final style = parseElementStyle(m[1]!);
-      apply((e) => e.style = style);
+      styles.insert(0, m[1]!);
       return ' ';
     });
+    if (styles.isNotEmpty) {
+      final style = parseElementStyle(styles.join(';'));
+      apply((e) => e.style = style);
+    }
     return rest
         .replaceAllMapped(
             RegExp('\u0000(\\d+)\u0000'), (m) => kept[int.parse(m[1]!)])
@@ -507,9 +522,11 @@ class DescriptionParser extends LineBodyParser {
 
   bool _link(String s) {
     // Keep `<<stereotypes>>` out of the arrow grammar.
-    final m = _linkRe.firstMatch(s);
+    final m = _linkGrammar.firstMatch(s);
     if (m == null) return false;
-    final from = _resolve(m[1]!), to = _resolve(m[12]!);
+    final backwards = m[3] != null && m[10] == null;
+    final from = _resolveEnd(m[1]!, target: backwards);
+    final to = _resolveEnd(m[12]!, target: !backwards);
     final body = m[4]! + m[9]!;
     var style = LinkStyle.parse(m[5], m[7]);
     if (m[13] != null) {
@@ -533,9 +550,20 @@ class DescriptionParser extends LineBodyParser {
       toLabel: _unquote(m[11]),
       direction: direction,
       length: body.length < 3 ? 1 : body.length - 1,
+      labelOnLine: '${m[5]}${m[7]}'.contains('node'),
     ));
     return true;
   }
+
+  /// Grammar of the links.
+  RegExp get _linkGrammar => _linkRe;
+
+  /// The element at one end of a link.
+  _Draft _resolveEnd(String reference, {required bool target}) =>
+      _resolve(reference);
+
+  /// Whether elements without links stay in one row.
+  bool get _unlinkedInRow => false;
 
   static String? _unquote(String? s) =>
       s?.trim().replaceAll('"', '').replaceAll(r'\n', '\n');
@@ -667,6 +695,7 @@ class DescriptionParser extends LineBodyParser {
           if (shown(l.from) && shown(l.to)) l
       ],
       leftToRight: _leftToRight,
+      unlinkedInRow: _unlinkedInRow,
       sprites: _sprites,
       style: style,
       skinparams: skinparams,
@@ -752,6 +781,8 @@ LinkEnd? linkEnd(String? s, {required bool atStart}) => switch (s) {
       '}o' || 'o{' => LinkEnd.zeroOrMany,
       '}|' || '|{' => LinkEnd.oneOrMany,
       '()' => null,
+      '>o' || 'o<' => LinkEnd.arrowAtCircle,
+      '>x' || 'x<' => LinkEnd.arrowAtCross,
       _ => LinkEnd.halfArrow,
     };
 

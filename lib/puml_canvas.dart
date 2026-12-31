@@ -16,7 +16,6 @@ export 'src/layout/network_layout.dart';
 export 'src/layout/salt_layout.dart';
 export 'src/layout/scene.dart';
 export 'src/layout/sequence_layout.dart';
-export 'src/layout/state_layout.dart';
 export 'src/layout/text_measurer.dart';
 export 'src/layout/timing_layout.dart';
 export 'src/layout/wbs_layout.dart';

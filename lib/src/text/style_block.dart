@@ -22,8 +22,17 @@ class StyleSheet {
       buffer.clear();
       final m = RegExp(r'^([\w-]+)\s*:?\s+(.+?);?$').firstMatch(text);
       if (m == null) return;
-      final key = [...path, m.group(1)!.toLowerCase()].join('.');
-      _declarations[key] = m.group(2)!.trim();
+      // `a, b { ... }` declares for both.
+      var keys = [''];
+      for (final step in path) {
+        keys = [
+          for (final key in keys)
+            for (final name in step.split(',')) '$key${name.trim()}.'
+        ];
+      }
+      for (final key in keys) {
+        _declarations['$key${m.group(1)!.toLowerCase()}'] = m.group(2)!.trim();
+      }
     }
 
     for (final char in body.split('')) {

@@ -857,7 +857,7 @@ void main() {
         '}\n'
         '@enduml\n',
         'state_diagram_composite',
-        size: const Size(720, 720),
+        size: const Size(720, 900),
       );
     });
 
@@ -982,7 +982,7 @@ void main() {
         '}\n'
         '@enduml\n',
         'state_diagram_concurrent_horizontal_pipe',
-        size: const Size(900, 480),
+        size: const Size(1300, 480),
       );
     });
 

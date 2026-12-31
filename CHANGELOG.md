@@ -32,6 +32,13 @@
   `set separator`, `map` rows with links, association classes, lollipops,
   links and notes on members, notes on links, `hide` / `show` of members,
   stereotype skinparams, and elements of other diagrams beside classes.
+- State diagrams: all pseudo states, history of another state, entry and
+  exit points, pins and expansion nodes, regions side by side (`||`),
+  dotted names, notes, frames, `json`, link ends `o` and `x`, labels on the
+  line, inline colours and `<style>`. A link can end at any nested state.
+- `scale` (factor, width, height, `max`) in state, class, component,
+  deployment, use case, activity and Gantt diagrams; `mainframe` in all of
+  these but activity and Gantt diagrams. `Scene` has a `scale`.
 - Legacy activity diagrams (`(*) --> "A"`) with branches, synchronisation
   bars, partitions and `{{salt}}` blocks inside labels.
 - Sequence diagrams: participant stereotypes and labels on `...delays...`.
@@ -53,6 +60,12 @@
   diagrams parse to a `DescriptionDiagram`, too; what is special about a
   class is in `DescriptionElement.classifier`. `SceneCrowFoot` is gone and
   `SceneSpot` is new.
+- **Breaking:** `StateDiagram`, `StateDecl`, `StateTransition`,
+  `StateArrowDirection`, `StateLayout` and the `useSugiyamaForStates` flag
+  of `PumlView` and `AutoLayout` are gone. State diagrams parse to a
+  `DescriptionDiagram`, and the new layout does what the flag was for.
+- State diagrams reject lines that PlantUML rejects, such as a `{` without
+  a state.
 - `remove` takes elements out of class diagrams; it used to be ignored.
 - These diagrams use a new layered layout with nested containers.
 - `:Name:` makes a use case diagram, as in PlantUML; it used to declare a

@@ -254,7 +254,7 @@ class _SingleSampleView extends StatelessWidget {
             child: InteractiveViewer(
               minScale: 0.2,
               maxScale: 4,
-              child: PumlView(source: source, useSugiyamaForStates: true),
+              child: PumlView(source: source),
             ),
           ),
         ),
@@ -472,7 +472,6 @@ class _SubSampleCardState extends State<_SubSampleCard> {
                         scrollDirection: Axis.horizontal,
                         child: PumlView(
                           source: _source,
-                          useSugiyamaForStates: true,
                         ),
                       ),
                     ),

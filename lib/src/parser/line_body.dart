@@ -27,6 +27,8 @@ abstract class LineBodyParser {
   HeaderFooter? header;
   HeaderFooter? footer;
   Legend? legend;
+  String? mainframe;
+  Scale? scale;
 
   ParserException error(String message) {
     if (lines.isEmpty) return ParserException(message, 0, 0);
@@ -68,7 +70,13 @@ abstract class LineBodyParser {
       return true;
     }
     if (_re(r'!pragma\b').hasMatch(s)) return true;
-    var m = _re(r'skinparam\s+((?:<<.*?>>|\S)+?)?\s*\{\s*$').firstMatch(s);
+    var m = _re(r'mainframe\s+(.+)$').firstMatch(s);
+    if (m != null) {
+      mainframe = m[1]!.trim();
+      return true;
+    }
+    if (_readScale(s)) return true;
+    m = _re(r'skinparam\s+((?:<<.*?>>|\S)+?)?\s*\{\s*$').firstMatch(s);
     if (m != null) {
       final prefix = [m[1] ?? ''];
       for (final raw in _readBraces()) {
@@ -92,6 +100,23 @@ abstract class LineBodyParser {
       return true;
     }
     return _parseDecoration(s);
+  }
+
+  bool _readScale(String s) {
+    final m = _re(r'scale\s+(max\s+)?([\d.]+)\s*(?:([/*x])\s*([\d.]+)|'
+            r'(width|height))?$')
+        .firstMatch(s);
+    final a = double.tryParse(m?[2] ?? ''), b = double.tryParse(m?[4] ?? '1');
+    if (m == null || a == null || a <= 0 || b == null || b <= 0) return false;
+    final max = m[1] != null;
+    scale = switch (m[3]?.toLowerCase() ?? m[5]?.toLowerCase()) {
+      '/' => Scale(factor: a / b, max: max),
+      'x' || '*' => Scale(width: a, height: b, max: max),
+      'width' => Scale(width: a, max: max),
+      'height' => Scale(height: a, max: max),
+      _ => Scale(factor: a, max: max),
+    };
+    return true;
   }
 
   List<String> _readBraces() {
@@ -170,6 +195,8 @@ abstract class LineBodyParser {
       header: header,
       footer: footer,
       legend: legend,
+      mainframe: mainframe,
+      scale: scale,
       skin: SkinParams(
         backgroundColor: background == null
             ? null

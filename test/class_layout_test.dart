@@ -298,7 +298,8 @@ void main() {
 
     test('state', () {
       for (final body in ['[*] --> A', 'state A\nA -> B', 'state A {\n}']) {
-        expect(parse(body), isA<StateDiagram>(), reason: body);
+        expect((parse(body) as DescriptionDiagram).unlinkedInRow, isTrue,
+            reason: body);
       }
     });
   });

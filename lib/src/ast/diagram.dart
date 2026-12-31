@@ -16,6 +16,12 @@ class DiagramDecorations {
   final Legend? legend;
   final SkinParams skin;
 
+  /// Label of the frame around everything.
+  final String? mainframe;
+
+  /// `scale 2`, `scale 350 width`: factor, or size to scale to.
+  final Scale? scale;
+
   const DiagramDecorations({
     this.title,
     this.caption,
@@ -23,7 +29,34 @@ class DiagramDecorations {
     this.footer,
     this.legend,
     this.skin = const SkinParams(),
+    this.mainframe,
+    this.scale,
   });
+}
+
+/// Size of the whole drawing, either as a [factor] or in pixels.
+class Scale {
+  final double? factor;
+  final double? width;
+  final double? height;
+
+  /// Only shrink (`scale max 350 width`).
+  final bool max;
+
+  const Scale({this.factor, this.width, this.height, this.max = false});
+
+  double of(double width, double height) {
+    final byWidth = this.width == null ? null : this.width! / width;
+    final byHeight = this.height == null ? null : this.height! / height;
+    final f = factor ??
+        (byWidth == null
+            ? byHeight
+            : byHeight == null || byWidth < byHeight
+                ? byWidth
+                : byHeight) ??
+        1;
+    return max && f > 1 ? 1 : f;
+  }
 }
 
 class SequenceDiagram extends Diagram {
@@ -693,8 +726,21 @@ enum ElementKind {
   map,
   diamond,
 
-  /// A state between the elements of a class or deployment diagram.
+  // State diagrams.
   state,
+
+  /// Concurrent part of a state; its side tells where the next one is.
+  region,
+
+  /// Bar of a fork or join.
+  fork,
+  history,
+  deepHistory,
+  entryPoint,
+  exitPoint,
+  expansionInput,
+  expansionOutput,
+  sdlReceive,
 
   /// Ball of a lollipop interface.
   lollipop,
@@ -757,6 +803,9 @@ class DescriptionElement {
   /// Member of the element that a note belongs to.
   final String? attachedMember;
 
+  /// Text below the name of a state. Null without a compartment for it.
+  final String? description;
+
   const DescriptionElement({
     required this.id,
     required this.label,
@@ -774,6 +823,7 @@ class DescriptionElement {
     this.attachedTo,
     this.side,
     this.attachedMember,
+    this.description,
   });
 }
 
@@ -795,6 +845,10 @@ enum LinkEnd {
 
   /// `(`: the socket that receives a ball.
   socket,
+
+  /// `>o` and `>x`: an arrow at a circle on the border of the element.
+  arrowAtCircle,
+  arrowAtCross,
 
   /// Crow's feet.
   many,
@@ -846,6 +900,9 @@ class DescriptionLink {
   /// Reading direction of the label: `: owns >` (true) or `: < owns`.
   final bool? readsForward;
 
+  /// The label interrupts the line instead of sitting beside it.
+  final bool labelOnLine;
+
   const DescriptionLink({
     required this.from,
     required this.to,
@@ -868,6 +925,7 @@ class DescriptionLink {
     this.toMember,
     this.visibility,
     this.readsForward,
+    this.labelOnLine = false,
   });
 
   DescriptionLink withNote(String note, Color? color) => DescriptionLink(
@@ -892,6 +950,7 @@ class DescriptionLink {
         toMember: toMember,
         visibility: visibility,
         readsForward: readsForward,
+        labelOnLine: labelOnLine,
       );
 }
 
@@ -901,12 +960,15 @@ class Sprite {
   const Sprite(this.rows);
 }
 
-/// Class, object, component, deployment, use case and legacy activity
+/// Class, object, state, component, deployment, use case and legacy activity
 /// diagrams.
 class DescriptionDiagram extends Diagram {
   final List<DescriptionElement> elements;
   final List<DescriptionLink> links;
   final bool leftToRight;
+
+  /// Elements without links form one row instead of a grid.
+  final bool unlinkedInRow;
   final Map<String, Sprite> sprites;
   final StyleSheet? style;
 
@@ -919,6 +981,7 @@ class DescriptionDiagram extends Diagram {
     this.elements = const [],
     this.links = const [],
     this.leftToRight = false,
+    this.unlinkedInRow = false,
     this.sprites = const {},
     this.style,
     this.skinparams = const {},
@@ -1203,75 +1266,6 @@ class Break extends ActivityNode {
 
 class Kill extends ActivityNode {
   const Kill();
-}
-
-class StateDiagram extends Diagram {
-  final List<StateDecl> states;
-  final List<StateTransition> transitions;
-  @override
-  final DiagramDecorations decorations;
-
-  const StateDiagram({
-    this.states = const [],
-    this.transitions = const [],
-    this.decorations = const DiagramDecorations(),
-  });
-}
-
-class StateDecl {
-  final String name;
-  final String? displayName;
-  final List<StateDecl> nestedStates;
-  final List<StateTransition> nestedTransitions;
-  final List<List<StateDecl>> concurrentRegions;
-  final List<String> descriptions;
-
-  /// Optional `<<stereotype>>` text declared as `state X <<start>>`. PlantUML
-  /// uses certain stereotypes (`start`, `end`, `choice`, `fork`, `join`,
-  /// `history`, `history*`) to draw the state as a UML pseudo-state shape
-  /// instead of a rounded box. The raw inner content (without the `<< >>`
-  /// brackets) is preserved here; layouts decide which values trigger a
-  /// shape override.
-  final String? stereotype;
-
-  /// True when [concurrentRegions] should be laid out side-by-side with
-  /// vertical dashed dividers (PlantUML `||` separator). False when regions
-  /// stack vertically with horizontal dashed dividers (PlantUML `--`
-  /// separator). Has no effect when [concurrentRegions] is empty.
-  final bool horizontalRegions;
-
-  const StateDecl({
-    required this.name,
-    this.displayName,
-    this.nestedStates = const [],
-    this.nestedTransitions = const [],
-    this.concurrentRegions = const [],
-    this.descriptions = const [],
-    this.stereotype,
-    this.horizontalRegions = false,
-  });
-
-  String get label => displayName ?? name;
-}
-
-/// PlantUML state-transition layout direction derived from the arrow syntax.
-enum StateArrowDirection { up, down, left, right }
-
-class StateTransition {
-  final String from;
-  final String to;
-  final String? label;
-
-  /// Resolved layout direction hint from the arrow form (null = no recoverable
-  /// hint; adapters treat as the vertical default).
-  final StateArrowDirection? direction;
-
-  const StateTransition({
-    required this.from,
-    required this.to,
-    this.label,
-    this.direction,
-  });
 }
 
 enum TimingLaneKind { robust, concise, clock, binary, analog, rectangle }

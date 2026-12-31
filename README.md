@@ -124,7 +124,8 @@ keyword (`class`, `interface`, `enum`, `object`, `map`, ...), an `entity`
 followed by a `{` body, or a relation that sequence diagrams do not have
 (`<|--`, `*--`, `A -- B`, `||--o{`, ...), it parses as a class, object or
 ER diagram, also to a `DescriptionDiagram`; else if it sees the `state`
-keyword or the `[*]` pseudo-state literal it parses as a state diagram;
+keyword or the `[*]` pseudo-state literal it parses as a
+state diagram, again to a `DescriptionDiagram`;
 otherwise the source is interpreted as a sequence diagram.
 
 ### Sequence diagrams
@@ -413,33 +414,24 @@ styles (`-[#red,dashed]-> text;`), notes, `kill` / `detach`, action colours
 
 ### State diagrams
 
-State diagrams describe a finite-state machine as a graph of named states
-joined by transitions. The parser dispatches to a `StateDiagram` when it
-sees the `state` keyword or the `[*]` pseudo-state literal anywhere in
-the body.
+The parser recognises them by a `state` declaration or by `[*]`, `[H]` or
+`[H*]`, and returns a `DescriptionDiagram` whose elements have
+`ElementKind.state` or one of the pseudo state kinds.
 
-| Feature             | Syntax                                                |
-| ------------------- | ----------------------------------------------------- |
-| Pseudo-state        | `[*]` (initial when source, final when target)        |
-| Bare state          | `Idle` (used as the source or target of a transition) |
-| Explicit state      | `state Idle`                                          |
-| Aliased state       | `state "Display Name" as Alias`                       |
-| Transition          | `A --> B` / `A --> B : label`                         |
-| Composite state     | `state Outer { ... nested states and transitions ... }` |
-| Concurrent regions  | inside a composite body, `--` on its own line splits   |
-|                     | the body into independent concurrent regions          |
+| Feature            | Syntax                                                  |
+| ------------------ | ------------------------------------------------------- |
+| State              | `state Idle`, `state "Long name" as s`, `s : text`      |
+| Transition         | `A --> B : label`, `A -up-> B`, `A -[#red,dashed]-> B`, `A x->o B` |
+| Start and end      | `[*]` (start as source, end as target)                  |
+| History            | `[H]`, `[H*]`, `Outer[H]`                               |
+| Composite state    | `state Outer { ... }`, `state Outer.Inner`              |
+| Concurrent regions | `--` (stacked) or `\|\|` (side by side) inside a state   |
+| Shapes             | `<<choice>>`, `<<fork>>`, `<<join>>`, `<<start>>`, `<<end>>`, `<<history>>`, `<<entryPoint>>`, `<<exitPoint>>`, `<<inputPin>>`, `<<outputPin>>`, `<<expansionInput>>`, `<<expansionOutput>>`, `<<sdlreceive>>` |
+| Colours            | `state A #pink;line:red;line.dashed`, `##[dashed]blue`  |
+| Others             | notes, `frame`, `json`, `hide empty description`, `skinparam stateDiagramEdgeLabelStyle node`, `<style> stateDiagram` |
 
-Leaf states render as yellow rounded rectangles. Composite states render
-as a rounded rectangle with a label band at the top, a divider line under
-the label, and the nested state graph laid out inside. Concurrent regions
-inside a composite are stacked vertically and separated by a dashed
-horizontal divider; each region gets its own sub-layout. The `[*]`
-pseudo-state renders as a small filled circle when used as the source of
-a transition (initial state) and as a ringed circle when used as the
-target (final state). Sibling states are placed by the same grid + BFS
-layered layout used for class diagrams; transitions are drawn as straight
-lines between the nearest box edges with an open-V arrow head at the
-target end.
+State names are unique in the whole diagram. Gradients are drawn in their
+first colour.
 
 ### Timing diagrams
 
@@ -853,7 +845,7 @@ caught by macOS-platform golden tests in `test/golden/`.
 - [x] Class diagrams (shared layered graph layout; lightweight orthogonal routing with lane separation)
 - [x] Use case, component and deployment diagrams (all element shapes, nested containers, layered layout)
 - [x] Activity diagrams (start/stop, action, if/while/repeat/fork, partition; v1 vertical-spine layout)
-- [x] State diagrams (pseudo-states, transitions, composite states, concurrent regions)
+- [x] State diagrams (pseudo states, composite states, concurrent regions, history, entry and exit points, notes)
 - [x] Timing diagrams (robust + concise lanes, `@time` cursor, state changes, arrow annotations)
 - [ ] PNG/SVG export
 

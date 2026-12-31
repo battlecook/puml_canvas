@@ -1,5 +1,6 @@
 import '../parser/activity_parser.dart' show looksLikeActivity;
-import '../parser/description_parser.dart' show looksLikeClass, looksLikeDescription;
+import '../parser/description_parser.dart'
+    show looksLikeClass, looksLikeDescription, looksLikeState;
 import '../parser/legacy_activity_parser.dart'
     show looksLikeLegacyActivity;
 import 'token.dart';
@@ -476,7 +477,9 @@ class Lexer {
                         ? TokenType.descriptionBody
                         : looksLikeClass(bodyLines)
                             ? TokenType.classBody
-                            : null;
+                            : looksLikeState(bodyLines)
+                                ? TokenType.stateBody
+                                : null;
             if (type != null) {
               line++;
               emit(type, body, 1);

@@ -93,7 +93,22 @@ void main() {
           File(font.path.replaceFirst(RegExp(r'\.ttf$'), '$suffix.ttf')),
       ].where((f) => f.existsSync());
       // Samples that name a font get the same one.
-      for (final family in const [_family, 'arial', 'Arial', 'monospace']) {
+      // Fonts that differ a lot in width from the default.
+      for (final (family, file) in const [
+        ('Impact', 'Impact.ttf'),
+        ('monospace', 'Courier New.ttf'),
+        ('monospaced', 'Courier New.ttf'),
+        ('courier', 'Courier New.ttf'),
+        ('Courier', 'Courier New.ttf'),
+      ]) {
+        final f = File('${font.parent.path}/$file');
+        if (!f.existsSync()) continue;
+        await (FontLoader(family)
+              ..addFont(
+                  Future.value(ByteData.sublistView(f.readAsBytesSync()))))
+            .load();
+      }
+      for (final family in const [_family, 'arial', 'Arial']) {
         final loader = FontLoader(family)
           ..addFont(Future.value(ByteData.sublistView(bytes)));
         for (final f in styles) {
@@ -112,7 +127,7 @@ void main() {
         try {
           final diagram = Parser()
               .parse(Lexer().tokenize(Preprocessor().preprocess(source)));
-          final scene = const AutoLayout(useSugiyamaForStates: true)
+          final scene = const AutoLayout()
               .layout(diagram, const FlutterTextMeasurer(fontFamily: _family));
           info['type'] = '${diagram.runtimeType}';
           info['w'] = scene.size.width;

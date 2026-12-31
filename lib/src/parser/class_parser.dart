@@ -410,6 +410,7 @@ class ClassParser extends DescriptionParser {
         'state' => ElementKind.state,
         _ => ElementKind.circle,
       };
+    if (e.kind == ElementKind.state) e.description = '';
     if (m[4] != null) e.style = parseElementStyle(m[4]!);
     return true;
   }

@@ -9,6 +9,9 @@ enum TokenType {
 
   /// Whole text of a class, object or entity diagram.
   classBody,
+
+  /// Whole text of a state diagram.
+  stateBody,
   endUml,
   startMindmap,
   endMindmap,

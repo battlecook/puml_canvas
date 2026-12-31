@@ -33,6 +33,13 @@ bool isIcon(ElementKind kind) => switch (kind) {
       ElementKind.branch ||
       ElementKind.diamond ||
       ElementKind.lollipop ||
+      ElementKind.fork ||
+      ElementKind.history ||
+      ElementKind.deepHistory ||
+      ElementKind.entryPoint ||
+      ElementKind.exitPoint ||
+      ElementKind.expansionInput ||
+      ElementKind.expansionOutput ||
       ElementKind.point ||
       ElementKind.syncBar =>
         true,
@@ -62,7 +69,7 @@ EdgeInsets labelInsets(ElementKind kind) => switch (kind) {
       ElementKind.queue => const EdgeInsets.fromLTRB(5, 5, 15, 5),
       ElementKind.stack =>
         const EdgeInsets.symmetric(horizontal: 25, vertical: 10),
-      ElementKind.state => const EdgeInsets.fromLTRB(10, 5, 10, 28.5),
+      ElementKind.sdlReceive => const EdgeInsets.fromLTRB(21, 20, 31, 10),
       _ => const EdgeInsets.all(10),
     };
 
@@ -303,13 +310,16 @@ ElementOutline elementOutline(ElementKind kind, Rect r,
       );
     case ElementKind.usecase:
       return (outline: Path()..addOval(r), details: null);
-    case ElementKind.state:
+    case ElementKind.sdlReceive:
+      final width = r.width / 3;
       return (
         outline: Path()
           ..addRRect(RRect.fromRectAndRadius(r, const Radius.circular(12.5))),
         details: Path()
-          ..moveTo(r.left, r.top + 26.5)
-          ..lineTo(r.right, r.top + 26.5)
+          ..moveTo(r.left + width, r.top)
+          ..lineTo(r.left + width, r.top + 5)
+          ..lineTo(r.left + width - 7, r.top + 12)
+          ..lineTo(r.left, r.top + 12)
       );
     case ElementKind.activity:
       return (
@@ -368,7 +378,15 @@ Size iconSize(ElementKind kind, String actorStyle) => switch (kind) {
       ElementKind.start => const Size(20, 20),
       ElementKind.end => const Size(22, 22),
       ElementKind.branch || ElementKind.diamond => const Size(24, 24),
-      ElementKind.lollipop => const Size(12, 12),
+      ElementKind.lollipop ||
+      ElementKind.entryPoint ||
+      ElementKind.exitPoint =>
+        const Size(12, 12),
+      ElementKind.expansionInput ||
+      ElementKind.expansionOutput =>
+        const Size(48, 12),
+      ElementKind.history || ElementKind.deepHistory => const Size(22, 22),
+      ElementKind.fork => const Size(80, 8),
       ElementKind.point => const Size(6, 6),
       ElementKind.syncBar => const Size(80, 6),
       _ => Size.zero,
@@ -475,8 +493,31 @@ ElementOutline iconOutline(ElementKind kind, Rect r, String actorStyle,
     case ElementKind.port ||
           ElementKind.portIn ||
           ElementKind.portOut ||
+          ElementKind.fork ||
           ElementKind.syncBar:
       return (outline: Path()..addRect(r), details: null);
+    case ElementKind.expansionInput || ElementKind.expansionOutput:
+      final lines = Path();
+      for (var x = r.left + 12; x < r.right - 1; x += 12) {
+        lines
+          ..moveTo(x, r.top)
+          ..lineTo(x, r.bottom);
+      }
+      return (outline: Path()..addRect(r), details: lines);
+    case ElementKind.entryPoint || ElementKind.exitPoint:
+      final d = r.width / 2 * math.sqrt1_2;
+      return (
+        outline: Path()..addOval(r),
+        details: kind == ElementKind.entryPoint
+            ? null
+            : (Path()
+              ..moveTo(c.dx - d, c.dy - d)
+              ..lineTo(c.dx + d, c.dy + d)
+              ..moveTo(c.dx - d, c.dy + d)
+              ..lineTo(c.dx + d, c.dy - d))
+      );
+    case ElementKind.history || ElementKind.deepHistory:
+      return (outline: Path()..addOval(r), details: null);
     default:
       return (
         outline: Path()
