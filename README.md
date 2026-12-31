@@ -833,7 +833,7 @@ caught by macOS-platform golden tests in `test/golden/`.
 
 - [x] Class diagrams (shared layered graph layout; lightweight orthogonal routing with lane separation)
 - [x] Use case, component and deployment diagrams (all element shapes, nested containers, layered layout)
-- [x] Activity diagrams (start/stop, action, if/while/repeat/fork, partition; v1 vertical-spine layout)
+- [x] Activity diagrams (every block, swimlanes, notes, connectors, Creole text, `skinparam` and `<style>`)
 - [x] State diagrams (pseudo states, composite states, concurrent regions, history, entry and exit points, notes)
 - [x] Timing diagrams (robust + concise lanes, `@time` cursor, state changes, arrow annotations)
 - [ ] PNG/SVG export

@@ -1422,7 +1422,7 @@ void main() {
       );
       final boxes = scene.shapes.whereType<SceneRoundedBox>().toList();
       expect(boxes, hasLength(1));
-      expect(boxes.single.label, 'Hello');
+      expect(_boxOf(scene, 'Hello'), boxes.single);
     });
 
     test('if block emits a diamond and a merge diamond', () {
@@ -1455,8 +1455,8 @@ void main() {
       );
       final boxes = scene.shapes.whereType<SceneRoundedBox>().toList();
       expect(boxes, hasLength(2));
-      final thenBox = boxes.firstWhere((b) => b.label == 'Yes path');
-      final elseBox = boxes.firstWhere((b) => b.label == 'No path');
+      final thenBox = _boxOf(scene, 'Yes path');
+      final elseBox = _boxOf(scene, 'No path');
       expect(thenBox.rect.left, lessThan(elseBox.rect.left));
       expect(
         (thenBox.rect.top - elseBox.rect.top).abs() < 1,
@@ -1516,10 +1516,9 @@ void main() {
         ]),
         measurer,
       );
-      final boxes = scene.shapes.whereType<SceneRoundedBox>().toList();
-      final innerYes = boxes.firstWhere((b) => b.label == 'Inner yes');
-      final innerNo = boxes.firstWhere((b) => b.label == 'Inner no');
-      final outerNo = boxes.firstWhere((b) => b.label == 'Outer no');
+      final innerYes = _boxOf(scene, 'Inner yes');
+      final innerNo = _boxOf(scene, 'Inner no');
+      final outerNo = _boxOf(scene, 'Outer no');
       expect(innerYes.rect.left, lessThan(innerNo.rect.left));
       expect(innerNo.rect.right, lessThan(outerNo.rect.left));
     });
@@ -1545,8 +1544,9 @@ void main() {
         ]),
         measurer,
       );
-      expect(scene.shapes.whereType<SceneBox>(), hasLength(2));
-      expect(scene.shapes.whereType<SceneRoundedBox>(), hasLength(2));
+      final boxes = scene.shapes.whereType<SceneRoundedBox>();
+      expect(boxes.where((b) => b.rect.height == 6), hasLength(2));
+      expect(boxes.where((b) => b.rect.height > 6), hasLength(2));
     });
 
     test('fork places branches side-by-side between two thick bars', () {
@@ -1560,13 +1560,14 @@ void main() {
         ]),
         measurer,
       );
-      final bars = scene.shapes.whereType<SceneBox>().toList();
+      final bars = scene.shapes
+          .whereType<SceneRoundedBox>()
+          .where((b) => b.rect.height == 6)
+          .toList();
       expect(bars, hasLength(2));
-      final boxes = scene.shapes.whereType<SceneRoundedBox>().toList();
-      expect(boxes, hasLength(3));
-      final a = boxes.firstWhere((b) => b.label == 'A');
-      final b = boxes.firstWhere((b) => b.label == 'B');
-      final c = boxes.firstWhere((b) => b.label == 'C');
+      final a = _boxOf(scene, 'A');
+      final b = _boxOf(scene, 'B');
+      final c = _boxOf(scene, 'C');
       expect(a.rect.left, lessThan(b.rect.left));
       expect(b.rect.left, lessThan(c.rect.left));
       expect(
@@ -1624,7 +1625,7 @@ void main() {
           reason: 'detach must not introduce a new outgoing arrow');
     });
 
-    test('sequence ending in kill emits two crossed lines', () {
+    test('kill ends the flow without drawing anything', () {
       final scene = layout.layout(
         const ActivityDiagram(nodes: [
           Action(text: 'A'),
@@ -1632,14 +1633,7 @@ void main() {
         ]),
         measurer,
       );
-      final crossLines = scene.shapes
-          .whereType<SceneLine>()
-          .where((l) =>
-              l.head == null &&
-              (l.from.dx - l.to.dx).abs() > 0 &&
-              (l.from.dy - l.to.dy).abs() > 0)
-          .toList();
-      expect(crossLines, hasLength(2));
+      expect(scene.shapes.whereType<SceneLine>(), isEmpty);
     });
 
     test('parses and lays out the nested-partitions terminator sample', () {
@@ -1804,4 +1798,15 @@ void main() {
       expect(scene.shapes.whereType<SceneDiamond>(), hasLength(1));
     });
   });
+}
+
+/// The action whose text is [text].
+SceneRoundedBox _boxOf(Scene scene, String text) {
+  final at = scene.shapes
+      .whereType<SceneText>()
+      .firstWhere((t) => t.text == text)
+      .offset;
+  return scene.shapes
+      .whereType<SceneRoundedBox>()
+      .firstWhere((b) => b.rect.contains(at));
 }

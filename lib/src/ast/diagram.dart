@@ -1098,6 +1098,7 @@ class ActivityArrow extends ActivityNode {
   final String? label;
   final Color? color;
   final bool dashed;
+  final bool dotted;
   final bool bold;
   final bool hidden;
 
@@ -1105,6 +1106,7 @@ class ActivityArrow extends ActivityNode {
     this.label,
     this.color,
     this.dashed = false,
+    this.dotted = false,
     this.bold = false,
     this.hidden = false,
   });
@@ -1217,6 +1219,8 @@ class WhileBlock extends ActivityNode {
 }
 
 class RepeatBlock extends ActivityNode {
+  /// `repeat :action;`: where the loop starts, instead of a diamond.
+  final Action? first;
   final List<ActivityNode> body;
   final String? whileCondition;
   final String? isLabel;
@@ -1226,6 +1230,7 @@ class RepeatBlock extends ActivityNode {
   final Action? backward;
 
   const RepeatBlock({
+    this.first,
     this.backward,
     this.body = const [],
     this.whileCondition,

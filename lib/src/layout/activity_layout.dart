@@ -60,8 +60,15 @@ class _Tile {
   final ActivityArrow? lead;
   final ActivityArrow? tail;
 
+  /// Gap below a tile whose [tail] is the label of a condition, which sits
+  /// right under it.
+  final double? tailGap;
+
   /// True for a tile without nodes: the flow passes straight through.
   final bool isEmpty;
+
+  /// Frames stand closer to what comes before them.
+  final bool isFrame;
   final void Function(Offset top) draw;
 
   const _Tile({
@@ -74,7 +81,9 @@ class _Tile {
     required this.outLane,
     this.lead,
     this.tail,
+    this.tailGap,
     this.isEmpty = false,
+    this.isFrame = false,
     required this.draw,
   });
 
@@ -92,9 +101,15 @@ class _Wire {
 
   /// Marks the direction halfway along the longest run.
   final bool midHead;
+  final _Turn turn;
   _Wire(this.points, this.fromLane, this.toLane, this.arrow, this.head,
-      this.midHead);
+      this.midHead, this.turn);
 }
+
+/// Wires between the side of a diamond and a branch; they go around the
+/// diamond when the lane of the branch lies on its other side. The way back
+/// of a loop, `back`, runs in the rightmost of its lanes.
+enum _Turn { none, leave, arrive, back }
 
 class _Frame {
   final Rect rect;
@@ -125,7 +140,15 @@ class _ActivityBuilder {
   late final TextStyle _frameText;
   late final Color _fill;
   late final Color _border;
+  late final Color _diamondFill;
+  late final Color _diamondBorder;
   late final Color _arrowColor;
+  late final double _stroke;
+  late final double _diamondStroke;
+  late final double _arrowStroke;
+  late final double _noteStroke;
+  late final double _corner;
+  late final double _textAlign;
   late final double _minWidth;
 
   _ActivityBuilder(this.d, this.measurer) : style = d.style ?? StyleSheet() {
@@ -133,14 +156,22 @@ class _ActivityBuilder {
     final size = d.decorations.skin.defaultFontSize;
     final common =
         _styled('', size == null ? base : base.copyWith(fontSize: size));
-    _actionText =
-        _styled('activity', common).copyWith(color: _skin('activityfontcolor'));
-    _diamondText = _styled(
-        'diamond', common.copyWith(fontSize: size ?? 11, color: base.color));
-    _arrowText = _styled(
-        'arrow', common.copyWith(fontSize: size ?? 11, color: base.color));
-    _noteText = _styled('note', base.copyWith(fontSize: size ?? 13));
-    _frameText = _styled('partition', base.copyWith(fontSize: size ?? 14));
+    _actionText = _skinned('activity', _styled('activity', common));
+    // Diamonds take over the look of actions, except for the default size.
+    final hasSize = size != null ||
+        _actionText.fontSize != common.fontSize ||
+        common.fontSize != base.fontSize;
+    _diamondText = _skinned(
+        'activitydiamond',
+        _styled('diamond',
+            hasSize ? _actionText : _actionText.copyWith(fontSize: 11)));
+    final small = common.copyWith(fontSize: size ?? 11, color: base.color);
+    _arrowText =
+        _skinned('activityarrow', _skinned('arrow', _styled('arrow', small)));
+    _noteText =
+        _skinned('note', _styled('note', base.copyWith(fontSize: size ?? 13)));
+    _frameText = _skinned(
+        'partition', _styled('partition', base.copyWith(fontSize: size ?? 14)));
     _fill = _skin('activitybackgroundcolor') ??
         _style('activity', 'BackgroundColor') ??
         _style('', 'BackgroundColor') ??
@@ -150,11 +181,54 @@ class _ActivityBuilder {
         _style('', 'BorderColor') ??
         _style('', 'LineColor') ??
         const Color(0xFF181818);
+    _diamondFill = _skin('activitydiamondbackgroundcolor') ??
+        _style('diamond', 'BackgroundColor') ??
+        _fill;
+    _diamondBorder = _skin('activitydiamondbordercolor') ??
+        _style('diamond', 'LineColor') ??
+        _border;
     _arrowColor = _skin('activityarrowcolor') ??
         _skin('arrowcolor') ??
         _style('arrow', 'LineColor') ??
         const Color(0xFF181818);
+    final skinStroke = _skinNumber('activityborderthickness');
+    _stroke = skinStroke ?? _number('activity', 'LineThickness') ?? 0.5;
+    _diamondStroke = skinStroke ?? _number('diamond', 'LineThickness') ?? 0.5;
+    _arrowStroke = skinStroke ??
+        _skinNumber('arrowthickness') ??
+        _number('arrow', 'LineThickness') ??
+        1;
+    _noteStroke = _number('note', 'LineThickness') ?? 0.5;
+    _corner = (_skinNumber('roundcorner') ??
+            _number('activity', 'RoundCorner') ??
+            _number('', 'RoundCorner') ??
+            25) /
+        2;
+    _textAlign = switch (style
+        .value('activityDiagram', 'activity', 'HorizontalAlignment')
+        ?.toLowerCase()) {
+      'center' => 0.5,
+      'right' => 1,
+      _ => 0,
+    };
     _minWidth = style.number('activityDiagram', 'element', 'MinimumWidth') ?? 0;
+  }
+
+  double? _skinNumber(String name) => double.tryParse(d.skinparams[name] ?? '');
+
+  double? _number(String selector, String property) =>
+      style.number('activityDiagram', selector, property);
+
+  /// [base] with the `skinparam <name>Font...` settings.
+  TextStyle _skinned(String name, TextStyle base) {
+    final look = d.skinparams['${name}fontstyle']?.toLowerCase() ?? '';
+    return base.copyWith(
+      color: _skin('${name}fontcolor'),
+      fontSize: _skinNumber('${name}fontsize'),
+      fontFamily: d.skinparams['${name}fontname'],
+      fontWeight: look.contains('bold') ? FontWeight.bold : null,
+      fontStyle: look.contains('italic') ? FontStyle.italic : null,
+    );
   }
 
   Color? _skin(String name) {
@@ -215,6 +289,7 @@ class _ActivityBuilder {
     }
     for (final f in _frames) {
       final used = f.lanes.where(shift.containsKey);
+      if (used.isEmpty) continue;
       final l = used.map((id) => f.rect.left + shift[id]!).reduce(math.min);
       final r = used.map((id) => f.rect.right + shift[id]!).reduce(math.max);
       out.addAll(
@@ -275,12 +350,31 @@ class _ActivityBuilder {
     for (final (id, shape) in [..._shapes, ..._texts]) {
       if (id != lane) continue;
       final r = _shapeBounds(shape);
-      include(r.left, r.right);
+      // Conditions and the ways around bodies keep more distance.
+      final room = shape is SceneDiamond && shape.cornerDepth != null ? 10 : 0;
+      include(r.left - room, r.right + room);
     }
     for (final wire in _wires) {
+      if (_goesAround(wire)) {
+        final (at, dx) = wire.turn == _Turn.leave
+            ? (wire.points.first.dx, 12.0)
+            : (wire.points.last.dx, 18.0);
+        if (lane == (wire.turn == _Turn.leave ? wire.fromLane : wire.toLane)) {
+          final x = at + dx * _side(wire);
+          include(x, x);
+        }
+      }
+      if (wire.turn == _Turn.back &&
+          wire.fromLane != wire.toLane &&
+          _laneIndex(lane) ==
+              math.max(_laneIndex(wire.fromLane), _laneIndex(wire.toLane))) {
+        final x = wire.points.map((p) => p.dx).reduce(math.max);
+        include(x, x);
+      }
       if (wire.fromLane != lane || wire.toLane != lane) continue;
+      final room = wire.midHead ? 14 : 0;
       for (final p in wire.points) {
-        include(p.dx, p.dx);
+        include(p.dx - room, p.dx + room);
       }
     }
     for (final frame in _frames) {
@@ -307,6 +401,24 @@ class _ActivityBuilder {
         _ => Rect.zero,
       };
 
+  int _laneIndex(String id) => d.swimlanes.indexWhere((l) => l.id == id);
+
+  /// The side of its diamond, -1 or 1, on which a turning [wire] is attached.
+  double _side(_Wire wire) => wire.turn == _Turn.leave
+      ? (wire.points[1].dx - wire.points.first.dx).sign
+      : (wire.points.first.dx - wire.points.last.dx).sign;
+
+  bool _goesAround(_Wire wire) {
+    if (wire.turn != _Turn.leave && wire.turn != _Turn.arrive ||
+        wire.fromLane == wire.toLane) {
+      return false;
+    }
+    final (diamond, branch) = wire.turn == _Turn.leave
+        ? (wire.fromLane, wire.toLane)
+        : (wire.toLane, wire.fromLane);
+    return (_laneIndex(branch) - _laneIndex(diamond)) * _side(wire) < 0;
+  }
+
   List<SceneShape> _wireShapes(
       _Wire wire, Map<String, double> shift, double top) {
     final arrow = wire.arrow;
@@ -319,7 +431,14 @@ class _ActivityBuilder {
     final points = <Offset>[];
     for (final p in source) {
       if (p.dx != startX) leftStart = true;
-      points.add(p.translate(leftStart ? to : from, top));
+      final inner = leftStart && !identical(p, source.last);
+      points.add(p.translate(
+          inner && wire.turn == _Turn.back
+              ? math.max(from, to)
+              : leftStart
+                  ? to
+                  : from,
+          top));
     }
     // A straight drop into another lane needs a jog.
     if (!leftStart && (from - to).abs() > 0.01) {
@@ -330,7 +449,43 @@ class _ActivityBuilder {
         ..clear()
         ..addAll([first, Offset(first.dx, y), Offset(last.dx, y), last]);
     }
+    if (_goesAround(wire)) {
+      final side = _side(wire);
+      final a = points.first, b = points.last;
+      if (wire.turn == _Turn.leave) {
+        final x = a.dx + 12 * side, y = b.dy - 14;
+        points
+          ..clear()
+          ..addAll([
+            a,
+            Offset(x, a.dy),
+            Offset(x, y),
+            Offset(b.dx, y),
+            b,
+          ]);
+      } else {
+        final start = Offset(source.first.dx + from, a.dy);
+        final x = b.dx + 18 * side, y = b.dy - 18;
+        points
+          ..clear()
+          ..addAll([
+            start,
+            Offset(start.dx, y),
+            Offset(x, y),
+            Offset(x, b.dy),
+            b,
+          ]);
+      }
+    }
     final color = arrow?.color ?? _arrowColor;
+    final dotted = arrow?.dotted ?? false;
+    final dashed = dotted || (arrow?.dashed ?? false);
+    final width = arrow?.bold ?? false
+        ? math.max(2.0, _arrowStroke)
+        : dashed
+            ? math.max(1.5, _arrowStroke)
+            : _arrowStroke;
+    final dash = dotted ? (1.0, 3.0) : (7.0, 7.0);
     var marked = -1;
     if (wire.midHead) {
       var longest = 0.0;
@@ -352,7 +507,9 @@ class _ActivityBuilder {
             to: Offset.lerp(points[i - 1], points[i], 0.5)!,
             head: head,
             stroke: color,
-            dashed: arrow?.dashed ?? false,
+            strokeWidth: width,
+            dashed: dashed,
+            dash: dash,
           ),
         SceneLine(
           from: i == marked
@@ -361,8 +518,9 @@ class _ActivityBuilder {
           to: points[i],
           head: wire.head && i == points.length - 1 ? head : null,
           stroke: color,
-          strokeWidth: arrow?.bold ?? false ? 2 : 1,
-          dashed: arrow?.dashed ?? false,
+          strokeWidth: width,
+          dashed: dashed,
+          dash: dash,
         ),
       ],
     ];
@@ -373,8 +531,11 @@ class _ActivityBuilder {
   void _add(String lane, SceneShape shape) => _shapes.add((lane, shape));
 
   void _wire(List<Offset> points, String from, String to,
-          {ActivityArrow? arrow, bool head = true, bool midHead = false}) =>
-      _wires.add(_Wire(points, from, to, arrow, head, midHead));
+          {ActivityArrow? arrow,
+          bool head = true,
+          bool midHead = false,
+          _Turn turn = _Turn.none}) =>
+      _wires.add(_Wire(points, from, to, arrow, head, midHead, turn));
 
   void _label(String? text, String lane, Offset at) {
     if (text == null || text.isEmpty) return;
@@ -395,9 +556,25 @@ class _ActivityBuilder {
     return height == 0 ? _gap : _gap + height;
   }
 
-  /// Connects two points on vertical axes, jogging when they differ.
+  /// Gap for a transition with a label of its own, `-> label;`.
+  double _arrowGap(ActivityArrow? arrow) {
+    final height = _labelSize(arrow?.label).height;
+    return height == 0 ? _gap : _gap + 8.3 + height;
+  }
+
+  /// Gap between a condition and what follows on its axis.
+  double _branchGap(String? label) {
+    final height = _labelSize(label).height;
+    return height == 0 ? _gap : 18 + height / 2;
+  }
+
+  /// Connects two points on vertical axes, jogging when they differ. The
+  /// label starts [labelDy] below the start.
   void _connect(Offset from, String fromLane, Offset to, String toLane,
-      {ActivityArrow? arrow, String? label, bool head = true}) {
+      {ActivityArrow? arrow,
+      String? label,
+      bool head = true,
+      double labelDy = 10.8}) {
     final points = (from.dx - to.dx).abs() < 0.01
         ? [from, to]
         : [
@@ -407,11 +584,8 @@ class _ActivityBuilder {
             to,
           ];
     _wire(points, fromLane, toLane, arrow: arrow, head: head);
-    final text = label ?? arrow?.label;
-    if (text == null) return;
-    final size = _labelSize(text);
-    _label(text, toLane,
-        Offset(to.dx + 4, (from.dy + to.dy - size.height) / 2 - 2));
+    _label(label ?? arrow?.label, toLane,
+        Offset(to.dx + 4, from.dy + (label == null ? labelDy : 0)));
   }
 
   void _diamond(String lane, Offset center) => _add(
@@ -419,40 +593,36 @@ class _ActivityBuilder {
       SceneDiamond(
         rect: Rect.fromCircle(center: center, radius: _halfDiamond),
         textStyle: _diamondText,
-        fill: _style('diamond', 'BackgroundColor') ?? _fill,
-        stroke: _style('diamond', 'LineColor') ?? _border,
-        strokeWidth: 0.5,
+        fill: _diamondFill,
+        stroke: _diamondBorder,
+        strokeWidth: _diamondStroke,
       ));
 
-  /// A text with a `{{ ... }}` diagram in it.
-  TextBlock? _embedded(String text, TextStyle style) {
-    if (!text.contains('{{')) return null;
-    final block = TextBlock([(text.replaceAll(r'\n', '\n'), style)], measurer);
-    return block.lines.any((l) => l.scene != null) ? block : null;
-  }
+  TextBlock _block(String text, TextStyle style) =>
+      TextBlock([(text.replaceAll(r'\n', '\n'), style)], measurer);
 
-  void _addBlock(String lane, TextBlock block, Offset center) {
+  void _addBlock(String lane, TextBlock block, Offset center,
+      {double align = 0.5, (double, double)? span}) {
     final shapes = <SceneShape>[];
     block.paint(shapes, center - block.size.center(Offset.zero),
-        centered: true);
-    for (final shape in shapes) {
-      _add(lane, shape);
-    }
+        align: align, span: span);
+    _texts.addAll([for (final shape in shapes) (lane, shape)]);
   }
 
   double get _lineHeight => measurer.measure('X', _diamondText).height;
 
   Size _conditionSize(String text) {
-    final block = _embedded(text, _diamondText);
-    final size = block?.size ??
-        measurer.measure(text.isEmpty ? ' ' : text, _diamondText);
+    if (text.trim().isEmpty) {
+      return const Size(_halfDiamond * 2, _halfDiamond * 2);
+    }
+    final block = _block(text, _diamondText);
     // Empty lines around a diagram count.
-    final blank = block == null
-        ? 10.0
-        : (RegExp(r'^\s*\\n').hasMatch(text) ? 1 : 0) * _lineHeight +
-            (RegExp(r'\\n\s*$').hasMatch(text) ? 1 : 0) * _lineHeight;
-    final height = math.max(_halfDiamond * 2, size.height + blank);
-    return Size(size.width + _halfDiamond * 2, height);
+    final blank = text.contains('{{')
+        ? (RegExp(r'^\s*\\n').hasMatch(text) ? 1 : 0) * _lineHeight +
+            (RegExp(r'\\n\s*$').hasMatch(text) ? 1 : 0) * _lineHeight
+        : 0.0;
+    return Size(math.max(block.size.width, 24) + _halfDiamond * 2,
+        math.max(_halfDiamond * 2, block.size.height + blank));
   }
 
   /// Draws a condition centred on [topCenter]'s axis.
@@ -460,19 +630,19 @@ class _ActivityBuilder {
     final size = _conditionSize(text);
     final rect = Rect.fromLTWH(
         topCenter.dx - size.width / 2, topCenter.dy, size.width, size.height);
-    final block = _embedded(text, _diamondText);
     _add(
         lane,
         SceneDiamond(
           rect: rect,
           cornerDepth: _halfDiamond,
-          label: block == null ? text : null,
           textStyle: _diamondText,
-          fill: _style('diamond', 'BackgroundColor') ?? _fill,
-          stroke: _style('diamond', 'LineColor') ?? _border,
-          strokeWidth: 0.5,
+          fill: _diamondFill,
+          stroke: _diamondBorder,
+          strokeWidth: _diamondStroke,
         ));
-    if (block != null) _addBlock(lane, block, rect.center);
+    if (text.trim().isNotEmpty) {
+      _addBlock(lane, _block(text, _diamondText), rect.center, align: 0);
+    }
     return rect;
   }
 
@@ -485,7 +655,8 @@ class _ActivityBuilder {
     ActivityArrow? pending;
     ActivityNoteAttachment? leading; // written before the first node
     var ended = false;
-    for (final node in nodes) {
+    for (var n = 0; n < nodes.length; n++) {
+      final node = nodes[n];
       switch (node) {
         case ActivityArrow():
           pending = _merge(pending, node);
@@ -493,11 +664,39 @@ class _ActivityBuilder {
           _lane = id;
         case ActivityLabel():
           break;
-        case Detach() || ActivityGoto() when tiles.isNotEmpty:
+        case Detach() || Kill() || ActivityGoto() when tiles.isNotEmpty:
           tiles.last = _ending(tiles.last);
           ended = true;
-        case Detach() || ActivityGoto():
+        case Detach() || Kill() || ActivityGoto():
           ended = true;
+        case WhileBlock()
+            when n == nodes.length - 2 &&
+                (nodes.last is StopNode || nodes.last is EndNode) &&
+                !_hasBreak(node.body):
+          // The end hangs from the exit, beside the body.
+          tiles.add(_while(node, end: nodes.last));
+          arrows.add(pending);
+          pending = null;
+          n++;
+        case WhileBlock()
+            when n + 1 < nodes.length && nodes[n + 1] is SwimlaneChange:
+          final next = (nodes[n + 1] as SwimlaneChange).id;
+          tiles.add(_while(node, leaves: next != _lane));
+          arrows.add(pending);
+          pending = null;
+          ended = false;
+        case Action(:final note?)
+            when n + 1 < nodes.length && nodes[n + 1] is StandaloneNote:
+          final notes = [note];
+          for (; n + 1 < nodes.length; n++) {
+            final next = nodes[n + 1];
+            if (next is! StandaloneNote) break;
+            notes.add(next.note);
+          }
+          tiles.add(_action(node, notes: notes));
+          arrows.add(pending);
+          pending = null;
+          ended = false;
         case StandaloneNote(:final note) when tiles.isNotEmpty:
           tiles.last = _withNote(tiles.last, note);
         case StandaloneNote(:final note) when node == nodes.first:
@@ -529,6 +728,18 @@ class _ActivityBuilder {
       );
     }
 
+    final sequence = _stack(tiles, arrows, pending);
+    return leading == null ? sequence : _withNote(sequence, leading);
+  }
+
+  /// Puts [tiles] below each other; [arrows] lead to each of them, [pending]
+  /// away from the last.
+  _Tile _stack(List<_Tile> tiles, List<ActivityArrow?> arrows,
+      [ActivityArrow? pending]) {
+    bool labelsCondition(int i) =>
+        tiles[i - 1].tailGap != null &&
+        arrows[i]?.label == null &&
+        tiles[i].lead?.label == null;
     final offsets = <double>[];
     var y = 0.0;
     var left = 0.0;
@@ -536,7 +747,13 @@ class _ActivityBuilder {
     for (var i = 0; i < tiles.length; i++) {
       if (i > 0) {
         final arrow = _between(tiles, arrows, i);
-        y += tiles[i - 1].exit == null ? _gap / 2 : _gapFor([arrow?.label]);
+        y += tiles[i - 1].exit == null
+            ? _gap / 2
+            : labelsCondition(i)
+                ? tiles[i - 1].tailGap!
+                : tiles[i].isFrame && arrow?.label == null
+                    ? _gap / 2
+                    : _arrowGap(arrow);
         right = math.max(right, _labelSize(arrow?.label).width + 8);
       }
       offsets.add(y);
@@ -546,7 +763,7 @@ class _ActivityBuilder {
     }
     final last = tiles.last;
     final exit = last.exit;
-    final sequence = _Tile(
+    return _Tile(
       left: left,
       right: right,
       height: y,
@@ -556,6 +773,7 @@ class _ActivityBuilder {
       outLane: last.outLane,
       lead: _merge(arrows.first, tiles.first.lead),
       tail: _merge(last.tail, pending),
+      tailGap: pending?.label == null ? last.tailGap : null,
       draw: (top) {
         for (var i = 0; i < tiles.length; i++) {
           final at = top + Offset(0, offsets[i]);
@@ -569,11 +787,11 @@ class _ActivityBuilder {
             at + tiles[i].entry,
             tiles[i].inLane,
             arrow: _between(tiles, arrows, i),
+            labelDy: labelsCondition(i) ? 0 : 10.8,
           );
         }
       },
     );
-    return leading == null ? sequence : _withNote(sequence, leading);
   }
 
   /// Puts [note] beside a whole [tile], as for notes on containers.
@@ -614,6 +832,7 @@ class _ActivityBuilder {
       label: b.label ?? a.label,
       color: b.color ?? a.color,
       dashed: a.dashed || b.dashed,
+      dotted: a.dotted || b.dotted,
       bold: a.bold || b.bold,
       hidden: a.hidden || b.hidden,
     );
@@ -633,24 +852,39 @@ class _ActivityBuilder {
 
   _Tile _node(ActivityNode node) => switch (node) {
         StartNode() => _circle(10, (lane, c) {
-            _add(lane, SceneCircle(center: c, radius: 10, fill: _nodeInk));
+            _add(
+                lane,
+                SceneCircle(
+                  center: c,
+                  radius: 10,
+                  fill: _skin('activitystartcolor') ??
+                      _endColor('start', 'BackgroundColor'),
+                  stroke: _endColor('start', 'LineColor'),
+                ));
           }),
         StopNode() => _circle(11, ends: true, (lane, c) {
-            _add(lane,
-                SceneCircle(center: c, radius: 11, fill: _nodeInk, ring: true));
+            _add(
+                lane,
+                SceneCircle(
+                  center: c,
+                  radius: 11,
+                  fill: _endColor('stop', 'BackgroundColor'),
+                  stroke: _endColor('stop', 'LineColor'),
+                  ring: true,
+                ));
           }),
         EndNode() => _circle(10, ends: true, (lane, c) {
+            final ink = _endColor('end', 'LineColor');
             _add(
                 lane,
                 SceneCircle(
                     center: c,
                     radius: 10,
                     fill: _transparent,
-                    stroke: _nodeInk,
+                    stroke: ink,
                     strokeWidth: 1.5));
-            _cross(lane, c, 6.5, 2.5);
+            _cross(lane, c, 6.2, 2.5, ink);
           }),
-        Kill() => _circle(7, ends: true, (lane, c) => _cross(lane, c, 7, 1.5)),
         Break() => _break(),
         Action() => _action(node),
         Connector() => _connector(node),
@@ -665,6 +899,7 @@ class _ActivityBuilder {
             label: node.joinLabel),
         SplitBlock() => _parallel(node.branches, _Join.line),
         Detach() ||
+        Kill() ||
         ActivityGoto() ||
         ActivityArrow() ||
         ActivityLabel() ||
@@ -674,7 +909,10 @@ class _ActivityBuilder {
 
   static const _nodeInk = Color(0xFF222222);
 
-  void _cross(String lane, Offset c, double r, double width) {
+  Color _endColor(String selector, String property) =>
+      _style(selector, property) ?? _style('circle', property) ?? _nodeInk;
+
+  void _cross(String lane, Offset c, double r, double width, Color ink) {
     for (final sign in [1.0, -1.0]) {
       _add(
           lane,
@@ -682,7 +920,7 @@ class _ActivityBuilder {
             from: c + Offset(-r, -r * sign),
             to: c + Offset(r, r * sign),
             head: null,
-            stroke: _nodeInk,
+            stroke: ink,
             strokeWidth: width,
           ));
     }
@@ -726,9 +964,9 @@ class _ActivityBuilder {
             radius: 10,
             fill: node.color ?? _style('circle', 'BackgroundColor') ?? _fill,
             stroke: _style('circle', 'LineColor') ?? _border,
-            strokeWidth: 0.5,
+            strokeWidth: _number('circle', 'LineThickness') ?? 0.5,
           ));
-      final text = _actionText.copyWith(fontWeight: FontWeight.bold);
+      final text = _actionText;
       final size = measurer.measure(node.label, text);
       _texts.add((
         lane,
@@ -743,12 +981,23 @@ class _ActivityBuilder {
 
   // --- Actions and notes ---------------------------------------------------
 
-  static const _notePad = 7.0;
+  static const _notePad = 6.0;
 
   Size _noteSize(ActivityNoteAttachment note) {
-    final text = measurer.measure(note.text, _noteText);
-    return Size(text.width + _notePad * 2 + 7, text.height + 10);
+    final text = _block(note.text, _noteText).size;
+    return Size(text.width + _notePad * 2 + 9, text.height + 10);
   }
+
+  Color _noteFill(ActivityNoteAttachment note) =>
+      note.color ??
+      _skin('notebackgroundcolor') ??
+      _style('note', 'BackgroundColor') ??
+      const Color(0xFFFEFFDD);
+
+  Color get _noteBorder =>
+      _skin('notebordercolor') ??
+      _style('note', 'LineColor') ??
+      const Color(0xFF181818);
 
   void _drawNote(String lane, Rect rect, ActivityNoteAttachment note) {
     _add(
@@ -757,21 +1006,20 @@ class _ActivityBuilder {
           rect: rect,
           text: '',
           textStyle: _noteText,
-          fill: note.color ??
-              _style('note', 'BackgroundColor') ??
-              const Color(0xFFFEFFDD),
-          stroke: _style('note', 'LineColor') ?? const Color(0xFF181818),
-          strokeWidth: 0.5,
+          fill: _noteFill(note),
+          stroke: _noteBorder,
+          strokeWidth: _noteStroke,
           foldSize: 10,
         ));
-    _texts.add((
-      lane,
-      SceneText(
-        offset: rect.topLeft + const Offset(_notePad, 5),
-        text: note.text,
-        textStyle: _noteText,
-      ),
-    ));
+    final block = _block(note.text, _noteText);
+    _addBlock(
+        lane,
+        block,
+        rect.topLeft +
+            const Offset(_notePad, 5) +
+            block.size.center(Offset.zero),
+        align: 0,
+        span: (rect.left, rect.right));
   }
 
   _Tile _standaloneNote(ActivityNoteAttachment note) {
@@ -789,11 +1037,10 @@ class _ActivityBuilder {
     );
   }
 
-  _Tile _action(Action a) {
+  _Tile _action(Action a, {List<ActivityNoteAttachment>? notes}) {
     final lane = _lane;
     final kind = a.stereotype?.toLowerCase().replaceAll(RegExp(r'\s'), '');
-    final text = _embedded(a.text, _actionText)?.size ??
-        measurer.measure(a.text.isEmpty ? ' ' : a.text, _actionText);
+    final text = _block(a.text, _actionText).size;
     final extra = switch (kind) {
       'input' || 'output' || 'load' || 'save' => 10.0,
       'sendsignal' || 'trigger' || 'acceptevent' => 10.0,
@@ -804,15 +1051,27 @@ class _ActivityBuilder {
     final box = kind == 'icon'
         ? text
         : Size(math.max(text.width + 20 + extra, _minWidth), text.height + 20);
-    final note = a.note;
-    final noteSize = note == null ? Size.zero : _noteSize(note);
-    final height = math.max(box.height, noteSize.height);
-    final noteSide = note == null ? 0.0 : noteSize.width + _gap;
-    final onRight = note?.position == NotePosition.rightOf;
+    notes ??= [if (a.note case final note?) note];
+    // Several notes stand closer and have no pointers.
+    final apart = notes.length > 1 ? 10.0 : _gap;
+    final sides = [
+      for (final side in [NotePosition.leftOf, NotePosition.rightOf])
+        [
+          for (final note in notes)
+            if ((note.position == NotePosition.rightOf) ==
+                (side == NotePosition.rightOf))
+              (note, _noteSize(note)),
+        ],
+    ];
+    double widthOf(int side) =>
+        sides[side].fold(0.0, (w, n) => math.max(w, n.$2.width + apart));
+    double heightOf(int side) =>
+        sides[side].fold(-_gap, (h, n) => h + n.$2.height + _gap);
+    final height = math.max(box.height, math.max(heightOf(0), heightOf(1)));
     final offsetY = (height - box.height) / 2;
     return _Tile(
-      left: box.width / 2 + (onRight ? 0 : noteSide),
-      right: box.width / 2 + (onRight ? noteSide : 0),
+      left: box.width / 2 + widthOf(0),
+      right: box.width / 2 + widthOf(1),
       height: height,
       entry: Offset(0, offsetY),
       exit: Offset(0, offsetY + box.height),
@@ -820,14 +1079,16 @@ class _ActivityBuilder {
       outLane: lane,
       draw: (top) {
         final rect = top.translate(-box.width / 2, offsetY) & box;
-        if (note != null) {
-          final noteTop = top.dy + (height - noteSize.height) / 2;
-          final noteLeft =
-              onRight ? rect.right + _gap : rect.left - _gap - noteSize.width;
-          _drawNote(lane, Offset(noteLeft, noteTop) & noteSize, note);
-          if (!note.floating) {
-            final edge = onRight ? noteLeft : noteLeft + noteSize.width;
-            final tip = onRight ? rect.right : rect.left;
+        for (final (i, side) in sides.indexed) {
+          var y = top.dy + (height - heightOf(i)) / 2;
+          for (final (note, size) in side) {
+            final x =
+                i == 1 ? rect.right + apart : rect.left - apart - size.width;
+            _drawNote(lane, Offset(x, y) & size, note);
+            y += size.height + _gap;
+            if (note.floating || notes!.length > 1) continue;
+            final edge = i == 1 ? x : x + size.width;
+            final tip = i == 1 ? rect.right : rect.left;
             _add(
                 lane,
                 ScenePolygon(
@@ -837,12 +1098,9 @@ class _ActivityBuilder {
                     Offset(edge, rect.center.dy + 4),
                   ],
                   closed: false,
-                  fill: note.color ??
-                      _style('note', 'BackgroundColor') ??
-                      const Color(0xFFFEFFDD),
-                  stroke:
-                      _style('note', 'LineColor') ?? const Color(0xFF181818),
-                  strokeWidth: 0.5,
+                  fill: _noteFill(note),
+                  stroke: _noteBorder,
+                  strokeWidth: _noteStroke,
                 ));
           }
         }
@@ -852,7 +1110,6 @@ class _ActivityBuilder {
   }
 
   void _drawAction(String lane, Rect r, Action a, String? kind) {
-    final block = _embedded(a.text, _actionText);
     final fill = a.color ?? _fill;
     void polygon(List<Offset> points, {bool closed = true, Color? color}) =>
         _add(
@@ -862,7 +1119,7 @@ class _ActivityBuilder {
               closed: closed,
               fill: color ?? fill,
               stroke: _border,
-              strokeWidth: 0.5,
+              strokeWidth: _stroke,
             ));
     void rectangle() => _add(
         lane,
@@ -871,7 +1128,7 @@ class _ActivityBuilder {
           textStyle: _actionText,
           fill: fill,
           stroke: _border,
-          strokeWidth: 0.5,
+          strokeWidth: _stroke,
         ));
 
     var textDx = 0.0;
@@ -947,12 +1204,13 @@ class _ActivityBuilder {
           ], closed: false, color: _transparent);
         }
       case 'timeevent':
-        final c = r.center;
+        final glass = Rect.fromLTRB(r.center.dx - r.height / 3,
+            r.bottom - r.height * 2 / 3, r.center.dx + r.height / 3, r.bottom);
         polygon([
-          c + const Offset(-11, -11),
-          c + const Offset(11, -11),
-          c + const Offset(-11, 11),
-          c + const Offset(11, 11),
+          glass.topLeft,
+          glass.topRight,
+          glass.bottomLeft,
+          glass.bottomRight,
         ]);
       case 'task' || 'object':
         rectangle();
@@ -961,25 +1219,15 @@ class _ActivityBuilder {
             lane,
             SceneRoundedBox(
               rect: r,
-              label: block == null ? a.text : null,
               textStyle: _actionText,
               fill: fill,
               stroke: _border,
-              strokeWidth: 0.5,
-              cornerRadius: 12.5,
+              strokeWidth: _stroke,
+              cornerRadius: math.min(_corner, r.shortestSide / 2),
             ));
-        if (block == null) return;
     }
-    if (block != null) {
-      _addBlock(lane, block, r.center + Offset(textDx, 0));
-      return;
-    }
-    final size = measurer.measure(a.text, _actionText);
-    final at = r.center - Offset(size.width / 2 - textDx, size.height / 2);
-    _texts.add((
-      lane,
-      SceneText(offset: at, text: a.text, textStyle: _actionText),
-    ));
+    _addBlock(lane, _block(a.text, _actionText), r.center + Offset(textDx, 0),
+        align: _textAlign, span: (r.left, r.right));
   }
 
   // --- Containers ----------------------------------------------------------
@@ -989,17 +1237,21 @@ class _ActivityBuilder {
   _Tile _partition(Partition p) {
     final body = _sequence(p.body);
     final title = measurer.measure(p.name, _frameText);
-    final header = title.height + 5;
-    final titleWidth = title.width + 26;
-    final left = body.left + _framePad;
-    final right = math.max(body.right + _framePad, titleWidth - left);
-    final top = header + _framePad;
-    final height = top + body.height + _framePad;
+    final isTab =
+        p.kind == PartitionKind.partition || p.kind == PartitionKind.group;
+    // A long title widens the frame on both sides.
+    final spare =
+        math.max(0.0, title.width - body.left - body.right) / 2 + _framePad;
+    final left = body.left + spare;
+    final right = body.right + spare;
+    final top = title.height + 20;
+    final height = top + body.height + (isTab ? 12 : 20);
     final exit = body.exit;
     return _Tile(
       left: left,
       right: right,
       height: height,
+      isFrame: true,
       entry: body.isEmpty ? Offset.zero : body.entry + Offset(0, top),
       exit: exit == null
           ? null
@@ -1014,7 +1266,7 @@ class _ActivityBuilder {
         body.draw(at + Offset(0, top));
         final lanes = {
           for (final (lane, _) in _shapes.skip(before)) lane,
-          if (body.isEmpty) body.inLane,
+          if (_shapes.length == before) body.inLane,
         };
         // Outer frames go first so nested ones stay visible.
         _frames.insert(
@@ -1022,47 +1274,69 @@ class _ActivityBuilder {
             _Frame(
               Rect.fromLTRB(at.dx - left, at.dy, at.dx + right, at.dy + height),
               lanes,
-              (rect) => _frameShapes(p, rect, title, header),
+              (rect) => _frameShapes(p, rect, title),
             ));
       },
     );
   }
 
-  List<SceneShape> _frameShapes(
-      Partition p, Rect r, Size title, double header) {
-    final stroke = _style('partition', 'LineColor') ?? const Color(0xFF000000);
+  List<SceneShape> _frameShapes(Partition p, Rect r, Size title) {
+    final stroke = _skin('partitionbordercolor') ??
+        _style('partition', 'LineColor') ??
+        const Color(0xFF000000);
+    final width = _number('partition', 'LineThickness') ?? 1.5;
     final centered =
         p.kind == PartitionKind.rectangle || p.kind == PartitionKind.card;
-    SceneLine line(Offset a, Offset b) =>
-        SceneLine(from: a, to: b, head: null, stroke: stroke, strokeWidth: 1.5);
+    SceneLine line(Offset a, Offset b) => SceneLine(
+        from: a, to: b, head: null, stroke: stroke, strokeWidth: width);
+    final fill = p.color ??
+        _skin('partitionbackgroundcolor') ??
+        _style('partition', 'BackgroundColor') ??
+        _transparent;
+    final isPackage = p.kind == PartitionKind.package;
+    // The tab of a package stands on top of its body.
     final tab = r.left + title.width + 6;
-    final bottom = r.top + title.height + 3;
+    final bottom = r.top + title.height + (isPackage ? 6 : 3);
     return [
-      SceneBox(
-        rect: r,
-        textStyle: _frameText,
-        fill: p.color ?? _style('partition', 'BackgroundColor') ?? _transparent,
-        stroke: stroke,
-        strokeWidth: 1.5,
-      ),
+      if (isPackage)
+        ScenePolygon(
+          points: [
+            r.topLeft,
+            Offset(tab, r.top),
+            Offset(tab + 7, bottom),
+            Offset(r.right, bottom),
+            r.bottomRight,
+            r.bottomLeft,
+          ],
+          fill: fill,
+          stroke: stroke,
+          strokeWidth: width,
+        )
+      else
+        SceneBox(
+          rect: r,
+          textStyle: _frameText,
+          fill: fill,
+          stroke: stroke,
+          strokeWidth: width,
+        ),
       if (p.name.isNotEmpty)
         SceneText(
-          offset: Offset(
-              centered ? r.center.dx - title.width / 2 : r.left + 3, r.top + 1),
+          offset: centered
+              ? Offset(r.center.dx - title.width / 2, r.top + 2)
+              : isPackage
+                  ? r.topLeft + const Offset(4, 2)
+                  : r.topLeft + const Offset(3, 1),
           text: p.name,
           textStyle: _frameText,
         ),
       if (p.kind == PartitionKind.card)
-        line(Offset(r.left, bottom), Offset(r.right, bottom)),
-      if (!centered && p.name.isNotEmpty) ...[
-        line(Offset(r.left, bottom),
-            Offset(p.kind == PartitionKind.package ? tab + 10 : tab, bottom)),
-        if (p.kind == PartitionKind.package)
-          line(Offset(tab + 10, bottom), Offset(tab + 4, r.top))
-        else ...[
-          line(Offset(tab, bottom), Offset(tab + 9, bottom - 9)),
-          line(Offset(tab + 9, bottom - 9), Offset(tab + 9, r.top)),
-        ],
+        line(Offset(r.left, bottom + 1), Offset(r.right, bottom + 1)),
+      if (isPackage) line(Offset(r.left, bottom), Offset(tab + 7, bottom)),
+      if (!centered && !isPackage && p.name.isNotEmpty) ...[
+        line(Offset(r.left, bottom), Offset(tab - 6, bottom)),
+        line(Offset(tab - 6, bottom), Offset(tab + 4, bottom - 10)),
+        line(Offset(tab + 4, bottom - 10), Offset(tab + 4, r.top)),
       ],
     ];
   }
@@ -1080,135 +1354,163 @@ class _ActivityBuilder {
     final branch = block.branches.single;
     final then = _sequence(branch.body);
     final otherwise = _sequence(block.elseBody);
-    if (!otherwise.isEmpty || then.isEmpty) {
-      return _ifColumns(branch, block.elseLabel, then, otherwise, lane);
+    final yes = branch.thenLabel, no = block.elseLabel;
+    final thenAside = _isAside(branch.body), noAside = _isAside(block.elseBody);
+    if (thenAside != noAside) {
+      return thenAside
+          ? _ifAside(branch.condition, yes, then, no, otherwise, lane)
+          : _ifAside(branch.condition, no, otherwise, yes, then, lane);
     }
-    final isAside = then.exit == null &&
-        branch.body.length == 2 &&
-        branch.body.first is Action &&
-        (branch.body.last is Detach || branch.body.last is Kill);
-    return isAside
-        ? _ifAside(branch, block.elseLabel, then, lane)
-        : _ifSingle(branch, block.elseLabel, then, otherwise.lead, lane);
+    if (then.isEmpty == otherwise.isEmpty) {
+      return _ifColumns(branch, no, then, otherwise, lane);
+    }
+    return then.isEmpty
+        ? _ifSingle(branch.condition, no, otherwise, yes, then.lead, lane)
+        : _ifSingle(branch.condition, yes, then, no, otherwise.lead, lane);
   }
 
-  /// A lone action that ends the flow sits beside the condition.
-  _Tile _ifAside(IfBranch branch, String? elseLabel, _Tile then, String lane) {
-    final size = _conditionSize(branch.condition);
-    final label = _labelSize(branch.thenLabel);
-    final gap = math.max(_gap, label.width + 14);
-    final height = math.max(size.height, then.height);
+  /// A lone node that ends the flow sits beside its condition.
+  static bool _isAside(List<ActivityNode> body) => switch (body) {
+        [StopNode() || EndNode()] => true,
+        [Action(), Detach() || Kill()] => true,
+        _ => false,
+      };
+
+  /// [aside] stands to the right of the condition, [below] follows on the
+  /// axis.
+  _Tile _ifAside(String condition, String? asideLabel, _Tile aside,
+      String? belowLabel, _Tile below, String lane) {
+    final size = _conditionSize(condition);
+    final label = _labelSize(asideLabel);
+    final height = math.max(size.height, aside.height);
     final conditionTop = (height - size.height) / 2;
-    final thenX = size.width / 2 + gap + then.left;
-    return _Tile(
+    final asideX = size.width / 2 + _gap + label.width + aside.left;
+    final head = _Tile(
       left: size.width / 2,
-      right: thenX + then.right,
+      right: asideX + aside.right,
       height: height,
       entry: Offset(0, conditionTop),
       exit: Offset(0, conditionTop + size.height),
       inLane: lane,
       outLane: lane,
-      tail: elseLabel == null ? null : ActivityArrow(label: elseLabel),
+      tail: belowLabel == null ? null : ActivityArrow(label: belowLabel),
+      tailGap: belowLabel == null
+          ? null
+          : math.max(_gap / 2, _branchGap(belowLabel) - conditionTop),
       draw: (top) {
-        final r =
-            _condition(lane, top.translate(0, conditionTop), branch.condition);
-        final at = top.translate(thenX, (height - then.height) / 2);
-        then.draw(at);
+        final r = _condition(lane, top.translate(0, conditionTop), condition);
+        final at = top.translate(asideX, (height - aside.height) / 2);
+        aside.draw(at);
         _wire([
           r.centerRight,
-          Offset(at.dx - then.left, r.center.dy),
-        ], lane, then.inLane, arrow: then.lead);
-        _label(
-            branch.thenLabel, lane, r.centerRight.translate(2, -label.height));
+          Offset(at.dx - aside.left, r.center.dy),
+        ], lane, aside.inLane, arrow: aside.lead);
+        _label(asideLabel, lane, r.centerRight.translate(0, -label.height));
       },
     );
+    return below.isEmpty ? head : _stack([head, below], [null, null]);
   }
 
-  /// `if` without `else`: the body follows on the axis and the other path
-  /// runs down its right side.
-  _Tile _ifSingle(IfBranch branch, String? elseLabel, _Tile then,
-      ActivityArrow? elseArrow, String lane) {
-    final size = _conditionSize(branch.condition);
-    final elseWidth = math.max(
-        _labelSize(elseLabel).width, _labelSize(elseArrow?.label).width);
-    final side =
-        math.max(size.width / 2 + math.max(12, elseWidth), then.right + 12);
-    final gap = _gapFor([branch.thenLabel, then.lead?.label]) -
-        (branch.thenLabel == null && then.lead?.label == null ? 10 : 0);
-    final bodyTop = size.height + gap;
-    final joins = then.exit != null;
-    final mergeTop = bodyTop + then.height + (joins ? 8 : 12);
+  /// Only one branch has content: it follows on the axis and the other path,
+  /// the rail, runs down its side.
+  _Tile _ifSingle(String condition, String? bodyLabel, _Tile body,
+      String? railLabel, ActivityArrow? railArrow, String lane) {
+    final size = _conditionSize(condition);
+    // The rail keeps clear of a body in a lane further right.
+    final side = _laneIndex(body.inLane) > _laneIndex(lane) ? -1.0 : 1.0;
+    final label = body.lead?.label ?? bodyLabel;
+    final other = railArrow?.label ?? railLabel;
+    final otherSize = _labelSize(other);
+    final x = math.max(size.width / 2,
+            body.inLane != lane ? 0.0 : (side > 0 ? body.right : body.left)) +
+        12;
+    final bodyTop = size.height + _branchGap(label);
+    final joins = body.exit != null;
     final useLine = _joinWithLine || !joins;
+    final tailSize = _labelSize(body.tail?.label);
+    final mergeTop = bodyTop +
+        body.height +
+        (useLine
+            ? 22
+            : tailSize.height == 0
+                ? _gap
+                : 10.8 + tailSize.height);
     final height = mergeTop + (useLine ? 0 : _halfDiamond * 2);
+    final outer = math.max(x, size.width / 2 + otherSize.width);
     return _Tile(
-      left: math.max(then.left, size.width / 2),
-      right: side,
+      left: math.max(body.left, side < 0 ? outer : size.width / 2),
+      right: math.max(body.right, side > 0 ? outer : size.width / 2),
       height: height,
       exit: Offset(0, height),
       inLane: lane,
       outLane: lane,
-      tail: then.tail,
       draw: (top) {
-        final r = _condition(lane, top, branch.condition);
+        final r = _condition(lane, top, condition);
         final at = top + Offset(0, bodyTop);
-        then.draw(at);
-        _connect(r.bottomCenter, lane, at + then.entry, then.inLane,
-            arrow: then.lead, label: branch.thenLabel);
+        body.draw(at);
+        _connect(r.bottomCenter, lane, at + body.entry, body.inLane,
+            arrow: _plain(body.lead), label: label);
         final merge = top + Offset(0, mergeTop);
         if (joins) {
-          _connect(at + then.exit!, then.outLane, merge, lane,
-              arrow: then.tail, head: !useLine);
+          _connect(at + body.exit!, body.outLane, merge, lane,
+              arrow: _plain(body.tail));
+          _label(body.tail?.label, lane, merge.translate(6, -tailSize.height));
         }
-        _label(elseLabel, lane,
-            r.centerRight.translate(0, -_labelSize(elseLabel).height));
-        final x = top.dx + side;
+        final from = side > 0 ? r.centerRight : r.centerLeft;
+        _label(other, lane,
+            from.translate(side > 0 ? 0 : -otherSize.width, -otherSize.height));
+        final rail = top.dx + x * side;
         if (useLine) {
-          _wire([
-            r.centerRight,
-            Offset(x, r.center.dy),
-            Offset(x, merge.dy),
-            merge,
-          ], lane, lane, arrow: elseArrow, head: false, midHead: true);
+          _wire(
+              [from, Offset(rail, from.dy), Offset(rail, merge.dy)], lane, lane,
+              arrow: railArrow, head: joins, midHead: !joins);
+          _wire([Offset(rail, merge.dy), merge], lane, lane,
+              arrow: railArrow, head: false);
         } else {
           final center = merge + const Offset(0, _halfDiamond);
           _diamond(lane, center);
           _wire([
-            r.centerRight,
-            Offset(x, r.center.dy),
-            Offset(x, center.dy),
-            center.translate(_halfDiamond, 0),
-          ], lane, lane, arrow: elseArrow, midHead: true);
+            from,
+            Offset(rail, from.dy),
+            Offset(rail, center.dy),
+            center.translate(_halfDiamond * side, 0),
+          ], lane, lane, arrow: railArrow, midHead: true);
         }
-        _label(elseArrow?.label, lane,
-            Offset(x + 4, (r.center.dy + merge.dy) / 2));
       },
     );
   }
 
+  /// [arrow] without its label, for wires labelled separately.
+  static ActivityArrow? _plain(ActivityArrow? arrow) => arrow == null
+      ? null
+      : ActivityArrow(
+          color: arrow.color,
+          dashed: arrow.dashed,
+          dotted: arrow.dotted,
+          bold: arrow.bold,
+          hidden: arrow.hidden,
+        );
+
   _Tile _ifColumns(IfBranch branch, String? elseLabel, _Tile then,
       _Tile otherwise, String lane) {
     final size = _conditionSize(branch.condition);
-    final thenLabel = _labelSize(branch.thenLabel);
-    final otherLabel = _labelSize(elseLabel);
-    // Both axes must clear the condition and the labels next to it.
-    final reach = size.width / 2 +
-        math.max(12, math.max(thenLabel.width, otherLabel.width) + 4);
-    final spread =
-        math.max(reach, (then.right + _columnGap + otherwise.left) / 2);
-    final gap = math.max(
-      then.lead?.label == null ? 0.0 : _gapFor([then.lead!.label]),
-      otherwise.lead?.label == null ? 10.0 : _gapFor([otherwise.lead!.label]),
-    );
-    final bodyTop = size.height + gap;
+    final yes = then.lead?.label ?? branch.thenLabel;
+    final no = otherwise.lead?.label ?? elseLabel;
+    final thenLabel = _labelSize(yes), otherLabel = _labelSize(no);
+    final spread = math.max(
+        size.width / 2 + 10, (then.right + _columnGap + otherwise.left) / 2);
+    final crosses = then.inLane != lane || otherwise.inLane != lane;
+    final bodyTop = size.height + (crosses ? _gap : _gap / 2);
     final bottom = bodyTop + math.max(then.height, otherwise.height);
     final join = _joinBranches([
       (then, -spread, bodyTop),
       (otherwise, spread, bodyTop),
     ], bottom, lane, useLine: _joinWithLine);
+    double outer(_Tile tile, double extent, Size label) => math.max(
+        spread + (tile.isEmpty ? 14 : extent), size.width / 2 + label.width);
     return _Tile(
-      left: math.max(spread + then.left, size.width / 2 + thenLabel.width),
-      right:
-          math.max(spread + otherwise.right, size.width / 2 + otherLabel.width),
+      left: outer(then, then.left, thenLabel),
+      right: outer(otherwise, otherwise.right, otherLabel),
       height: join.height,
       exit: join.exit,
       inLane: lane,
@@ -1224,13 +1526,14 @@ class _ActivityBuilder {
           tile.draw(at);
           final target = at + tile.entry;
           _wire([from, Offset(target.dx, from.dy), target], lane, tile.inLane,
-              arrow: tile.lead, head: !tile.isEmpty);
-          _label(tile.lead?.label, tile.inLane,
-              Offset(target.dx + 4, from.dy + 12));
+              arrow: tile.lead,
+              head: !tile.isEmpty,
+              midHead: tile.isEmpty,
+              turn: _Turn.leave);
         }
-        _label(branch.thenLabel, lane,
+        _label(yes, lane,
             r.centerLeft - Offset(thenLabel.width, thenLabel.height));
-        _label(elseLabel, lane, r.centerRight - Offset(0, otherLabel.height));
+        _label(no, lane, r.centerRight - Offset(0, otherLabel.height));
         join.draw(top);
       },
     );
@@ -1256,19 +1559,27 @@ class _ActivityBuilder {
     var x = 0.0;
     for (var i = 0; i < bodies.length; i++) {
       final half = sizes[i].width / 2;
+      var axis = math.max(half, bodies[i].left);
       if (i > 0) {
-        x += math.max(
-            _columnGap, _labelSize(block.branches[i].entryLabel).width + 10);
+        final entry = _labelSize(block.branches[i].entryLabel).width;
+        axis = math.max(
+            x + 10 + bodies[i].left,
+            axes.last +
+                sizes[i - 1].width / 2 +
+                math.max(_columnGap, entry + 10) +
+                half);
       }
-      axes.add(x + math.max(half, bodies[i].left));
-      x = axes.last +
-          math.max(math.max(half, bodies[i].right),
-              _labelSize(block.branches[i].thenLabel).width + 4);
+      axes.add(axis);
+      x = axis + math.max(half, bodies[i].right);
     }
     final lastRight = axes.last + sizes.last.width / 2;
-    final elseAxis = math.max(x + _columnGap + otherwise.left,
-        lastRight + math.max(12, _labelSize(block.elseLabel).width + 8));
-    final width = elseAxis + otherwise.right;
+    final elseAxis = math.max(
+        x + 10 + otherwise.left,
+        lastRight +
+            _labelSize(block.elseLabel).width +
+            10 +
+            math.max(4, otherwise.left));
+    final width = elseAxis + (otherwise.isEmpty ? 14 : otherwise.right);
     final center = width / 2;
 
     final columns = [
@@ -1313,7 +1624,9 @@ class _ActivityBuilder {
         final from = previous!.centerRight;
         _wire(
             [from, Offset(target.dx, from.dy), target], lane, otherwise.inLane,
-            arrow: otherwise.lead, head: !otherwise.isEmpty);
+            arrow: otherwise.lead,
+            head: !otherwise.isEmpty,
+            midHead: otherwise.isEmpty);
         _label(block.elseLabel, lane,
             from - Offset(0, _labelSize(block.elseLabel).height));
         join.draw(top);
@@ -1331,43 +1644,50 @@ class _ActivityBuilder {
       for (final b in block.branches) _conditionSize(b.condition),
     ];
     final half = sizes.map((s) => s.width / 2).reduce(math.max);
-    var axis = half + 12 + bodies.map((b) => b.left).reduce(math.max);
+    var axis = half + 10 + bodies.map((b) => b.left).reduce(math.max);
     for (final (i, b) in block.branches.indexed) {
       axis = math.max(
-          axis, sizes[i].width / 2 + _labelSize(b.thenLabel).width + 12);
+          axis, sizes[i].width / 2 + _labelSize(b.thenLabel).width + 6);
     }
-    final rail = math.max(axis + bodies.map((b) => b.right).reduce(math.max),
-            otherwise.right) +
-        12;
+    final rail = axis + bodies.map((b) => b.right).reduce(math.max);
+    // Conditions stand left of the axis on which the flow goes on.
+    final conditions = (half - rail) / 2;
     final tops = <double>[];
     var y = 0.0;
     for (final (i, body) in bodies.indexed) {
       tops.add(y);
-      final next = i + 1 < bodies.length
-          ? block.branches[i + 1].entryLabel
-          : block.elseLabel;
-      y += sizes[i].height + 10 + body.height + _gapFor([next]);
+      final next =
+          i + 1 < bodies.length ? block.branches[i + 1].entryLabel : null;
+      y += sizes[i].height + body.height + _gapFor([next]);
     }
     final elseTop = y;
     final open = bodies.any((b) => b.exit != null) || otherwise.exit != null;
     final mergeTop =
-        elseTop + otherwise.height + (otherwise.isEmpty ? 0 : _gap);
+        otherwise.isEmpty ? elseTop + 18 : elseTop + otherwise.height + _gap;
     final height = open ? mergeTop + _halfDiamond * 2 : mergeTop;
     return _Tile(
-      left: math.max(half, otherwise.left),
-      right: rail,
+      left: math.max(half - conditions, otherwise.left),
+      right: math.max(rail + conditions, otherwise.right),
       height: height,
+      entry: Offset(conditions, 0),
       exit: open ? Offset(0, height) : null,
       inLane: lane,
       outLane: lane,
       draw: (top) {
         final merge = top + Offset(0, mergeTop + _halfDiamond);
+        final railX = top.dx + conditions + rail;
         double? railTop;
+        late Rect r;
         for (final (i, body) in bodies.indexed) {
           final branch = block.branches[i];
-          final r =
-              _condition(lane, top + Offset(0, tops[i]), branch.condition);
-          final at = Offset(top.dx + axis, r.bottom + 10);
+          final above = i == 0 ? null : r;
+          r = _condition(
+              lane, top + Offset(conditions, tops[i]), branch.condition);
+          if (above != null) {
+            _connect(above.bottomCenter, lane, r.topCenter, lane,
+                label: branch.entryLabel);
+          }
+          final at = Offset(r.center.dx + axis, r.bottom);
           body.draw(at);
           final target = at + body.entry;
           _wire([
@@ -1379,23 +1699,31 @@ class _ActivityBuilder {
               r.centerRight - Offset(0, _labelSize(branch.thenLabel).height));
           if (body.exit != null) {
             final exit = at + body.exit!;
-            final y = exit.dy + 10;
+            final y = exit.dy + 15;
+            final isFirst = railTop == null;
             railTop ??= y;
             _wire([
               exit,
               Offset(exit.dx, y),
-              Offset(top.dx + rail, y)
-            ], body.outLane, lane, arrow: body.tail, head: railTop != y);
+              Offset(railX, y)
+            ], body.outLane, lane, arrow: body.tail, head: !isFirst);
           }
-          final last = i + 1 == bodies.length;
-          final below = last
-              ? top + Offset(0, elseTop) + otherwise.entry
-              : top + Offset(0, tops[i + 1]);
-          _connect(r.bottomCenter, lane, below, last ? otherwise.inLane : lane,
-              arrow: last ? otherwise.lead : null,
-              label: last ? block.elseLabel : block.branches[i + 1].entryLabel,
-              head: !last || !otherwise.isEmpty || open);
         }
+        final below = otherwise.isEmpty
+            ? merge - const Offset(0, _halfDiamond)
+            : top + Offset(0, elseTop) + otherwise.entry;
+        final jog = top.dy + elseTop - 15;
+        _wire([
+          r.bottomCenter,
+          Offset(r.center.dx, jog),
+          Offset(below.dx, jog),
+          below,
+        ], lane, otherwise.inLane, arrow: otherwise.lead);
+        _label(
+            block.elseLabel,
+            lane,
+            Offset(r.center.dx + 4,
+                (r.bottom + jog - _labelSize(block.elseLabel).height) / 2));
         if (!otherwise.isEmpty) otherwise.draw(top + Offset(0, elseTop));
         if (!open) return;
         _diamond(lane, merge);
@@ -1405,10 +1733,9 @@ class _ActivityBuilder {
               arrow: otherwise.tail);
         }
         if (railTop != null) {
-          final x = top.dx + rail;
           _wire([
-            Offset(x, railTop),
-            Offset(x, merge.dy),
+            Offset(railX, railTop),
+            Offset(railX, merge.dy),
             merge.translate(_halfDiamond, 0),
           ], lane, lane);
         }
@@ -1433,13 +1760,18 @@ class _ActivityBuilder {
     }
     final labels = [for (final c in block.cases) _labelSize(c.label)];
     final bodyTop =
-        size.height + 16 + labels.map((s) => s.height).reduce(math.max) + 6;
+        size.height + 10 + labels.map((s) => s.height).reduce(math.max) * 2;
     final axes = <double>[];
     var x = 0.0;
     for (var i = 0; i < bodies.length; i++) {
       if (i > 0) x += _columnGap;
-      axes.add(x + bodies[i].left);
-      x = axes.last + math.max(bodies[i].right, labels[i].width + 4);
+      var axis = x + bodies[i].left;
+      if (i > 0 && i == bodies.length - 1) {
+        // The outer columns clear the condition.
+        axis = math.max(axis, axes.first + size.width + 30);
+      }
+      axes.add(axis);
+      x = axes.last + math.max(bodies[i].right, labels[i].width);
     }
     final center = (axes.first + axes.last) / 2;
     final columns = [
@@ -1447,7 +1779,8 @@ class _ActivityBuilder {
         (bodies[i], axes[i] - center, bodyTop),
     ];
     final bottom = bodyTop + bodies.map((b) => b.height).reduce(math.max);
-    final join = _joinBranches(columns, bottom, lane, useLine: false);
+    final join =
+        _joinBranches(columns, bottom, lane, useLine: false, always: true);
     return _Tile(
       left: math.max(center, size.width / 2),
       right: math.max(x - center, size.width / 2),
@@ -1468,10 +1801,10 @@ class _ActivityBuilder {
           } else {
             final from = target.dx < r.left ? r.centerLeft : r.centerRight;
             _wire([from, Offset(target.dx, from.dy), target], lane, tile.inLane,
-                arrow: tile.lead, head: !tile.isEmpty);
+                arrow: tile.lead, head: !tile.isEmpty, turn: _Turn.leave);
           }
           _label(block.cases[i].label, tile.inLane,
-              Offset(target.dx + 4, r.bottom + 10));
+              Offset(target.dx, r.bottom + 5.5));
         }
         join.draw(top);
       },
@@ -1481,28 +1814,26 @@ class _ActivityBuilder {
   /// Brings [columns] (tile, x, top) back together below [bottom].
   _JoinPlan _joinBranches(
       List<(_Tile, double, double)> columns, double bottom, String lane,
-      {required bool useLine}) {
+      {required bool useLine, bool always = false}) {
     final open = [
       for (final c in columns)
         if (c.$1.exit != null) c,
     ];
     if (open.isEmpty) return _JoinPlan(bottom, null, lane, null, (_) {});
-    if (open.length == 1) {
+    if (open.length == 1 && !always) {
       // Only one way out: continue from it without a merge.
       final (tile, x, y) = open.single;
       final exit = Offset(x, y) + tile.exit!;
-      final end = Offset(0, bottom + 12);
+      final end = Offset(exit.dx, bottom);
       return _JoinPlan(end.dy, end, tile.outLane, tile.tail, (top) {
-        _wire([
-          top + exit,
-          top + Offset(exit.dx, end.dy - 5),
-          top + Offset(0, end.dy - 5),
-          top + end,
-        ], tile.outLane, tile.outLane, head: false);
+        if (exit.dy < end.dy) {
+          _wire([top + exit, top + end], tile.outLane, tile.outLane,
+              arrow: _plain(tile.tail), head: false);
+        }
       });
     }
     if (useLine) {
-      final y = bottom + 14;
+      final y = bottom + _gapFor([for (final c in open) c.$1.tail?.label]);
       return _JoinPlan(y, Offset(0, y), lane, null, (top) {
         var from = 0.0;
         var to = 0.0;
@@ -1510,10 +1841,9 @@ class _ActivityBuilder {
           final exit = Offset(x, tileTop) + tile.exit!;
           from = math.min(from, exit.dx);
           to = math.max(to, exit.dx);
-          _wire([
-            top + exit,
-            top + Offset(exit.dx, y)
-          ], tile.outLane, tile.outLane, arrow: tile.tail);
+          _connect(
+              top + exit, tile.outLane, top + Offset(exit.dx, y), tile.outLane,
+              arrow: tile.tail);
         }
         _wire([
           top + Offset(from, y),
@@ -1521,23 +1851,37 @@ class _ActivityBuilder {
         ], open.first.$1.outLane, open.last.$1.outLane, head: false);
       });
     }
-    final center = Offset(0, bottom + 6 + _halfDiamond);
+    bool onAxis((_Tile, double, double) c) =>
+        (c.$2 + c.$1.exit!.dx).abs() < _halfDiamond;
+    var gap = 6.0;
+    if (always || open.any((c) => c.$1.outLane != lane)) gap = 10;
+    if (open.any(onAxis)) gap = _gap;
+    for (final (tile, _, _) in open) {
+      final height = _labelSize(tile.tail?.label).height;
+      if (height > 0) gap = math.max(gap, height - 1.2);
+    }
+    final center = Offset(0, bottom + gap + _halfDiamond);
     return _JoinPlan(center.dy + _halfDiamond,
         center + const Offset(0, _halfDiamond), lane, null, (top) {
       _diamond(lane, top + center);
       for (final (tile, x, tileTop) in open) {
         final exit = Offset(x, tileTop) + tile.exit!;
-        if (exit.dx.abs() < _halfDiamond) {
+        if (onAxis((tile, x, tileTop))) {
           _connect(top + exit, tile.outLane,
               top + center - const Offset(0, _halfDiamond), lane,
               arrow: tile.tail);
           continue;
         }
+        final side = exit.dx.sign;
+        final end = top + center + Offset(_halfDiamond * side, 0);
         _wire([
           top + exit,
           top + Offset(exit.dx, center.dy),
-          top + center + Offset(_halfDiamond * exit.dx.sign, 0),
-        ], tile.outLane, lane, arrow: tile.tail);
+          end,
+        ], tile.outLane, lane, arrow: tile.tail, turn: _Turn.arrive);
+        final label = _labelSize(tile.tail?.label);
+        _label(tile.tail?.label, lane,
+            end.translate(side < 0 ? -label.width : 0, -label.height));
       }
     });
   }
@@ -1557,25 +1901,37 @@ class _ActivityBuilder {
             _ => false,
           });
 
-  _Tile _while(WhileBlock loop) {
+  /// [end] is a node that ends the flow right after the loop.
+  ///
+  /// With [leaves] the flow goes on in another lane, so it stays on the rail.
+  _Tile _while(WhileBlock loop, {ActivityNode? end, bool leaves = false}) {
     final lane = _lane;
     final body = _sequence(loop.body);
     final backward = loop.backward == null ? null : _action(loop.backward!);
     final size = _conditionSize(loop.condition);
     final exitLabel = _labelSize(loop.endLabel);
-    final bodyTop = size.height + _gapFor([loop.isLabel, body.lead?.label]);
+    final label = body.lead?.label ?? loop.isLabel;
+    final tailLabel = _labelSize(body.tail?.label);
+    final sameLane = _lane == lane;
+    final last = end == null || !sameLane ? null : _node(end);
+    final half = size.width / 2;
+    final bodyTop = size.height + _gapFor([label]);
     final backTop = bodyTop + body.height + 10;
-    final height = backTop + 12;
-    final rightAxis = math.max(size.width / 2,
-            math.max(body.right, _labelSize(loop.isLabel).width + 4)) +
-        12 +
-        (backward?.left ?? 0);
-    final leftAxis = math.max(size.width / 2 + 12, body.left + 12);
-    return _Tile(
-      left: math.max(leftAxis, size.width / 2 + exitLabel.width),
-      right: rightAxis + (backward?.right ?? 0),
+    final lastTop = size.height + _gap;
+    final height = math.max(
+        backTop + (tailLabel.height == 0 ? 12 : tailLabel.height + 4),
+        last == null ? 0.0 : lastTop + last.height);
+    final rightAxis = math.max(half, body.right) + 12 + (backward?.left ?? 0);
+    final leftAxis = last == null
+        ? math.max(half, body.left) + 12
+        : math.max(half + 12.7, body.left + last.left + 10);
+    leaves = leaves || !sameLane;
+    final tile = _Tile(
+      left: math.max(leftAxis + (last?.left ?? 0), half + exitLabel.width),
+      right: math.max(rightAxis + (backward?.right ?? 0),
+          math.max(tailLabel.width, _labelSize(label).width + 4)),
       height: height,
-      exit: Offset(0, height),
+      exit: last == null ? Offset(leaves ? -leftAxis : 0, height) : null,
       inLane: lane,
       outLane: lane,
       draw: (top) {
@@ -1583,19 +1939,27 @@ class _ActivityBuilder {
         final at = top + Offset(0, bodyTop);
         final outlets = _collectBreaks(() => body.draw(at));
         _connect(r.bottomCenter, lane, at + body.entry, body.inLane,
-            arrow: body.lead, label: loop.isLabel, head: !body.isEmpty);
+            arrow: _plain(body.lead), label: label, head: !body.isEmpty);
         if (body.exit != null) {
           _wireBack(at + body.exit!, body.outLane, top.dy + backTop,
               top.dx + rightAxis, r.centerRight, lane, backward, body.tail);
+          _label(body.tail?.label, body.outLane,
+              Offset(at.dx + body.exit!.dx, top.dy + backTop));
         }
         final x = top.dx - leftAxis;
-        final end = top.dy + height;
-        _wire([
-          r.centerLeft,
-          Offset(x, r.center.dy),
-          Offset(x, end),
-          Offset(top.dx, end),
-        ], lane, lane, head: false, midHead: true);
+        if (last != null) {
+          final at = Offset(x, top.dy + lastTop);
+          last.draw(at);
+          _wire([r.centerLeft, Offset(x, r.center.dy), at], lane, lane);
+        } else {
+          final y = top.dy + height;
+          _wire([
+            r.centerLeft,
+            Offset(x, r.center.dy),
+            Offset(x, y),
+            if (!leaves) Offset(top.dx, y),
+          ], lane, lane, head: false, midHead: true);
+        }
         for (final (from, fromLane) in outlets) {
           _wire([from, Offset(from.dx, from.dy + 5), Offset(x, from.dy + 5)],
               fromLane, lane);
@@ -1604,10 +1968,14 @@ class _ActivityBuilder {
             r.centerLeft - Offset(exitLabel.width, exitLabel.height));
       },
     );
+    return end == null || last != null
+        ? tile
+        : _stack([tile, _node(end)], [null, null]);
   }
 
   _Tile _repeat(RepeatBlock loop) {
     final lane = _lane;
+    final first = loop.first == null ? null : _action(loop.first!);
     final body = _sequence(loop.body);
     final endLane = _lane;
     final backward = loop.backward == null ? null : _action(loop.backward!);
@@ -1618,22 +1986,32 @@ class _ActivityBuilder {
     final hasBreak = _hasBreak(loop.body);
     final yes = _labelSize(loop.isLabel);
     const diamond = _halfDiamond * 2;
-    final bodyTop = diamond + _gapFor([body.lead?.label]);
-    final conditionTop = bodyTop +
-        body.height +
-        (body.isEmpty ? 0 : _gapFor([body.tail?.label]));
+    final startExit = first?.exit ?? const Offset(0, diamond);
+    final bodyTop = (first?.height ?? diamond) + _arrowGap(body.lead);
+    final conditionTop =
+        bodyTop + body.height + (body.isEmpty ? 0 : _arrowGap(body.tail));
     final conditionBottom = conditionTop + size.height;
     final mergeTop = conditionBottom + _gapFor([loop.notLabel]);
-    final rightAxis = math.max(
-            math.max(size.width / 2 + math.max(0, yes.width - 8), body.right),
-            _halfDiamond) +
-        12 +
-        (backward?.left ?? 0);
+    final startRight = first?.right ?? _halfDiamond;
+    final double rightAxis;
+    if (backward == null) {
+      rightAxis = math.max(
+              math.max(
+                  size.width / 2 + math.max(0, yes.width - 12), body.right),
+              startRight) +
+          12;
+    } else {
+      final clear = yes.width == 0 ? 10 : yes.width + 6.5;
+      rightAxis = math.max(
+              size.width / 2 + clear, math.max(body.right, startRight) + 10) +
+          backward.left;
+    }
+    final startLeft = first?.left ?? _halfDiamond;
     final leftAxis =
-        math.max(math.max(size.width / 2, body.left), _halfDiamond) + 10;
+        math.max(math.max(size.width / 2, body.left), startLeft) + 10;
     final height = hasBreak ? mergeTop + diamond : conditionBottom;
     return _Tile(
-      left: hasBreak ? leftAxis : math.max(size.width / 2, body.left),
+      left: hasBreak ? leftAxis : leftAxis - 10,
       right: rightAxis + (backward?.right ?? 0),
       height: height,
       exit: Offset(0, height),
@@ -1642,14 +2020,23 @@ class _ActivityBuilder {
       tail: hasBreak || loop.notLabel == null
           ? null
           : ActivityArrow(label: loop.notLabel),
+      tailGap:
+          hasBreak || loop.notLabel == null ? null : _gapFor([loop.notLabel]),
+      entry: first?.entry ?? Offset.zero,
       draw: (top) {
-        final start = top + const Offset(0, _halfDiamond);
-        _diamond(lane, start);
+        final Offset start;
+        if (first == null) {
+          final center = top + const Offset(0, _halfDiamond);
+          _diamond(lane, center);
+          start = center.translate(_halfDiamond, 0);
+        } else {
+          first.draw(top);
+          start = top + Offset(startRight, (first.entry.dy + startExit.dy) / 2);
+        }
         final at = top + Offset(0, bodyTop);
         final outlets = _collectBreaks(() => body.draw(at));
         if (!body.isEmpty) {
-          _connect(top + const Offset(0, diamond), lane, at + body.entry,
-              body.inLane,
+          _connect(top + startExit, lane, at + body.entry, body.inLane,
               arrow: body.lead);
         }
         final conditionAt = top + Offset(0, conditionTop);
@@ -1663,7 +2050,7 @@ class _ActivityBuilder {
           r = _condition(endLane, conditionAt, condition);
         }
         final from = body.isEmpty
-            ? top + const Offset(0, diamond)
+            ? top + startExit
             : body.exit == null
                 ? null
                 : at + body.exit!;
@@ -1671,7 +2058,7 @@ class _ActivityBuilder {
           _connect(from, body.outLane, r.topCenter, endLane, arrow: body.tail);
         }
         _wireBack(r.centerRight, endLane, r.center.dy, top.dx + rightAxis,
-            start.translate(_halfDiamond, 0), lane, backward, null);
+            start, lane, backward, null);
         _label(loop.isLabel, endLane, r.centerRight - Offset(0, yes.height));
         if (!hasBreak) return;
         final merge = top + Offset(0, mergeTop + _halfDiamond);
@@ -1706,7 +2093,7 @@ class _ActivityBuilder {
     final start = from.dy == y ? [from] : [from, Offset(from.dx, y)];
     if (backward == null) {
       _wire([...start, Offset(x, y), Offset(x, to.dy), to], fromLane, lane,
-          arrow: arrow, midHead: true);
+          arrow: arrow, midHead: true, turn: _Turn.back);
       return;
     }
     final top = Offset(x, (y + to.dy - backward.height) / 2);
@@ -1725,6 +2112,7 @@ class _ActivityBuilder {
       {String? label}) {
     final lane = _lane;
     final tiles = [for (final b in branches) _sequence(b)];
+    final endLane = _lane;
     final isLine = join == _Join.line;
     final barHeight = isLine ? 1.5 : 6.0;
     final side = isLine ? 0.0 : 12.0;
@@ -1744,34 +2132,41 @@ class _ActivityBuilder {
     final bodyTop = barHeight + gap;
     final bodyBottom = bodyTop + inner;
     final open = tiles.any((t) => t.exit != null);
-    final joinTop = bodyBottom + (join == _Join.merge ? 10 : _gap);
+    final joinTop = bodyBottom +
+        (join == _Join.merge
+            ? 10
+            : _gapFor([for (final t in tiles) t.tail?.label]));
     final height = !open
         ? bodyBottom
         : joinTop + (join == _Join.merge ? _halfDiamond * 2 : barHeight);
     final labelWidth = _labelSize(label).width;
 
-    void bar(Offset topCenter) {
+    void bar(String lane, Offset topCenter, {Iterable<double>? ends}) {
       if (isLine) {
+        final xs = ends ?? axes.map((x) => x - center);
         _add(
             lane,
             SceneLine(
-              from: topCenter.translate(axes.first - center, 0),
-              to: topCenter.translate(axes.last - center, 0),
+              from: topCenter.translate(xs.reduce(math.min), 0),
+              to: topCenter.translate(xs.reduce(math.max), 0),
               head: null,
               stroke: _arrowColor,
               strokeWidth: barHeight,
             ));
         return;
       }
-      const ink = Color(0xFF555555);
+      final ink = _skin('activitybarcolor') ??
+          _style('activityBar', 'BackgroundColor') ??
+          const Color(0xFF555555);
       _add(
           lane,
-          SceneBox(
+          SceneRoundedBox(
             rect: Rect.fromLTWH(
                 topCenter.dx - center, topCenter.dy, width, barHeight),
             textStyle: _actionText,
             fill: ink,
             stroke: ink,
+            cornerRadius: 2.5,
           ));
     }
 
@@ -1781,9 +2176,9 @@ class _ActivityBuilder {
       height: height,
       exit: open ? Offset(0, height) : null,
       inLane: lane,
-      outLane: lane,
+      outLane: endLane,
       draw: (top) {
-        bar(top);
+        bar(lane, top);
         final target = top + Offset(0, joinTop);
         for (final (i, tile) in tiles.indexed) {
           // Shorter branches are centred against the tallest one.
@@ -1793,14 +2188,14 @@ class _ActivityBuilder {
           final entry = at + tile.entry;
           if (tile.isEmpty) {
             if (tile.exit != null) {
-              _connect(Offset(entry.dx, top.dy + barHeight), tile.inLane,
-                  Offset(entry.dx, target.dy), tile.outLane,
+              _connect(Offset(entry.dx, top.dy + barHeight), lane,
+                  Offset(entry.dx, target.dy), endLane,
                   arrow: tile.lead);
             }
             continue;
           }
-          _connect(Offset(entry.dx, top.dy + barHeight), tile.inLane, entry,
-              tile.inLane,
+          _connect(
+              Offset(entry.dx, top.dy + barHeight), lane, entry, tile.inLane,
               arrow: tile.lead);
           if (tile.exit == null) continue;
           final exit = at + tile.exit!;
@@ -1808,27 +2203,30 @@ class _ActivityBuilder {
             final middle = target + const Offset(0, _halfDiamond);
             final dx = exit.dx - target.dx;
             if (dx.abs() < _halfDiamond) {
-              _connect(exit, tile.outLane, target, lane, arrow: tile.tail);
+              _connect(exit, tile.outLane, target, endLane, arrow: tile.tail);
             } else {
               _wire([
                 exit,
                 Offset(exit.dx, middle.dy),
                 middle.translate(_halfDiamond * dx.sign, 0),
-              ], tile.outLane, lane, arrow: tile.tail);
+              ], tile.outLane, endLane, arrow: tile.tail);
             }
           } else {
-            _connect(
-                exit, tile.outLane, Offset(exit.dx, target.dy), tile.outLane,
+            _connect(exit, tile.outLane, Offset(exit.dx, target.dy), endLane,
                 arrow: tile.tail);
           }
         }
         if (!open) return;
         if (join == _Join.merge) {
-          _diamond(lane, target + const Offset(0, _halfDiamond));
+          _diamond(endLane, target + const Offset(0, _halfDiamond));
         } else {
-          bar(target);
+          bar(endLane, target, ends: [
+            0,
+            for (final (i, tile) in tiles.indexed)
+              if (tile.exit case final exit?) axes[i] - center + exit.dx,
+          ]);
         }
-        _label(label, lane,
+        _label(label, endLane,
             target + Offset(width - center + 5, -_labelSize(label).height / 2));
       },
     );

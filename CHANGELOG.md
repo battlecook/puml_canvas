@@ -9,8 +9,12 @@
   `backward`, `break`, `split`, `end merge` and join specs, connectors,
   arrow styles and labels, nested bullets, floating / multi-line /
   container notes, `package` / `group` / `rectangle` / `card` frames,
-  action colours, SDL and UML shapes by stereotype, and
-  `<style> activityDiagram`.
+  action colours, SDL and UML shapes by stereotype, `repeat :action;`,
+  `group ... end group`, several notes per action, lists, rules and tables
+  in actions and notes, the `skinparam activity...` settings and
+  `<style> activityDiagram`. Sizes and routes follow PlantUML.
+- Creole tables (`|= head | cell |`) in texts that show lists and
+  separators, such as actions and their notes.
 - Gantt diagrams: closed and open days, resources, pauses, split tasks,
   offsets and multiple constraints, links, notes, separators, colours and
   completion, every `printscale`, localised calendars and

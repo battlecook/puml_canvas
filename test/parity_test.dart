@@ -153,11 +153,11 @@ void main() {
     test('swimlanes keep their nodes in separate columns', () {
       final d = _activity('|A|\nstart\n:first;\n|#eee|B|\n:second;\nstop');
       expect(d.swimlanes.map((l) => l.id), ['A', 'B']);
-      final boxes = {
-        for (final b in _layout(d).shapes.whereType<SceneRoundedBox>())
-          b.label: b.rect,
+      final texts = {
+        for (final t in _layout(d).shapes.whereType<SceneText>())
+          t.text: t.offset.dx,
       };
-      expect(boxes['first']!.right, lessThan(boxes['second']!.left));
+      expect(texts['first']! + 40, lessThan(texts['second']!));
     });
 
     test('sequence diagrams are not mistaken for activities', () {

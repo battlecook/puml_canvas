@@ -12,6 +12,7 @@ final _notedRe =
 final _swimlaneRe = RegExp(r'^\|(?:(#[^|]+)\|)?([^|]+)\|(?:\s*(\S.*))?$');
 final _containerRe =
     _re(r'(partition|group|package|rectangle|card)\b\s*(#\S+)?\s*(.*?)\s*\{$');
+final _groupRe = _re(r'group\b\s*(#\S+)?\s*(.*)$');
 final _loopStartRe = _re(r'repeat\b(?!\s*while)\s*(.*)$');
 final _repeatWhileRe = _re(r'repeat\s*while\b\s*');
 final _backwardRe = _re(r'backward\s*(?=:)');
@@ -35,8 +36,8 @@ bool looksLikeActivity(Iterable<String> body) {
       skipUntil = _re('</style>');
       continue;
     }
-    final block = _re(r'(title|header|footer|caption|legend|note)\b[^:]*$')
-        .firstMatch(s);
+    final block =
+        _re(r'(title|header|footer|caption|legend|note)\b[^:]*$').firstMatch(s);
     if (block != null) {
       final word = block[1]!.toLowerCase();
       // `title Foo` is a one-liner; a bare keyword opens a block.
@@ -55,8 +56,7 @@ bool looksLikeActivity(Iterable<String> body) {
         .hasMatch(s)) {
       return false;
     }
-    if (_actionRe.hasMatch(s) &&
-            RegExp(r';\s*(<<.*>>)?$').hasMatch(s) ||
+    if (_actionRe.hasMatch(s) && RegExp(r';\s*(<<.*>>)?$').hasMatch(s) ||
         first && RegExp(r'^(-|\*+)\s+\S').hasMatch(s) ||
         _re(r'(start|stop|fork|split)$').hasMatch(s) ||
         _re(r'(if|while|switch)\s*\(').hasMatch(s) ||
@@ -94,8 +94,7 @@ class ActivityParser extends LineBodyParser {
 
   String get _line => lines[pos].text.trim();
 
-  Exception _unexpected() =>
-      error('Unexpected "$_line" in activity diagram');
+  Exception _unexpected() => error('Unexpected "$_line" in activity diagram');
 
   /// Parses statements until a line matches [end], which is left for the
   /// caller, or the source runs out.
@@ -190,6 +189,18 @@ class ActivityParser extends LineBodyParser {
       ));
       return true;
     }
+    final group = _groupRe.firstMatch(s);
+    if (group != null) {
+      pos++;
+      final body = _block(_re(r'end\s*group$'));
+      nodes.add(Partition(
+        name: _unquote(group[2]!),
+        kind: PartitionKind.group,
+        color: _color(group[1]),
+        body: body,
+      ));
+      return true;
+    }
     final lane = _swimlaneRe.firstMatch(s);
     if (lane != null) {
       final id = lane[2]!.trim();
@@ -229,7 +240,8 @@ class ActivityParser extends LineBodyParser {
     if (bullet != null) {
       final depth = bullet[1]!.length;
       nodes.add(Action(
-          text: depth > 1 ? '${'  ' * (depth - 2)}• ${bullet[2]!}' : bullet[2]!));
+          text:
+              depth > 1 ? '${'  ' * (depth - 2)}• ${bullet[2]!}' : bullet[2]!));
       return true;
     }
     return false;
@@ -255,7 +267,7 @@ class ActivityParser extends LineBodyParser {
     }
     text.last = text.last.substring(0, m!.start).trimRight();
     final action = Action(
-      text: text.join('\n').replaceAll(r'\t', '  '),
+      text: _expandTabs(text.join('\n').replaceAll(r'\t', '\t')),
       color: color,
     );
     return m[1] == null ? action : _withStereotype(action, m[1]!);
@@ -265,15 +277,18 @@ class ActivityParser extends LineBodyParser {
     final color = stereotype.startsWith('#') ? _color(stereotype) : null;
     return a.copyWith(
       color: color,
-      stereotype: color == null ? stereotype.toLowerCase() == 'icon'
-          ? 'icon' : stereotype : null,
+      stereotype: color == null
+          ? stereotype.toLowerCase() == 'icon'
+              ? 'icon'
+              : stereotype
+          : null,
     );
   }
 
   void _note(String s, List<ActivityNode> nodes) {
     final m = _notedRe.firstMatch(s)!;
-    final text = m[3] ??
-        readBlock(_re(r'end\s*note$')).map((l) => l.trim()).join('\n');
+    final text =
+        m[3] ?? readBlock(_re(r'end\s*note$')).map((l) => l.trim()).join('\n');
     final note = ActivityNoteAttachment(
       position: m[1]?.toLowerCase() == 'right'
           ? NotePosition.rightOf
@@ -290,8 +305,21 @@ class ActivityParser extends LineBodyParser {
       }
     }
     if (nodes.isNotEmpty && nodes.last is Partition) {
-      // A note after a container is drawn inside it, next to its content.
+      // A note after a container belongs to its last action, or else is drawn
+      // next to its content.
       final p = nodes.last as Partition;
+      if (p.body.lastOrNull case Action(note: null) && final last) {
+        nodes.last = Partition(
+          name: p.name,
+          kind: p.kind,
+          color: p.color,
+          body: [
+            ...p.body.take(p.body.length - 1),
+            last.copyWith(note: note),
+          ],
+        );
+        return;
+      }
       nodes.last = Partition(
         name: p.name,
         kind: p.kind,
@@ -344,7 +372,8 @@ class ActivityParser extends LineBodyParser {
     return ActivityArrow(
       label: m[2]!.isEmpty ? null : m[2],
       color: color,
-      dashed: flags.contains('dashed') || flags.contains('dotted'),
+      dashed: flags.contains('dashed'),
+      dotted: flags.contains('dotted'),
       bold: flags.contains('bold'),
       hidden: flags.contains('hidden'),
     );
@@ -393,8 +422,7 @@ class ActivityParser extends LineBodyParser {
   IfBlock _if(String s) {
     final branches = <IfBranch>[];
     final end = _re(r'end\s*if$');
-    final divider = RegExp(
-        '${end.pattern}|^else\\b|${_elseifRe.pattern}',
+    final divider = RegExp('${end.pattern}|^else\\b|${_elseifRe.pattern}',
         caseSensitive: false);
     String? entry;
     while (true) {
@@ -429,8 +457,7 @@ class ActivityParser extends LineBodyParser {
     final condition = _paren(s, 0).$1;
     final cases = <SwitchCase>[];
     final end = _re(r'end\s*switch$');
-    final divider =
-        RegExp('^case\\s*\\(|${end.pattern}', caseSensitive: false);
+    final divider = RegExp('^case\\s*\\(|${end.pattern}', caseSensitive: false);
     pos++;
     _block(divider);
     while (!end.hasMatch(_line)) {
@@ -475,8 +502,7 @@ class ActivityParser extends LineBodyParser {
   }
 
   RepeatBlock _repeat(String startAction) {
-    final first =
-        _actionRe.hasMatch(startAction) ? _action(startAction) : null;
+    final first = _actionRe.hasMatch(startAction) ? _action(startAction) : null;
     final (body, backward) = _loopBody(_repeatWhileRe);
     final s = _line;
     var condition = '';
@@ -487,7 +513,8 @@ class ActivityParser extends LineBodyParser {
       labels = _labels(s, after);
     }
     return RepeatBlock(
-      body: [if (first != null) first, ...body],
+      first: first,
+      body: body,
       whileCondition: _nonEmpty(condition),
       isLabel: _positive(labels),
       notLabel: _nonEmpty(labels['not']),
@@ -497,8 +524,8 @@ class ActivityParser extends LineBodyParser {
 
   ActivityNode _parallel(String word) {
     final end = _re('end\\s*(?:$word|merge)\\b');
-    final divider = RegExp('^$word\\s*again\$|${end.pattern}',
-        caseSensitive: false);
+    final divider =
+        RegExp('^$word\\s*again\$|${end.pattern}', caseSensitive: false);
     final branches = <List<ActivityNode>>[];
     do {
       pos++;
@@ -520,6 +547,17 @@ class ActivityParser extends LineBodyParser {
     final first = spec.replaceFirst('#', '').split(RegExp(r'[/\\|;-]')).first;
     return text_colors.tryParseColor(first);
   }
+
+  /// Tabs reach to the next multiple of eight characters.
+  static String _expandTabs(String s) => s.contains('\t')
+      ? s.split('\n').map((line) {
+          final out = StringBuffer();
+          for (final char in line.split('')) {
+            out.write(char == '\t' ? ' ' * (8 - out.length % 8) : char);
+          }
+          return '$out';
+        }).join('\n')
+      : s;
 
   static String _unquote(String s) =>
       s.length > 1 && s.startsWith('"') && s.endsWith('"')

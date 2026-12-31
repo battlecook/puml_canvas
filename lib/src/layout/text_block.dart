@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/painting.dart';
 
+import '../text/colors.dart' as text_colors;
 import 'decoration_wrapper.dart';
 import 'embedded_diagram.dart';
 import 'scene.dart';
@@ -74,7 +75,28 @@ class TextBlock {
           ));
           continue;
         }
-        for (final line in (part as String).split('\n')) {
+        final source = (part as String).split('\n');
+        for (var n = 0; n < source.length; n++) {
+          final line = source[n];
+          if (_row.hasMatch(line)) {
+            final table = <String>[];
+            while (n < source.length && _row.hasMatch(source[n])) {
+              table.add(source[n++].trim());
+            }
+            n--;
+            final scene = _table(table, style, measurer);
+            lines.add((
+              text: '',
+              style: style,
+              size: scene.size,
+              rule: null,
+              scene: scene,
+              indent: 0,
+              level: 0,
+              marker: null
+            ));
+            continue;
+          }
           final m = _rule.firstMatch(line.trim());
           final isRule = m != null &&
               m[2] != '.' &&
@@ -142,6 +164,92 @@ class TextBlock {
             lines.fold(0, (h, l) => h + l.size.height)));
   }
 
+  static final _row = RegExp(r'^\s*(?:<#[^>|]+>)?\|.*\|\s*$');
+  static final _paint = RegExp(r'^\s*<(#[^>,]+)(?:,\s*(#[^>]+))?>');
+
+  /// A Creole table: `|= heading | cell |`. Rows and cells may start with a
+  /// colour, `<#pink>`.
+  static Scene _table(
+      List<String> rows, TextStyle style, TextMeasurer measurer) {
+    final space = measurer.measure('x x', style).width -
+        2 * measurer.measure('x', style).width;
+    final cells = <List<(String, TextStyle, double, Color?)>>[];
+    final widths = <double>[];
+    for (var row in rows) {
+      final rowPaint = _paint.firstMatch(row);
+      if (rowPaint != null) row = row.substring(rowPaint.end);
+      final parts = row.substring(1, row.length - 1).split('|');
+      final out = <(String, TextStyle, double, Color?)>[];
+      for (var (i, text) in parts.indexed) {
+        var font = style;
+        if (text.startsWith('=')) {
+          text = text.substring(1);
+          font = style.copyWith(fontWeight: FontWeight.bold);
+        }
+        final own = _paint.firstMatch(text);
+        if (own != null) text = text.substring(own.end);
+        final shown = text.trim();
+        final lead = (text.length - text.trimLeft().length) * space;
+        final trail =
+            shown.isEmpty ? 0 : (text.length - text.trimRight().length) * space;
+        final width = lead +
+            trail +
+            (shown.isEmpty ? 0 : measurer.measure(shown, font).width);
+        if (widths.length <= i) widths.add(0);
+        widths[i] = math.max(widths[i], width);
+        final color = own?[1] ?? rowPaint?[1];
+        out.add((
+          shown,
+          font,
+          lead,
+          color == null ? null : text_colors.tryParseColor(color)
+        ));
+      }
+      cells.add(out);
+    }
+    final height = measurer.measure('X', style).height;
+    final fills = <SceneShape>[], texts = <SceneShape>[];
+    final grid = Path();
+    final total = widths.fold(0.0, (a, b) => a + b);
+    for (final (r, row) in cells.indexed) {
+      var x = 0.0;
+      for (final (c, (text, font, lead, color)) in row.indexed) {
+        if (color != null) {
+          fills.add(ScenePath(
+            path: Path()
+              ..addRect(Rect.fromLTWH(x, r * height, widths[c], height)),
+            fill: color,
+            stroke: _clear,
+          ));
+        }
+        if (text.isNotEmpty) {
+          texts.add(SceneText(
+              offset: Offset(x + lead, r * height),
+              text: text,
+              textStyle: font));
+        }
+        x += widths[c];
+      }
+    }
+    for (var r = 0; r <= cells.length; r++) {
+      grid
+        ..moveTo(0, r * height)
+        ..lineTo(total, r * height);
+    }
+    var x = 0.0;
+    for (final width in [0.0, ...widths]) {
+      x += width;
+      grid
+        ..moveTo(x, 0)
+        ..lineTo(x, cells.length * height);
+    }
+    return Scene(
+      size: Size(total, cells.length * height),
+      shapes: [...fills, ...texts, ScenePath(path: grid, strokeWidth: 0.5)],
+      background: _clear,
+    );
+  }
+
   /// Draws at [origin]; rules run over [span] when given. [align] is the share
   /// of the free space that goes before a line.
   void paint(List<SceneShape> out, Offset origin,
@@ -174,11 +282,13 @@ class TextBlock {
         }
       }
       if (l.scene case final scene?) {
-        out.add(ScenePath(
-          path: Path()..addRect(Offset(x, y) & scene.size),
-          fill: const Color(0xFFFFFFFF),
-          stroke: _clear,
-        ));
+        if (scene.background != _clear) {
+          out.add(ScenePath(
+            path: Path()..addRect(Offset(x, y) & scene.size),
+            fill: const Color(0xFFFFFFFF),
+            stroke: _clear,
+          ));
+        }
         for (final shape in scene.shapes) {
           out.add(translateShape(shape, x, y));
         }
