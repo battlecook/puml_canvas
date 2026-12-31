@@ -10,6 +10,7 @@ import 'ebnf_parser.dart';
 import 'gantt_parser.dart';
 import 'legacy_activity_parser.dart';
 import 'line_body.dart';
+import 'regex_parser.dart';
 import 'salt_parser.dart';
 import 'timing_parser.dart';
 
@@ -141,6 +142,10 @@ class Parser {
       _advance();
       _skipNewlines();
       return _parseNetworkDiagram();
+    }
+    if (_check(TokenType.regexBody)) {
+      final body = _advance();
+      return RegexParser().parse(body.lexeme, body.line);
     }
     if (_check(TokenType.startEbnf)) {
       _advance();

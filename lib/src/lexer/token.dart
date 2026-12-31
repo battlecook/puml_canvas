@@ -15,6 +15,9 @@ enum TokenType {
 
   /// Untouched text of a timing diagram.
   timingBody,
+
+  /// Untouched text between `@startregex` and `@endregex`.
+  regexBody,
   endUml,
   startMindmap,
   endMindmap,

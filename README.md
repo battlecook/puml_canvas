@@ -455,6 +455,15 @@ Drawn like PlantUML does: `robust`, `concise`, `rectangle`, `binary`,
 
 `mode compact` and `<style> timingDiagram` work, too.
 
+### Regex diagrams
+
+`@startregex` draws a regular expression as a railroad diagram, like
+PlantUML does: literals, classes, sets, alternation, repetition (`?`, `*`,
+`+`, `{1,2}`), named groups and lookarounds. If there are several lines, the
+last one is the expression. `!option useDescriptiveNames true` writes
+`Digit` instead of `\d`, and `!option language` takes `en`, `de`, `fr`,
+`ja` and `ko`.
+
 ### ER diagrams
 
 Entity-relationship diagrams reuse the class-diagram infrastructure: the

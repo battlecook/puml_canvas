@@ -13,6 +13,7 @@ export 'src/layout/gantt_layout.dart';
 export 'src/layout/layout.dart';
 export 'src/layout/mindmap_layout.dart';
 export 'src/layout/network_layout.dart';
+export 'src/layout/regex_layout.dart';
 export 'src/layout/salt_layout.dart';
 export 'src/layout/scene.dart';
 export 'src/layout/sequence_layout.dart';

@@ -1096,6 +1096,18 @@ void main() {
       );
     });
 
+    testWidgets('regex diagram', (tester) async {
+      await expectPumlGolden(
+        tester,
+        '@startregex\n'
+        'title Path\n'
+        r'^(?<drive>[A-Z]:)?(\\[^\\/]+)*\.(json|ya?ml){1,2}(?!\w)$'
+        '\n@endregex\n',
+        'regex_diagram',
+        size: const Size(960, 200),
+      );
+    });
+
     testWidgets('timing diagram', (tester) async {
       await expectPumlGolden(
         tester,

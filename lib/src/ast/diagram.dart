@@ -1557,6 +1557,73 @@ class DataDiagram extends Diagram {
   });
 }
 
+/// `@startregex`
+class RegexDiagram extends Diagram {
+  final RegexNode root;
+  @override
+  final DiagramDecorations decorations;
+
+  const RegexDiagram({
+    required this.root,
+    this.decorations = const DiagramDecorations(),
+  });
+}
+
+sealed class RegexNode {
+  const RegexNode();
+}
+
+/// Characters that stand for themselves.
+class RegexLiteral extends RegexNode {
+  final String text;
+  const RegexLiteral(this.text);
+}
+
+/// `\d`, `.`, `^`, `\1` and the like.
+class RegexToken extends RegexNode {
+  final String text;
+  const RegexToken(this.text);
+}
+
+/// `[a-z_]`
+class RegexSet extends RegexNode {
+  final List<String> items;
+  final bool negated;
+  const RegexSet(this.items, {this.negated = false});
+}
+
+class RegexSequence extends RegexNode {
+  final List<RegexNode> items;
+  const RegexSequence(this.items);
+}
+
+class RegexAlternation extends RegexNode {
+  final List<RegexNode> items;
+  const RegexAlternation(this.items);
+}
+
+class RegexRepetition extends RegexNode {
+  final RegexNode inner;
+
+  /// `?`, `*`, `+` or `{1,2}`
+  final String quantifier;
+  const RegexRepetition(this.inner, this.quantifier);
+}
+
+/// `(?<name>…)`; groups without a name are not kept.
+class RegexGroup extends RegexNode {
+  final String name;
+  final RegexNode inner;
+  const RegexGroup(this.name, this.inner);
+}
+
+class RegexLookaround extends RegexNode {
+  /// `?=`, `?!`, `?<=`, `?<!`, or `?>` of atomic groups.
+  final String mark;
+  final RegexNode inner;
+  const RegexLookaround(this.mark, this.inner);
+}
+
 class EbnfDiagram extends Diagram {
   final String text;
   final List<EbnfRule> rules;

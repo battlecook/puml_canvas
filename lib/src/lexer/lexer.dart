@@ -15,6 +15,8 @@ class LexerException implements Exception {
   String toString() => 'LexerException($line:$column): $message';
 }
 
+final _endRegexRe =
+    RegExp(r'^[ \t]*@endregex.*', caseSensitive: false, multiLine: true);
 final _endUmlRe = RegExp(r'^[ \t]*@enduml', caseSensitive: false, multiLine: true);
 
 class Lexer {
@@ -613,22 +615,16 @@ class Lexer {
         } else if (word == '@endebnf') {
           emit(TokenType.endEbnf, word, startCol);
         } else if (word == '@startregex') {
-          emit(TokenType.startEbnf, '@startebnf', startCol);
-          while (i < source.length && source[i] != '\n') {
-            i++;
-            col++;
-          }
-          if (i < source.length && source[i] == '\n') {
-            emit(TokenType.newline, '\n', col);
-            i++;
-            line++;
-            col = 1;
-          }
-          inDataBody = true;
-          dataEndType = TokenType.endEbnf;
-          dataEndKeyword = '@endregex';
-        } else if (word == '@endregex') {
-          emit(TokenType.endEbnf, '@endebnf', startCol);
+          final eol = source.indexOf('\n', i);
+          final from = eol < 0 ? source.length : eol + 1;
+          final close = _endRegexRe.firstMatch(source.substring(from));
+          final end = close == null ? source.length : from + close.start;
+          final body = source.substring(from, end);
+          line++;
+          emit(TokenType.regexBody, body, 1);
+          line += '\n'.allMatches(body).length;
+          i = close == null ? end : from + close.end;
+          col = 1;
         } else if (word == '@startnwdiag') {
           emit(TokenType.startNwdiag, word, startCol);
           while (i < source.length && source[i] != '\n') {

@@ -43,6 +43,9 @@
   trees, tabs, menus, drop lists, spanning cells, sprites, separators and
   `<style> saltDiagram`; also inside actions and conditions of activity
   diagrams.
+- Regex diagrams (`@startregex`) as railroad diagrams instead of a code
+  listing. They parse to `RegexDiagram`, no longer to `EbnfDiagram`
+  (breaking).
 - Timing diagrams, rewritten: analog signals, messages between times,
   constraints, highlights, notes, comments, dates, anchors, `scale`, compact
   mode and `<style> timingDiagram`. `TimingDiagram.events`, `StateChange` and

@@ -6,6 +6,7 @@ import 'ebnf_layout.dart';
 import 'gantt_layout.dart';
 import 'mindmap_layout.dart';
 import 'network_layout.dart';
+import 'regex_layout.dart';
 import 'salt_layout.dart';
 import 'scene.dart';
 import 'sequence_layout.dart';
@@ -34,6 +35,7 @@ class AutoLayout implements DiagramLayout {
       SaltDiagram() => const SaltLayout().layout(diagram, measurer),
       GanttDiagram() => const GanttLayout().layout(diagram, measurer),
       NetworkDiagram() => const NetworkLayout().layout(diagram, measurer),
+      RegexDiagram() => const RegexLayout().layout(diagram, measurer),
       EbnfDiagram() => const EbnfLayout().layout(diagram, measurer),
     };
     final scale = diagram.decorations.scale;
