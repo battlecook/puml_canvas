@@ -628,21 +628,20 @@ address:
 @endyaml
 ```
 
-Each object or array renders as its own standalone two-column
-table laid out left-to-right by depth ("linked tables" style): the
-left column holds the key (or the integer index for arrays,
-suffixed with `:`), and the right column holds the value. When a
-value is itself an object or array the parent's value cell shows a
-small connector dot and a dashed line links it to the top of the
-child table. Children stack vertically in their column, centered
-on their parent row when possible. Scalar values are color-coded
-by type — strings green, numbers blue, booleans purple, and `null`
-italic gray — and string values are rendered in double quotes.
-JSON parsing uses `dart:convert`'s `jsonDecode`; YAML parsing uses
-a small built-in subset parser (mappings, block sequences, and
-scalars only — no anchors, flow style, multi-line strings, or
-explicit tags). Insertion order of object keys is preserved so the
-rendered table matches the source order.
+Every object and list is a table of its own, with arrows to what is inside
+it. Texts may contain Creole markup, and `\\n` in a JSON string breaks the
+line. Before the data there may be
+
+- `#highlight "key" / "0" / "key"`, where lists count from 0 and `**`
+  stands for any number of steps; `<<name>>` at the end uses the style
+  `.name`,
+- `<style>` with `jsonDiagram` or `yamlDiagram`, and in them `node`
+  (`header`, `separator`), `arrow` and `highlight`,
+- `title`, `legend`, `scale` and the other common statements.
+
+YAML covers mappings, lists, quoted and block scalars (`|`, `>`),
+`[a, b]`, comments, anchors, aliases and merge keys. Inline mappings
+(`{a: 1}`) stay text, as in PlantUML.
 
 ### Gantt diagrams
 

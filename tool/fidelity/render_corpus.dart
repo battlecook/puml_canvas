@@ -115,7 +115,7 @@ void main() {
                   Future.value(ByteData.sublistView(f.readAsBytesSync()))))
             .load();
       }
-      for (final family in const [_family, 'arial', 'Arial']) {
+      for (final family in const [_family, 'arial', 'Arial', 'Helvetica']) {
         final loader = FontLoader(family)
           ..addFont(Future.value(ByteData.sublistView(bytes)));
         for (final f in styles) {

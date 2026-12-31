@@ -1392,20 +1392,33 @@ class DataArray extends DataNode {
 }
 
 class DataScalar extends DataNode {
+  /// As written; without the quotes and escapes of a string.
   final String value;
   final ScalarKind kind;
   const DataScalar({required this.value, required this.kind});
 }
 
+/// `#highlight "key" / "0" <<style>>`: list items go by their position, and
+/// `**` stands for any number of steps.
+class DataHighlight {
+  final List<String> path;
+  final String? style;
+  const DataHighlight(this.path, [this.style]);
+}
+
 class DataDiagram extends Diagram {
   final DataNode root;
   final DataFormat format;
+  final List<DataHighlight> highlights;
+  final StyleSheet? style;
   @override
   final DiagramDecorations decorations;
 
   const DataDiagram({
     required this.root,
     required this.format,
+    this.highlights = const [],
+    this.style,
     this.decorations = const DiagramDecorations(),
   });
 }

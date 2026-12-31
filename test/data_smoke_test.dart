@@ -89,14 +89,9 @@ void main() {
     final expectedTables = _countObjectsArrays(diagram.root);
     final expectedEdges = _countNestedEdges(diagram.root);
     final scene = const DataLayout().layout(diagram, _NoopMeasurer());
-    final outerBoxes = scene.shapes
-        .whereType<SceneBox>()
-        .where((b) => b.strokeWidth > 0)
-        .toList();
-    final dashedLines = scene.shapes
-        .whereType<SceneLine>()
-        .where((l) => l.dashed)
-        .toList();
+    final paths = scene.shapes.whereType<ScenePath>();
+    final outerBoxes = paths.where((p) => p.strokeWidth == 1.5).toList();
+    final dashedLines = paths.where((p) => p.dash != null).toList();
     expect(outerBoxes, hasLength(expectedTables));
     expect(dashedLines, hasLength(expectedEdges));
     expect(scene.size.width, greaterThan(0));

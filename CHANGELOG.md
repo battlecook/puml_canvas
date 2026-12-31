@@ -43,6 +43,10 @@
   trees, tabs, menus, drop lists, spanning cells, sprites, separators and
   `<style> saltDiagram`; also inside actions and conditions of activity
   diagrams.
+- JSON and YAML diagrams: `#highlight` (also with `**` and styles),
+  `<style>`, and Creole markup. YAML reads `[a, b]`, block scalars,
+  comments at the end of a line, lists level with their key, and several
+  documents.
 - `<&name>` icons in every text. The Open Iconic font (SIL OFL 1.1) comes
   with the package.
 - Bullet lists, numbered lists and `==` headings in labels and notes of
@@ -75,6 +79,10 @@
   `DescriptionDiagram`, and the new layout does what the flag was for.
 - **Breaking:** `SaltDiagram` has a `root` cell instead of `rows`, and
   `SaltRow` is gone.
+- JSON and YAML diagrams look like in PlantUML: no quotes, colours by type
+  or list positions, and tables sit next to the row they belong to.
+- Numbers in JSON and words in YAML keep their spelling (`1E5`, `False`),
+  and repeated keys are all shown.
 - Title, header, footer, caption and legend look and sit as in PlantUML; a
   legend is centred by default and no longer covers the diagram.
 - `~~text~~` is a wavy underline, as in PlantUML, and `**`, `//`, `__`,

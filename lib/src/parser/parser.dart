@@ -1,11 +1,10 @@
-import 'dart:convert';
-
 import 'package:flutter/painting.dart';
 
 import '../ast/diagram.dart';
 import '../lexer/token.dart';
 import '../text/colors.dart' as text_colors;
 import 'activity_parser.dart';
+import 'data_parser.dart';
 import 'description_parser.dart';
 import 'ebnf_parser.dart';
 import 'gantt_parser.dart';
@@ -120,12 +119,12 @@ class Parser {
     if (_check(TokenType.startJson)) {
       _advance();
       _skipNewlines();
-      return _parseJsonDiagram();
+      return _parseDataDiagram(DataFormat.json, TokenType.endJson);
     }
     if (_check(TokenType.startYaml)) {
       _advance();
       _skipNewlines();
-      return _parseYamlDiagram();
+      return _parseDataDiagram(DataFormat.yaml, TokenType.endYaml);
     }
     if (_check(TokenType.startSalt)) {
       _advance();
@@ -179,14 +178,6 @@ class Parser {
 
     if (_looksLikeTimingDiagram()) {
       return _parseTimingDiagram();
-    }
-    // A bare `json` keyword inside `@startuml ... @enduml` declares an
-    // inline JSON-rendered block. Route to the JSON diagram parser before
-    // the component / class detectors so that JSON-body content (e.g.
-    // bracket tokens at line start inside arrays) doesn't accidentally
-    // trigger component-diagram routing.
-    if (_looksLikeInlineJsonDiagram()) {
-      return _parseInlineJsonAsDataDiagram();
     }
 
     final participants = <Participant>[];
@@ -3306,468 +3297,23 @@ class Parser {
     return rootBuilder?.build();
   }
 
-  /// True when the first significant line inside `@startuml ... @enduml`
-  /// starts with the `json` keyword. Used to route sources like
-  /// `@startuml\njson J { ... }\n@enduml` to the JSON diagram parser.
-  bool _looksLikeInlineJsonDiagram() {
-    for (var k = _pos; k < _tokens.length; k++) {
-      final t = _tokens[k];
-      if (t.type == TokenType.newline) continue;
-      if (t.type == TokenType.endUml || t.type == TokenType.eof) return false;
-      if (t.type == TokenType.identifier && t.lexeme == 'json') {
-        return true;
-      }
-      return false;
-    }
-    return false;
-  }
+  DataDiagram _parseDataDiagram(DataFormat format, TokenType end) =>
+      DataParser(format).parse(_takeLines(end));
 
-  /// Parses a top-level `json [display] [as alias] { ... }` block inside
-  /// `@startuml ... @enduml` and returns a stub [DataDiagram].
-  ///
-  /// The current lexer is sequence-diagram-oriented: a `:` token greedily
-  /// consumes the rest of the line as a text token, so the JSON body cannot
-  /// be losslessly reconstructed from the token stream. As a first step we
-  /// accept the block (brace-balanced consume) and return an empty
-  /// DataDiagram so the diagram parses without error. Full visual rendering
-  /// of inline JSON is deferred — sources that need the structured body
-  /// should use the dedicated `@startjson` form.
-  Diagram _parseInlineJsonAsDataDiagram() {
-    _expectKeyword('json');
-    if (_check(TokenType.stringLiteral)) {
-      _advance();
-      if (_isKeyword('as')) {
-        _advance();
-        if (_check(TokenType.identifier)) _advance();
-      }
-    } else if (_check(TokenType.identifier)) {
-      _advance();
-      if (_isKeyword('as')) {
-        _advance();
-        if (_check(TokenType.identifier)) _advance();
-      }
-    }
-    _skipNewlines();
-    // Consume everything up to (but not including) the closing `@enduml`.
-    // Brace-counting isn't reliable for inline JSON because the existing
-    // lexer eats the rest of a line after a `:` into a single text token,
-    // which hides interior `{`/`}` from the brace counter. Greedy consume
-    // is correct here because the inline JSON block is the only content
-    // inside the `@startuml ... @enduml` wrapper (gated by
-    // `_looksLikeInlineJsonDiagram`).
-    while (!_check(TokenType.eof) && !_check(TokenType.endUml)) {
-      _advance();
-    }
-    _expect(TokenType.endUml);
-    return DataDiagram(
-      root: const DataObject([]),
-      format: DataFormat.json,
-      decorations: _decorations.build(),
-    );
-  }
+  SaltDiagram _parseSaltDiagram() =>
+      SaltParser().parse(_takeLines(TokenType.endSalt));
 
-  DataDiagram _parseJsonDiagram() {
-    final buf = StringBuffer();
-    int? firstLine;
-    int? firstCol;
-    var inStyleBlock = false;
-    while (!_check(TokenType.endJson) && !_check(TokenType.eof)) {
-      if (_check(TokenType.newline)) {
-        _advance();
-        continue;
-      }
-      if (!_check(TokenType.text)) {
-        final t = _peek();
-        throw ParserException(
-            'Expected JSON body line, got ${t.type}', t.line, t.column);
-      }
-      final t = _advance();
-      final raw = t.lexeme;
-      final trimmed = raw.trim();
-      final trimmedLeft = raw.trimLeft();
-      // Consume `<style> ... </style>` blocks as no-ops. PlantUML allows a
-      // CSS-like style declaration inside `@startjson`/`@endjson`; rendering
-      // is deferred so we just skip the block here.
-      if (inStyleBlock) {
-        if (trimmed.toLowerCase().contains('</style>')) {
-          inStyleBlock = false;
-        }
-        continue;
-      }
-      final lowerTrimmed = trimmed.toLowerCase();
-      if (lowerTrimmed.startsWith('<style>') ||
-          lowerTrimmed.startsWith('<style ')) {
-        if (!lowerTrimmed.contains('</style>')) {
-          inStyleBlock = true;
-        }
-        continue;
-      }
-      // `#highlight "path" [/ "key"] [<<class>>]` and other `#` directives
-      // are accepted as no-ops; rendering of highlight is deferred.
-      if (trimmedLeft.startsWith('#')) {
-        continue;
-      }
-      firstLine ??= t.line;
-      firstCol ??= t.column;
-      buf.writeln(raw);
-    }
-    if (_check(TokenType.endJson)) {
-      _advance();
-    }
-    final source = buf.toString().trim();
-    if (source.isEmpty) {
-      throw ParserException('Empty JSON body', firstLine ?? 1, firstCol ?? 1);
-    }
-    final dynamic decoded;
-    try {
-      decoded = jsonDecode(source);
-    } on FormatException catch (e) {
-      throw ParserException(
-          'Invalid JSON: ${e.message}', firstLine ?? 1, firstCol ?? 1);
-    }
-    return DataDiagram(
-      root: _convertJsonValue(decoded, firstLine ?? 1, firstCol ?? 1),
-      format: DataFormat.json,
-      decorations: _decorations.build(),
-    );
-  }
-
-  DataNode _convertJsonValue(dynamic value, int line, int col) {
-    if (value == null) {
-      return const DataScalar(value: 'null', kind: ScalarKind.null_);
-    }
-    if (value is bool) {
-      return DataScalar(value: value.toString(), kind: ScalarKind.boolean);
-    }
-    if (value is num) {
-      return DataScalar(value: value.toString(), kind: ScalarKind.number);
-    }
-    if (value is String) {
-      return DataScalar(value: value, kind: ScalarKind.string);
-    }
-    if (value is List) {
-      return DataArray(List<DataNode>.unmodifiable(
-        value.map((e) => _convertJsonValue(e, line, col)),
-      ));
-    }
-    if (value is Map) {
-      final entries = <MapEntry<String, DataNode>>[];
-      value.forEach((k, v) {
-        entries.add(MapEntry(
-          k.toString(),
-          _convertJsonValue(v, line, col),
-        ));
-      });
-      return DataObject(List.unmodifiable(entries));
-    }
-    throw ParserException(
-        'Unsupported JSON value type: ${value.runtimeType}', line, col);
-  }
-
-  DataDiagram _parseYamlDiagram() {
-    final lines = <_YamlSourceLine>[];
-    var inStyleBlock = false;
-    while (!_check(TokenType.endYaml) && !_check(TokenType.eof)) {
-      if (_check(TokenType.newline)) {
-        _advance();
-        continue;
-      }
-      if (!_check(TokenType.text)) {
-        final t = _peek();
-        throw ParserException(
-            'Expected YAML body line, got ${t.type}', t.line, t.column);
-      }
-      final t = _advance();
-      final raw = t.lexeme;
-      final trimmed = raw.trim();
-      // Consume `<style> ... </style>` blocks as no-ops. PlantUML allows a
-      // CSS-like style declaration inside `@startyaml`/`@endyaml`; rendering
-      // is deferred so we just skip the block here.
-      if (inStyleBlock) {
-        if (trimmed.toLowerCase().contains('</style>')) {
-          inStyleBlock = false;
-        }
-        continue;
-      }
-      final lowerTrimmed = trimmed.toLowerCase();
-      if (lowerTrimmed.startsWith('<style>') ||
-          lowerTrimmed.startsWith('<style ')) {
-        if (!lowerTrimmed.contains('</style>')) {
-          inStyleBlock = true;
-        }
-        continue;
-      }
-      if (raw.trimLeft().startsWith('#')) {
-        continue;
-      }
-      lines.add(_YamlSourceLine(raw: raw, line: t.line));
-    }
-    if (_check(TokenType.endYaml)) {
-      _advance();
-    }
-    final firstLine = lines.isEmpty ? 1 : lines.first.line;
-    _yamlAnchors = <String, DataNode>{};
-    final root = _parseYamlValue(lines, 0, lines.length, -1, firstLine);
-    _yamlAnchors = <String, DataNode>{};
-    if (root == null) {
-      throw ParserException('Empty YAML body', firstLine, 1);
-    }
-    return DataDiagram(
-      root: root,
-      format: DataFormat.yaml,
-      decorations: _decorations.build(),
-    );
-  }
-
-  Map<String, DataNode> _yamlAnchors = <String, DataNode>{};
-
-  DataNode? _parseYamlValue(
-    List<_YamlSourceLine> lines,
-    int start,
-    int end,
-    int parentIndent,
-    int errLine,
-  ) {
-    var first = start;
-    while (first < end && lines[first].raw.trim().isEmpty) {
-      first++;
-    }
-    if (first >= end) return null;
-    final firstLine = lines[first];
-    final firstIndent = _yamlIndent(firstLine.raw);
-    if (firstIndent <= parentIndent) {
-      throw ParserException(
-          'YAML indent error', firstLine.line, firstIndent + 1);
-    }
-    final firstContent = firstLine.raw.substring(firstIndent);
-    if (firstContent.startsWith('- ') || firstContent == '-') {
-      return _parseYamlSequence(lines, first, end, firstIndent);
-    }
-    return _parseYamlMapping(lines, first, end, firstIndent);
-  }
-
-  DataArray _parseYamlSequence(
-    List<_YamlSourceLine> lines,
-    int start,
-    int end,
-    int indent,
-  ) {
-    final items = <DataNode>[];
-    var i = start;
-    while (i < end) {
-      final line = lines[i];
-      if (line.raw.trim().isEmpty) {
-        i++;
-        continue;
-      }
-      final lineIndent = _yamlIndent(line.raw);
-      if (lineIndent < indent) break;
-      if (lineIndent > indent) {
-        throw ParserException(
-            'YAML indent error in sequence', line.line, lineIndent + 1);
-      }
-      final content = line.raw.substring(indent);
-      if (!content.startsWith('-')) break;
-      final afterDash = content.length > 1 ? content.substring(1) : '';
-      final trimmed = afterDash.trimLeft();
-      var blockStart = i + 1;
-      var blockEnd = blockStart;
-      while (blockEnd < end) {
-        final bl = lines[blockEnd];
-        if (bl.raw.trim().isEmpty) {
-          blockEnd++;
-          continue;
-        }
-        if (_yamlIndent(bl.raw) <= indent) break;
-        blockEnd++;
-      }
-      if (trimmed.isEmpty) {
-        final nested =
-            _parseYamlValue(lines, blockStart, blockEnd, indent, line.line);
-        items
-            .add(nested ?? const DataScalar(value: '', kind: ScalarKind.null_));
-      } else {
-        final colonIdx = _yamlFindMappingColon(trimmed);
-        if (colonIdx >= 0) {
-          final key = trimmed.substring(0, colonIdx).trim();
-          final rest = trimmed.substring(colonIdx + 1).trim();
-          final entries = <MapEntry<String, DataNode>>[];
-          if (rest.isEmpty) {
-            final nested =
-                _parseYamlValue(lines, blockStart, blockEnd, indent, line.line);
-            entries.add(MapEntry(
-              key,
-              nested ?? const DataScalar(value: '', kind: ScalarKind.null_),
-            ));
-          } else {
-            entries.add(MapEntry(key, _yamlScalar(rest)));
-          }
-          _parseYamlMappingInto(
-              entries, lines, blockStart, blockEnd, indent + 2);
-          items.add(DataObject(List.unmodifiable(entries)));
-        } else {
-          items.add(_yamlScalar(trimmed));
-        }
-      }
-      i = blockEnd;
-    }
-    return DataArray(List.unmodifiable(items));
-  }
-
-  DataObject _parseYamlMapping(
-    List<_YamlSourceLine> lines,
-    int start,
-    int end,
-    int indent,
-  ) {
-    final entries = <MapEntry<String, DataNode>>[];
-    _parseYamlMappingInto(entries, lines, start, end, indent);
-    return DataObject(List.unmodifiable(entries));
-  }
-
-  void _parseYamlMappingInto(
-    List<MapEntry<String, DataNode>> entries,
-    List<_YamlSourceLine> lines,
-    int start,
-    int end,
-    int indent,
-  ) {
-    var i = start;
-    while (i < end) {
-      final line = lines[i];
-      if (line.raw.trim().isEmpty) {
-        i++;
-        continue;
-      }
-      final lineIndent = _yamlIndent(line.raw);
-      if (lineIndent < indent) break;
-      if (lineIndent > indent) {
-        throw ParserException('YAML indent error', line.line, lineIndent + 1);
-      }
-      final content = line.raw.substring(indent);
-      if (content.startsWith('-')) break;
-      final colonIdx = _yamlFindMappingColon(content);
-      if (colonIdx < 0) {
-        throw ParserException(
-            'Expected YAML "key: value"', line.line, indent + 1);
-      }
-      final key = content.substring(0, colonIdx).trim();
-      final rest = content.substring(colonIdx + 1).trim();
-      var blockStart = i + 1;
-      var blockEnd = blockStart;
-      while (blockEnd < end) {
-        final bl = lines[blockEnd];
-        if (bl.raw.trim().isEmpty) {
-          blockEnd++;
-          continue;
-        }
-        if (_yamlIndent(bl.raw) <= indent) break;
-        blockEnd++;
-      }
-      if (key == '<<') {
-        if (rest.startsWith('*')) {
-          final alias = rest.substring(1).trim();
-          final ref = _yamlAnchors[alias];
-          if (ref is DataObject) {
-            for (final e in ref.entries) {
-              entries.add(e);
-            }
-          }
-        }
-        i = blockEnd;
-        continue;
-      }
-      String? anchorName;
-      var restValue = rest;
-      if (restValue.startsWith('&')) {
-        var k = 1;
-        while (k < restValue.length &&
-            restValue[k] != ' ' &&
-            restValue[k] != '\t') {
-          k++;
-        }
-        anchorName = restValue.substring(1, k);
-        restValue = restValue.substring(k).trim();
-      }
-      DataNode value;
-      if (restValue.isEmpty) {
-        final nested =
-            _parseYamlValue(lines, blockStart, blockEnd, indent, line.line);
-        value = nested ?? const DataScalar(value: '', kind: ScalarKind.null_);
-      } else if (restValue.startsWith('*')) {
-        final alias = restValue.substring(1).trim();
-        final ref = _yamlAnchors[alias];
-        value = ref ?? DataScalar(value: restValue, kind: ScalarKind.string);
-      } else {
-        value = _yamlScalar(restValue);
-      }
-      if (anchorName != null) {
-        _yamlAnchors[anchorName] = value;
-      }
-      entries.add(MapEntry(key, value));
-      i = blockEnd;
-    }
-  }
-
-  int _yamlIndent(String s) {
-    var n = 0;
-    while (n < s.length && s[n] == ' ') {
-      n++;
-    }
-    return n;
-  }
-
-  int _yamlFindMappingColon(String s) {
-    var inSingle = false;
-    var inDouble = false;
-    for (var k = 0; k < s.length; k++) {
-      final ch = s[k];
-      if (ch == '"' && !inSingle) inDouble = !inDouble;
-      if (ch == "'" && !inDouble) inSingle = !inSingle;
-      if (inSingle || inDouble) continue;
-      if (ch == ':') {
-        if (k + 1 == s.length || s[k + 1] == ' ') return k;
-      }
-    }
-    return -1;
-  }
-
-  DataScalar _yamlScalar(String raw) {
-    final s = raw.trim();
-    if (s.isEmpty) {
-      return const DataScalar(value: '', kind: ScalarKind.null_);
-    }
-    if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {
-      return DataScalar(
-          value: s.substring(1, s.length - 1), kind: ScalarKind.string);
-    }
-    if (s.length >= 2 && s.startsWith("'") && s.endsWith("'")) {
-      return DataScalar(
-          value: s.substring(1, s.length - 1), kind: ScalarKind.string);
-    }
-    final lower = s.toLowerCase();
-    if (lower == 'null' || lower == '~') {
-      return const DataScalar(value: 'null', kind: ScalarKind.null_);
-    }
-    if (lower == 'true' || lower == 'false') {
-      return DataScalar(value: lower, kind: ScalarKind.boolean);
-    }
-    if (num.tryParse(s) != null) {
-      return DataScalar(value: s, kind: ScalarKind.number);
-    }
-    return DataScalar(value: s, kind: ScalarKind.string);
-  }
-
-  SaltDiagram _parseSaltDiagram() {
+  /// The raw lines up to [end].
+  List<SourceLine> _takeLines(TokenType end) {
     final lines = <SourceLine>[];
-    while (!_check(TokenType.endSalt) && !_check(TokenType.eof)) {
+    while (!_check(end) && !_check(TokenType.eof)) {
       final t = _advance();
       if (t.type == TokenType.text) {
         lines.add((text: t.lexeme, line: t.line, column: t.column));
       }
     }
-    if (_check(TokenType.endSalt)) _advance();
-    return SaltParser().parse(lines);
+    if (_check(end)) _advance();
+    return lines;
   }
 
   GanttDiagram _parseGanttDiagram() {
@@ -4022,11 +3568,6 @@ class Parser {
   }
 }
 
-class _YamlSourceLine {
-  final String raw;
-  final int line;
-  const _YamlSourceLine({required this.raw, required this.line});
-}
 
 class _NwdiagSourceLine {
   final String raw;
