@@ -4,12 +4,14 @@ import 'package:flutter/painting.dart';
 
 import '../ast/diagram.dart';
 import 'scene.dart';
+import 'text_block.dart';
 import 'text_measurer.dart';
 
 const double _titleMargin = 10;
 const double _legendMargin = 12;
 const double _legendPadding = 5;
 
+const _ink = Color(0xFF000000);
 const TextStyle _titleStyle = TextStyle(
     color: Color(0xFF000000), fontSize: 14, fontWeight: FontWeight.bold);
 const TextStyle _headerFooterStyle =
@@ -17,32 +19,56 @@ const TextStyle _headerFooterStyle =
 const TextStyle _textStyle = TextStyle(color: Color(0xFF000000), fontSize: 14);
 
 /// Puts header, title and legend above [innerScene] and legend, caption and
-/// footer below it.
+/// footer below it. The `mainframe` goes around [innerScene] alone.
 Scene wrapWithDecorations(
     Scene innerScene, DiagramDecorations dec, TextMeasurer measurer,
-    {TextStyle? legendStyle}) {
+    {TextStyle? legendStyle, bool drawMainframe = true}) {
+  if (dec.mainframe case final label? when drawMainframe) {
+    innerScene = _mainframe(innerScene, label, measurer);
+  }
   final background = dec.skin.backgroundColor ?? innerScene.background;
   final fontSize = dec.skin.defaultFontSize;
   final small = _headerFooterStyle.copyWith(fontSize: fontSize);
   final normal = _textStyle.copyWith(fontSize: fontSize);
 
   _Decoration? text(String? text, TextStyle style,
-      {TextAlign align = TextAlign.center, double margin = 0}) {
+      {TextAlign align = TextAlign.center,
+      TextAlign? textAlign,
+      double margin = 0,
+      double ruleMargin = 0}) {
     if (text == null) return null;
-    final size = _measureMultiline(text, style, measurer);
+    final block = TextBlock(
+        [for (final l in text.split('\n')) (l, style)], measurer,
+        note: true);
+    final size = block.size;
     return _Decoration(
       Size(size.width + 2 * margin, size.height + 2 * margin),
       align,
-      (at) => [
-        SceneText(
-            offset: at.translate(margin, margin), text: text, textStyle: style)
-      ],
+      (at) {
+        final shapes = <SceneShape>[];
+        block.paint(
+          shapes,
+          at.translate(margin, margin),
+          align: switch (textAlign ?? align) {
+            TextAlign.left || TextAlign.start => 0,
+            TextAlign.right || TextAlign.end => 1,
+            _ => 0.5,
+          },
+          span: (
+            at.dx + ruleMargin,
+            at.dx + size.width + 2 * margin - ruleMargin
+          ),
+          ink: _ink,
+        );
+        return shapes;
+      },
     );
   }
 
   _Decoration? legend(Legend legend) {
     const margin = _legendMargin + _legendPadding;
-    final inside = text(legend.text, legendStyle ?? normal, margin: margin)!;
+    final inside = text(legend.text, legendStyle ?? normal,
+        margin: margin, ruleMargin: _legendMargin, textAlign: TextAlign.left)!;
     return _Decoration(inside.size, legend.align, (at) {
       final r = (at & inside.size).deflate(_legendMargin);
       return [
@@ -101,26 +127,44 @@ Scene wrapWithDecorations(
   return Scene(size: Size(width, y), shapes: shapes, background: background);
 }
 
+Scene _mainframe(Scene scene, String label, TextMeasurer measurer) {
+  const ink = Color(0xFF181818);
+  final title = TextBlock.plain(label, _textStyle, measurer);
+  final r = Rect.fromLTWH(
+      5,
+      10,
+      math.max(scene.size.width, title.size.width + 20),
+      scene.size.height + title.size.height + 29.5);
+  final x = r.left + title.size.width + 10, y = r.top + title.size.height + 3;
+  final shapes = <SceneShape>[
+    ScenePath(
+      path: Path()
+        ..addRect(r)
+        ..moveTo(x, r.top)
+        ..lineTo(x, y - 10)
+        ..lineTo(x - 10, y)
+        ..lineTo(r.left, y),
+      stroke: ink,
+      strokeWidth: 1.5,
+    ),
+  ];
+  title.paint(shapes, r.topLeft + const Offset(3, 0));
+  return Scene(
+    size: Size(r.right + 5, r.bottom + 10),
+    shapes: [
+      ...shapes,
+      for (final shape in scene.shapes)
+        translateShape(shape, r.left + 5, y + 9),
+    ],
+    background: scene.background,
+  );
+}
+
 class _Decoration {
   final Size size;
   final TextAlign align;
   final List<SceneShape> Function(Offset at) draw;
   _Decoration(this.size, this.align, this.draw);
-}
-
-Size _measureMultiline(String text, TextStyle style, TextMeasurer measurer) {
-  if (!text.contains('\n')) {
-    return measurer.measure(text, style);
-  }
-  final lines = text.split('\n');
-  var maxWidth = 0.0;
-  var totalHeight = 0.0;
-  for (final line in lines) {
-    final size = measurer.measure(line.isEmpty ? ' ' : line, style);
-    if (size.width > maxWidth) maxWidth = size.width;
-    totalHeight += size.height;
-  }
-  return Size(maxWidth, totalHeight);
 }
 
 SceneShape translateShape(SceneShape shape, double dx, double dy) {

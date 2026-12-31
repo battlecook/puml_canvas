@@ -252,6 +252,7 @@ class _Drawing {
       ),
       decorations,
       measurer,
+      drawMainframe: false,
     );
   }
 

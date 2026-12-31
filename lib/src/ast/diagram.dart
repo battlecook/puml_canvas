@@ -1955,6 +1955,9 @@ class GanttMilestone extends GanttItem {
 
   /// The day the milestone is drawn on.
   final DateTime date;
+
+  /// Until the end of the day's work; longer on a closed day.
+  final Duration duration;
   final Color? color;
   final Color? borderColor;
   final String? note;
@@ -1965,6 +1968,7 @@ class GanttMilestone extends GanttItem {
   const GanttMilestone({
     required this.name,
     required this.date,
+    this.duration = const Duration(days: 1),
     this.color,
     this.borderColor,
     this.note,

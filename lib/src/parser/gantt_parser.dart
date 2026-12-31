@@ -8,7 +8,7 @@ import 'line_body.dart';
 
 const _date =
     r'(?:the\s+)?(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?[a-z]+\s+\d{4})';
-const _amount = r'\d+\s+(?:day|week|month|year)s?';
+const _amount = r'\d+\s+(?:minute|hour|day|week|month|year)s?';
 const _duration = '$_amount(?:\\s+and\\s+$_amount)*';
 const _weekday =
     r'(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)';
@@ -40,6 +40,8 @@ const _months = [
 
 RegExp _re(String pattern) => RegExp('^$pattern', caseSensitive: false);
 
+const _daySeconds = 86400;
+
 /// Days are handled as integers (days since the epoch) so arithmetic is not
 /// affected by daylight-saving changes; the AST exposes local midnights.
 int _dayOf(DateTime d) =>
@@ -48,6 +50,14 @@ int _dayOf(DateTime d) =>
 DateTime _dateOf(int day) {
   final u = DateTime.fromMillisecondsSinceEpoch(day * 86400000, isUtc: true);
   return DateTime(u.year, u.month, u.day);
+}
+
+int _dayAt(int seconds) => (seconds / _daySeconds).floor();
+
+/// Wall-clock time of [seconds] since the epoch.
+DateTime _timeOf(int seconds) {
+  final u = DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true);
+  return DateTime(u.year, u.month, u.day, u.hour, u.minute, u.second);
 }
 
 /// Parses the body of a `@startgantt` block.
@@ -110,17 +120,18 @@ class GanttParser extends LineBodyParser {
 
   bool _parseNote(String s) {
     if (!_re(r'note\s+bottom\s*$').hasMatch(s)) return false;
-    _previous?.note = readBlock(_re(r'end\s*note$'))
+    final note = readBlock(_re(r'end\s*note$'))
         .map((l) => l.trim())
         .where((l) => !l.startsWith("'"))
         .join('\n');
+    _previous?.note = note;
     return true;
   }
 
   bool _parseSetting(String s) {
-    var m = _re(
-            r'(?:project|print)scale\s+(daily|weekly|monthly|quarterly|yearly)\b(.*)$')
-        .firstMatch(s);
+    var m =
+        _re(r'(?:project|print)scale\s+(daily|weekly|monthly|quarterly|yearly)\b(.*)$')
+            .firstMatch(s);
     if (m != null) {
       _scale = GanttScale.values.byName(m.group(1)!.toLowerCase());
       final options = m.group(2)!.toLowerCase();
@@ -141,7 +152,7 @@ class GanttParser extends LineBodyParser {
       _language = m.group(1)!.toLowerCase();
       return true;
     }
-    m = _re(r'hide\s+(footbox|resources?\s+(?:names?|footbox))\s*$')
+    m = _re(r'hide\s+(footbox|ress?ources?\s+(?:names?|footbox))\s*$')
         .firstMatch(s);
     if (m != null) {
       final what = m.group(1)!.toLowerCase();
@@ -197,9 +208,8 @@ class GanttParser extends LineBodyParser {
       final from = _parseDate(m.group(1)!);
       final to = m.group(2) == null ? from : _parseDate(m.group(2)!);
       if (m.group(3) != null) {
-        final target = m.group(3)!.toLowerCase() == 'close'
-            ? _closedDates
-            : _openedDates;
+        final target =
+            m.group(3)!.toLowerCase() == 'close' ? _closedDates : _openedDates;
         for (var d = from; d <= to; d++) {
           target.add(d);
         }
@@ -257,8 +267,7 @@ class GanttParser extends LineBodyParser {
   static final _arrowRe =
       RegExp(r'^\[(.+?)\]\s*[-.]+(?:\[(.*?)\])?[-.]*>\s*\[(.+?)\]\s*$');
   static final _thenRe = _re(r'then\s+(?=\[)');
-  static final _subjectRe =
-      _re(r'\[(.+?)\](?:\s+as\s+\[(.+?)\])?(?=\s|$)\s*');
+  static final _subjectRe = _re(r'\[(.+?)\](?:\s+as\s+\[(.+?)\])?(?=\s|$)\s*');
 
   bool _parseStatement(String s) {
     final section = _sectionRe.firstMatch(s);
@@ -295,10 +304,7 @@ class GanttParser extends LineBodyParser {
       }
       final used = _parseClause(current, rest);
       if (used == 0 && rest.isNotEmpty) return false;
-      rest = rest
-          .substring(used)
-          .trimLeft()
-          .replaceFirst(_re(r'and\s+'), '');
+      rest = rest.substring(used).trimLeft().replaceFirst(_re(r'and\s+'), '');
       _previous = current;
     }
     return current != null;
@@ -308,16 +314,14 @@ class GanttParser extends LineBodyParser {
   static final _durationRe = _re('(?:requires?|lasts?)\\s+($_duration)');
   static final _coloredRe =
       _re(r'(?:is|are)\s+colou?red\s+in\s+([#\w]+)(?:\s*/\s*([#\w]+))?');
-  static final _completeRe =
-      _re(r'(?:is|are)\s+(\d+)\s*%\s+complete(?:d)?');
+  static final _completeRe = _re(r'(?:is|are)\s+(\d+)\s*%\s+complete(?:d)?');
   static final _deletedRe = _re(r'is\s+deleted');
   static final _pausesRe = _re('pauses?\\s+(?:on\\s+)?(?:($_weekday)s?|($_date)'
       '(?:\\s+to\\s+($_date))?)');
   static final _urlRe = _re(r'links?\s+to\s+\[\[(.+?)\]\]');
   static final _sameRowRe =
       _re(r'displays?\s+on\s+(?:the\s+)?same\s+row\s+as\s+\[(.+?)\]');
-  static final _occursRe =
-      _re(r'occurs?\s+from\s+\[(.+?)\]\s+to\s+\[(.+?)\]');
+  static final _occursRe = _re(r'occurs?\s+from\s+\[(.+?)\]\s+to\s+\[(.+?)\]');
   static final _timingRe =
       _re('(starts?|ends?|happens?)\\s+(?:on\\s+|at\\s+)?($_momentPattern)'
           r'(?:\s+with\s+(.+?)\s+link)?(?=\s+and\s|\s+then\s|\s*$)');
@@ -412,7 +416,10 @@ class GanttParser extends LineBodyParser {
     final known = _byKey[key] ??
         (alias != null
             ? null
-            : _items.whereType<_Item>().where((i) => i.name == name).firstOrNull);
+            : _items
+                .whereType<_Item>()
+                .where((i) => i.name == name)
+                .firstOrNull);
     if (known != null) return known;
     final item = _Item(name);
     _byKey[key] = item;
@@ -452,8 +459,9 @@ class GanttParser extends LineBodyParser {
       '|$_duration\\s+(?:after|before)\\s+(?:the\\s+)?start'
       "|(?:(?:\\d+\\s+working\\s+days?|$_duration)\\s+(?:after|before)\\s+)?"
       "\\[.+?\\]'s\\s+(?:start|end))";
-  static final _relativeRe = _re("(?:(?:(\\d+)\\s+working\\s+days?|($_duration))"
-      "\\s+(after|before)\\s+)?\\[(.+?)\\]'s\\s+(start|end)\$");
+  static final _relativeRe =
+      _re("(?:(?:(\\d+)\\s+working\\s+days?|($_duration))"
+          "\\s+(after|before)\\s+)?\\[(.+?)\\]'s\\s+(start|end)\$");
   static final _fromStartRe =
       _re('($_duration)\\s+(after|before)\\s+(?:the\\s+)?start\$');
 
@@ -478,7 +486,7 @@ class GanttParser extends LineBodyParser {
     m = _re(r'd\s*([+-])\s*(\d+)$').firstMatch(text);
     if (m != null) {
       return _Moment.project(
-          (days: int.parse(m[2]!), weeks: 0), m[1] == '-' ? -1 : 1);
+          (days: int.parse(m[2]!), weeks: 0, seconds: 0), m[1] == '-' ? -1 : 1);
     }
     if (_re('$_date\$').hasMatch(text)) return _Moment.fixed(_parseDate(text));
     return null;
@@ -494,8 +502,7 @@ class GanttParser extends LineBodyParser {
             caseSensitive: false)
         .firstMatch(text)!;
     final name = m[2]!.toLowerCase();
-    final month =
-        name.length < 3 ? -1 : _months.indexOf(name.substring(0, 3));
+    final month = name.length < 3 ? -1 : _months.indexOf(name.substring(0, 3));
     if (month < 0) throw error('Unknown month "${m[2]}"');
     return _dayOf(DateTime(int.parse(m[3]!), month + 1, int.parse(m[1]!)));
   }
@@ -503,11 +510,16 @@ class GanttParser extends LineBodyParser {
   _Effort _parseDuration(String text) {
     var days = 0;
     var weeks = 0;
-    for (final m in RegExp(r'(\d+)\s+(day|week|month|year)',
+    var seconds = 0;
+    for (final m in RegExp(r'(\d+)\s+(minute|hour|day|week|month|year)',
             caseSensitive: false)
         .allMatches(text)) {
       final n = int.parse(m[1]!);
       switch (m[2]!.toLowerCase()) {
+        case 'minute':
+          seconds += n * 60;
+        case 'hour':
+          seconds += n * 3600;
         case 'day':
           days += n;
         case 'week':
@@ -518,16 +530,28 @@ class GanttParser extends LineBodyParser {
           days += n * 365;
       }
     }
-    return (days: days, weeks: weeks);
+    return (days: days, weeks: weeks, seconds: seconds);
   }
 
   // --- Scheduling --------------------------------------------------------
 
-  int get _origin => _projectStart ?? 0;
+  /// First day of the project. Without `Project starts` it is the earliest
+  /// date mentioned, if there is one.
+  late final int _origin = _projectStart ??
+      [
+        for (final i in _items.whereType<_Item>())
+          for (final m in [...i.starts, ...i.ends])
+            if (m.day case final day?) day,
+        for (final range in [..._coloredDays, ..._namedDays])
+          _dayOf(range.from),
+      ].fold<int?>(null, (a, b) => a == null ? b : math.min(a, b)) ??
+      0;
 
   /// A week lasts as many days as are worked in one.
   int _workingDays(_Effort e) =>
       e.days + e.weeks * math.max(1, 7 - _closedWeekdays.length);
+
+  int _seconds(_Effort e) => _workingDays(e) * _daySeconds + e.seconds;
 
   bool _isClosed(int day) =>
       !_openedDates.contains(day) &&
@@ -551,91 +575,95 @@ class GanttParser extends LineBodyParser {
     return load;
   }
 
-  /// Walks from [day] in direction [step] until [effort] days of work are
-  /// done and returns the day it is finished on.
-  int _advance(_Item item, int day, int effort, int step) {
-    var remaining = math.max(1, effort) * 100;
+  /// Walks from the moment [at] in direction [step] until [effort] seconds of
+  /// full-time work are done, and returns the moment that is.
+  int _advance(_Item item, int at, int effort, int step) {
+    var remaining = effort * 100;
     // Bounded so contradictory rules (every day closed) still terminate.
     for (var guard = 0; guard < 200000; guard++) {
-      remaining -= _loadOn(item, day);
-      if (remaining <= 0) return day;
-      day += step;
+      final day = _dayAt(step > 0 ? at : at - 1);
+      final edge = (step > 0 ? day + 1 : day) * _daySeconds;
+      final load = _loadOn(item, day);
+      final done = (edge - at).abs() * load;
+      if (load > 0 && done >= remaining) return at + step * (remaining ~/ load);
+      remaining -= done;
+      at = edge;
     }
     throw error('Task "${item.name}" can never be completed');
   }
 
-  int _nextWorked(_Item item, int day, [int step = 1]) {
+  /// The first moment from [at] on, in direction [step], with work going on.
+  int _nextWorked(_Item item, int at, [int step = 1]) {
     for (var guard = 0; guard < 4000; guard++) {
-      if (_loadOn(item, day) > 0) return day;
-      day += step;
+      final day = _dayAt(step > 0 ? at : at - 1);
+      if (_loadOn(item, day) > 0) return at;
+      at = (step > 0 ? day + 1 : day) * _daySeconds;
     }
-    return day;
+    return at;
   }
 
   void _schedule(_Item item) {
-    if (item.first != null) return;
+    if (item.start != null) return;
     if (item.visiting) {
       throw error('Circular gantt reference involving "${item.name}"');
     }
     item.visiting = true;
+    int? latest(Iterable<int> moments) =>
+        moments.fold(null, (a, b) => a == null ? b : math.max(a, b));
+
     if (item.isMilestone) {
-      final days = item.starts.map((m) => _resolve(m, asStart: false));
-      item.first = item.last = days.fold<int?>(
-              null, (a, b) => a == null ? b : math.max(a, b)) ??
-          _origin;
+      // "At X's end" is the last day of X; on a date it lasts until a day of
+      // work has passed.
+      final start = latest(item.starts.map((m) {
+            final after = m.item != null && m.atEnd;
+            return _resolve(m, asEnd: after) - (after ? _daySeconds : 0);
+          })) ??
+          _origin * _daySeconds;
+      item.start = start;
+      item.end = _advance(item, start, _daySeconds, 1);
       item.visiting = false;
       return;
     }
-    final effort = item.effort == null ? null : _workingDays(item.effort!);
-    int? start;
-    for (final m in item.starts) {
-      final day = _resolve(m, asStart: true);
-      if (start == null || day > start) start = day;
-    }
-    int? end;
-    for (final m in item.ends) {
-      final day = _resolveEnd(m);
-      if (end == null || day > end) end = day;
-    }
+    var effort = item.effort == null ? null : _seconds(item.effort!);
+    if (effort == 0) effort = _daySeconds;
+    var start = latest(item.starts.map(_resolve));
+    final end = latest(item.ends.map(
+        (m) => _resolve(m, asEnd: true) + (m.item == null ? _daySeconds : 0)));
     if (start == null && end != null && effort != null) {
-      item.last = _nextWorked(item, end, -1);
-      item.first = _advance(item, item.last!, effort, -1);
+      item.end = _nextWorked(item, end, -1);
+      item.start = _advance(item, item.end!, effort, -1);
     } else {
-      start = _nextWorked(item, start ?? (end ?? _origin));
-      item.first = start;
-      item.last = effort != null
+      start = _nextWorked(item,
+          start ?? (end == null ? _origin * _daySeconds : end - _daySeconds));
+      item.start = start;
+      item.end = effort != null
           ? _advance(item, start, effort, 1)
-          : math.max(start, end ?? start);
+          : math.max(start + _daySeconds, end ?? 0);
     }
     item.visiting = false;
   }
 
-  /// The day a constraint points at. "At X's end" means the day after X's
-  /// last day for something that starts there, and that last day itself for
-  /// a milestone.
-  int _resolve(_Moment m, {required bool asStart}) {
+  /// The moment a constraint points at: the start of a fixed day, or that of
+  /// X's start or end. Counted in working days it is the start of the day
+  /// arrived at, or its end when [asEnd].
+  int _resolve(_Moment m, {bool asEnd = false}) {
     final item = m.item;
     if (item == null) {
-      return m.day ?? _origin + m.sign * _workingDays(m.offset!);
+      final day = m.day;
+      if (day != null) return day * _daySeconds;
+      return _origin * _daySeconds + m.sign * _seconds(m.offset!);
     }
     _schedule(item);
-    var day = m.atEnd ? item.last! : item.first!;
+    final at = m.atEnd ? item.end! : item.start!;
     if (m.workingDays != 0) {
+      var day = _dayAt(m.atEnd ? at - 1 : at);
       for (var n = m.workingDays.abs(); n > 0;) {
         day += m.workingDays.sign;
         if (!_isClosed(day)) n--;
       }
-      return day;
+      return (m.atEnd && asEnd ? day + 1 : day) * _daySeconds;
     }
-    if (m.offset != null) day += m.sign * _workingDays(m.offset!);
-    return m.atEnd && asStart ? day + 1 : day;
-  }
-
-  /// Last day of a task that ends at [m]; ending at X's start means the day
-  /// before it.
-  int _resolveEnd(_Moment m) {
-    final day = _resolve(m, asStart: false);
-    return m.item != null && !m.atEnd ? day - 1 : day;
+    return m.offset == null ? at : at + m.sign * _seconds(m.offset!);
   }
 
   // --- Result ------------------------------------------------------------
@@ -652,13 +680,15 @@ class GanttParser extends LineBodyParser {
       final sameRow = anchor == null || identical(anchor, i)
           ? null
           : build(anchor..sameRowAs = null);
-      final first = i.first!;
-      final last = i.last!;
-      final start = _dateOf(first);
+      final first = _dayAt(i.start!);
+      final last = _dayAt(i.end! - 1);
+      final start = _timeOf(i.start!);
+      final duration = Duration(seconds: i.end! - i.start!);
       return built[i] = i.isMilestone
           ? GanttMilestone(
               name: i.name,
               date: start,
+              duration: duration,
               color: i.color,
               borderColor: i.borderColor,
               note: i.note,
@@ -669,7 +699,7 @@ class GanttParser extends LineBodyParser {
           : GanttTask(
               name: i.name,
               start: start,
-              duration: Duration(days: last - first + 1),
+              duration: duration,
               color: i.color,
               borderColor: i.borderColor,
               completion: i.completion,
@@ -697,7 +727,9 @@ class GanttParser extends LineBodyParser {
     for (final i in all) {
       i.resources.forEach((name, percent) {
         final days = load.putIfAbsent(name, () => {});
-        for (var d = i.first!; d <= i.last!; d++) {
+        // Days worked on only in part do not count.
+        final last = _dayAt(i.end!);
+        for (var d = _dayAt(i.start! + _daySeconds - 1); d < last; d++) {
           if (_isClosed(d) ||
               _isPaused(i, d) ||
               (_resourceOff[name]?.contains(d) ?? false)) {
@@ -708,10 +740,14 @@ class GanttParser extends LineBodyParser {
       });
     }
 
-    final today = _today;
+    final today = switch (_today) {
+      null => null,
+      (final m, _) => _dateOf(_dayAt(
+          _resolve(m, asEnd: true) - (m.item != null && m.atEnd ? 1 : 0))),
+    };
     return GanttDiagram(
       projectStart: _dateOf(_origin),
-      hasCalendar: _startIsExplicit,
+      hasCalendar: _startIsExplicit || _origin != 0,
       items: List.unmodifiable(items),
       scale: _scale,
       zoom: _zoom,
@@ -728,9 +764,9 @@ class GanttParser extends LineBodyParser {
         ..._coloredDays,
         if (today != null)
           GanttDayRange(
-            from: _dateOf(_resolve(today.$1, asStart: false)),
-            to: _dateOf(_resolve(today.$1, asStart: false)),
-            color: today.$2,
+            from: today,
+            to: today,
+            color: _today!.$2,
           ),
       ],
       namedDays: _namedDays,
@@ -746,7 +782,7 @@ class GanttParser extends LineBodyParser {
           ),
       ],
       verticalSeparators: [
-        for (final m in _separators) _dateOf(_resolve(m, asStart: true)),
+        for (final m in _separators) _timeOf(_resolve(m)),
       ],
       resources: [
         for (final e in load.entries) GanttResource(name: e.key, load: e.value),
@@ -763,7 +799,7 @@ class GanttParser extends LineBodyParser {
   }
 }
 
-typedef _Effort = ({int days, int weeks});
+typedef _Effort = ({int days, int weeks, int seconds});
 
 sealed class _Entry {}
 
@@ -791,8 +827,10 @@ class _Item extends _Entry {
   _Item? sameRowAs;
 
   bool visiting = false;
-  int? first; // first and last day, both inclusive
-  int? last;
+
+  /// Seconds since the epoch; the end is exclusive.
+  int? start;
+  int? end;
 
   _Item(this.name);
 }

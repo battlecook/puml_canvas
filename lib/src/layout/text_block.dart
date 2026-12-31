@@ -56,8 +56,13 @@ class TextBlock {
   static final _heading = RegExp(r'^(={1,4})(?!=)\s*(\S.*)$');
   static final _item = RegExp(r'^\s*(\*+|#+)\s+(\S.*)$');
   static final _rule = RegExp(r'^(--|==|\.\.|__)(.*?)(?:\1)?$');
+  static final _closedRule =
+      RegExp(r'^(?:(--|==|\.\.)(?:\1|((?:(?!\1).)+)\1))$');
 
-  factory TextBlock(Iterable<(String, TextStyle)> rows, TextMeasurer measurer) {
+  /// In a [note], or a title, separators are closed on both sides, and `__`
+  /// only underlines.
+  factory TextBlock(Iterable<(String, TextStyle)> rows, TextMeasurer measurer,
+      {bool note = false}) {
     final lines = <TextLine>[];
     final counts = <int>[]; // of numbered lists, by level
     for (final (text, style) in rows) {
@@ -97,12 +102,16 @@ class TextBlock {
             ));
             continue;
           }
-          final m = _rule.firstMatch(line.trim());
+          final m = (note ? _closedRule : _rule).firstMatch(line.trim());
           final isRule = m != null &&
               m[2] != '.' &&
-              (m[1] != '==' || m[2]!.isEmpty || line.trim().endsWith('=='));
+              (m[1] != '==' ||
+                  m[2] == null ||
+                  m[2]!.isEmpty ||
+                  line.trim().endsWith('=='));
           if (isRule) {
-            final title = m[2]!.replaceAll(RegExp(r'^[-=._]+$'), '').trim();
+            final title =
+                (m[2] ?? '').replaceAll(RegExp(r'^[-=._]+$'), '').trim();
             final size = title.isEmpty
                 ? const Size(0, 8)
                 : measurer.measure(title, style);

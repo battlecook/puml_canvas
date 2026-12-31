@@ -7,6 +7,7 @@ import '../text/style_block.dart';
 import 'decoration_wrapper.dart';
 import 'layout.dart';
 import 'scene.dart';
+import 'text_block.dart';
 import 'text_measurer.dart';
 
 const _black = Color(0xFF000000);
@@ -56,7 +57,6 @@ class _GanttPainter {
   static const _cellPadding = 5.0;
   static const _rightMargin = 20.0;
   static const _resourceHeight = 32.0;
-  static const _milestoneRadius = 5.0;
 
   static const _gridColor = Color(0xFFC0C0C0);
   static const _closedText = Color(0xFF989898);
@@ -66,6 +66,9 @@ class _GanttPainter {
   final StyleSheet style;
   final _Words words;
   final shapes = <SceneShape>[];
+
+  /// Names of tasks and milestones, drawn over all bars.
+  final labels = <SceneShape>[];
 
   late final double dayWidth = _dayWidths[d.scale]! * d.zoom;
   late final DateTime first;
@@ -96,10 +99,33 @@ class _GanttPainter {
   Color? _color(String selector, String property) =>
       style.color('ganttDiagram', selector, property);
 
-  double _dayX(DateTime day) => left + _days(first, day) * dayWidth;
-  double _startX(GanttItem item) => _dayX(_firstDay(item));
+  double _dayX(DateTime time) =>
+      left + _seconds(first, time) / Duration.secondsPerDay * dayWidth;
+  double _startX(GanttItem item) => _dayX(_start(item));
   double _endX(GanttItem item) =>
-      _dayX(_firstDay(item)) + _span(item) * dayWidth;
+      _startX(item) +
+      _duration(item).inSeconds / Duration.secondsPerDay * dayWidth;
+
+  /// Where the bar of a task is, or the diamond of a milestone.
+  Rect _box(GanttItem item, _Row row) {
+    if (item is GanttMilestone) {
+      return Rect.fromCircle(
+          center: Offset(_startX(item) + dayWidth / 2,
+              row.top + _rowMargin + _milestoneRadius),
+          radius: _milestoneRadius);
+    }
+    final x1 = math.max(left, _startX(item)) + _taskMargin;
+    final x2 = math.min(right, _endX(item)) - _taskMargin;
+    return Rect.fromLTRB(x1, row.top + _taskMargin, math.max(x1 + 1, x2),
+        row.top + row.height - _taskMargin);
+  }
+
+  late final double _taskMargin =
+      style.number('ganttDiagram', 'task', 'Margin') ?? _rowMargin;
+  late final double _taskPadding =
+      style.number('ganttDiagram', 'task', 'Padding') ?? 0;
+  double get _milestoneRadius =>
+      ((milestoneStyle.fontSize ?? 11) / 2).floorToDouble();
 
   void _text(String text, TextStyle style, double x, double y) {
     if (style.color == _transparent) return;
@@ -114,14 +140,15 @@ class _GanttPainter {
       ));
 
   void _line(Offset from, Offset to, Color color,
-          {double width = 1, bool dashed = false, ArrowHead? head}) =>
+          {double width = 1, (double, double)? dash}) =>
       shapes.add(SceneLine(
         from: from,
         to: to,
-        head: head,
+        head: null,
         stroke: color,
         strokeWidth: width,
-        dashed: dashed,
+        dashed: dash != null,
+        dash: dash ?? (6, 4),
       ));
 
   Scene build() {
@@ -130,7 +157,7 @@ class _GanttPainter {
 
     final headerHeight = _headerHeight();
     final rows = <GanttItem, _Row>{};
-    final notes = <(Rect, String)>[];
+    final notes = <(Rect, TextBlock)>[];
     final bodyBottom = _placeRows(headerHeight, rows, notes);
     final gridBottom = bodyBottom + _resourcesHeight();
     final footerHeight = d.showFootbox ? _footerHeight() : 0.0;
@@ -142,19 +169,20 @@ class _GanttPainter {
     for (final day in d.verticalSeparators) {
       _line(Offset(_dayX(day), headerHeight), Offset(_dayX(day), gridBottom),
           _black,
-          width: 2, dashed: true);
+          width: 2, dash: (2, 2));
     }
     for (final link in d.links) {
       _drawLink(link, rows);
     }
-    for (final (rect, text) in notes) {
-      _drawNote(rect, text);
+    for (final (rect, block) in notes) {
+      _drawNote(rect, block);
     }
     var maxX = right;
     for (final item in d.items) {
       if (item is! GanttSection && !_isPrinted(item)) continue;
       maxX = math.max(maxX, _drawItem(item, rows[item]!));
     }
+    shapes.addAll(labels);
     _drawResources(bodyBottom);
     if (d.showFootbox) _drawFooter(gridBottom);
     for (final (rect, _) in notes) {
@@ -175,6 +203,8 @@ class _GanttPainter {
     var from = d.projectStart;
     var to = d.projectStart;
     void include(DateTime a, DateTime b) {
+      a = _dayOf(a);
+      b = _dayOf(b);
       if (a.isBefore(from)) from = a;
       if (b.isAfter(to)) to = b;
     }
@@ -185,8 +215,8 @@ class _GanttPainter {
     for (final range in [...d.coloredDays, ...d.namedDays]) {
       include(from, range.to);
     }
-    first = d.printFrom ?? from;
-    last = d.printTo ?? to;
+    first = _dayOf(d.printFrom ?? from);
+    last = _dayOf(d.printTo ?? to);
     dayCount = math.max(1, _days(first, last) + 1);
   }
 
@@ -199,17 +229,30 @@ class _GanttPainter {
       TextStyle(color: timelineStyle.color, fontSize: 10);
 
   List<String> _tableCells(GanttItem item) {
-    final span = _span(item);
-    if (d.hasCalendar) {
-      return [
-        words.shortDate(_firstDay(item)),
-        words.shortDate(_lastDay(item)),
-        words.days(span),
-      ];
-    }
-    final start = _days(d.projectStart, _firstDay(item)) + 1;
-    return ['Day $start', 'Day ${start + span - 1}', words.days(span)];
+    final start = _start(item);
+    final length = _duration(item);
+    // An end at midnight is that of the day before.
+    final end = _lastDay(item);
+    final endTime = _atMidnight(_end(item)) ? '' : _time(_end(item));
+    final startTime = _atMidnight(start) ? '' : _time(start);
+    String name(DateTime day) => d.hasCalendar
+        ? words.shortDate(day)
+        : 'Day ${_days(d.projectStart, day) + 1}';
+    return [
+      '${name(start)}$startTime',
+      '${name(end)}$endTime',
+      words.duration(length),
+    ];
   }
+
+  static bool _atMidnight(DateTime t) =>
+      t.hour == 0 && t.minute == 0 && t.second == 0;
+
+  static String _time(DateTime t) => ' ${[
+        t.hour,
+        t.minute,
+        if (t.second != 0) t.second,
+      ].map((n) => '$n'.padLeft(2, '0')).join(':')}';
 
   List<double> _tableWidths() {
     final widths = [
@@ -219,8 +262,8 @@ class _GanttPainter {
       if (item is GanttSection) continue;
       final cells = _tableCells(item);
       for (var i = 0; i < 3; i++) {
-        widths[i] = math.max(
-            widths[i], measurer.measure(cells[i], _tableStyle).width);
+        widths[i] =
+            math.max(widths[i], measurer.measure(cells[i], _tableStyle).width);
       }
     }
     return [for (final w in widths) w + _cellPadding * 2];
@@ -231,49 +274,54 @@ class _GanttPainter {
     final widths = _tableWidths();
     final width = widths.fold(0.0, (a, b) => a + b);
     for (final y in [0.0, headerHeight, bottom]) {
-      _line(Offset(0, y), Offset(width, y), _gridColor);
+      _line(Offset(0, y), Offset(width, y), _gridInk);
     }
     var x = 0.0;
     for (var i = 0; i < 3; i++) {
-      _line(Offset(x, 0), Offset(x, bottom), _gridColor);
+      _line(Offset(x, 0), Offset(x, bottom), _gridInk);
       final h = measurer.measure(words.columns[i], _tableStyle).height;
       _text(words.columns[i], _tableStyle, x + _cellPadding,
           (headerHeight - h) / 2);
       for (final item in d.items) {
-        if (item is GanttSection) continue;
+        if (item is GanttSection || !_isPrinted(item)) continue;
         final cell = _tableCells(item)[i];
-        _text(cell, _tableStyle, x + _cellPadding,
-            rows[item]!.center - measurer.measure(cell, _tableStyle).height / 2);
+        _text(
+            cell,
+            _tableStyle,
+            x + _cellPadding,
+            rows[item]!.center -
+                measurer.measure(cell, _tableStyle).height / 2);
       }
       x += widths[i];
     }
-    _line(Offset(x, 0), Offset(x, bottom), _gridColor);
+    _line(Offset(x, 0), Offset(x, bottom), _gridInk);
   }
 
   // --- Rows --------------------------------------------------------------
 
   double _rowHeight(GanttItem item) {
-    final style = item is GanttMilestone ? milestoneStyle : taskStyle;
-    return measurer.measure('X', style).height + _rowMargin * 2;
+    if (item is GanttMilestone) {
+      return measurer.measure('X', milestoneStyle).height + _rowMargin * 2;
+    }
+    return measurer.measure('X', taskStyle).height +
+        (_taskMargin + _taskPadding) * 2;
   }
 
   static const _notePadding = 6.0;
 
-  Size _noteSize(String note) {
-    var width = 0.0;
-    var height = 0.0;
-    for (final line in note.split('\n')) {
-      final s = measurer.measure(line.isEmpty ? ' ' : line, noteStyle);
-      width = math.max(width, s.width);
-      height += s.height;
-    }
-    return Size(width + _notePadding * 2 + 9, height + 10);
-  }
+  TextBlock _noteText(String note) =>
+      TextBlock([for (final l in note.split('\n')) (l, noteStyle)], measurer,
+          note: true);
+
+  late final double _separatorMargin =
+      style.number('ganttDiagram', 'separator', 'Margin') ?? 5;
+  late final double _separatorPadding =
+      style.number('ganttDiagram', 'separator', 'Padding') ?? 5;
 
   /// Stacks rows from [top] and returns the bottom of the last one. A row is
   /// pushed below a note only when it would otherwise overlap it.
-  double _placeRows(double top, Map<GanttItem, _Row> rows,
-      List<(Rect, String)> notes) {
+  double _placeRows(
+      double top, Map<GanttItem, _Row> rows, List<(Rect, TextBlock)> notes) {
     var y = top;
     var bottom = top;
     for (final item in d.items) {
@@ -281,11 +329,8 @@ class _GanttPainter {
         for (final (rect, _) in notes) {
           y = math.max(y, rect.bottom);
         }
-        final margin = style.number('ganttDiagram', 'separator', 'Margin') ?? 5;
-        final padding =
-            style.number('ganttDiagram', 'separator', 'Padding') ?? 5;
         final height = measurer.measure('X', separatorStyle).height +
-            (margin + padding) * 2;
+            (_separatorMargin + _separatorPadding) * 2;
         rows[item] = _Row(y, height);
         y += height;
         bottom = math.max(bottom, y);
@@ -304,8 +349,8 @@ class _GanttPainter {
         var moved = true;
         while (moved) {
           moved = false;
-          final area = Rect.fromLTRB(
-              _startX(item), y, math.max(_endX(item), _startX(item)), y + height);
+          final area = Rect.fromLTRB(_startX(item), y,
+              math.max(_endX(item), _startX(item)), y + height);
           for (final (rect, _) in notes) {
             if (rect.overlaps(area)) {
               y = rect.bottom;
@@ -324,9 +369,11 @@ class _GanttPainter {
       };
       if (note != null) {
         final row = rows[item]!;
-        final rect =
-            Offset(_startX(item), row.top + row.height) & _noteSize(note);
-        notes.add((rect, note));
+        final block = _noteText(note);
+        final rect = Offset(_startX(item), row.top + row.height) &
+            Size(block.size.width + _notePadding * 2 + 9,
+                block.size.height + 10);
+        notes.add((rect, block));
         bottom = math.max(bottom, rect.bottom);
       }
     }
@@ -417,11 +464,8 @@ class _GanttPainter {
     }
     flush(right);
     for (final range in _namedDays) {
-      _text(
-          range.name!,
-          timelineStyle.copyWith(fontSize: 12),
-          math.max(left, _dayX(range.from)),
-          top - _nameRow);
+      _text(range.name!, timelineStyle.copyWith(fontSize: 12),
+          math.max(left, _dayX(range.from)), top - _nameRow);
     }
   }
 
@@ -444,8 +488,9 @@ class _GanttPainter {
   }
 
   /// Draws the longest of [options] that fits, centred between [x1] and [x2].
-  void _centered(List<String> options, TextStyle style, double x1, double x2,
-      double y, {bool force = true}) {
+  void _centered(
+      List<String> options, TextStyle style, double x1, double x2, double y,
+      {bool force = true}) {
     for (final (i, text) in options.indexed) {
       final width = measurer.measure(text, style).width;
       if (width <= x2 - x1 || (force && i == options.length - 1)) {
@@ -482,8 +527,11 @@ class _GanttPainter {
         for (final (day, x1, x2) in _groups(_weekStartOf)) {
           if (day.weekday != d.weekStart) continue;
           vertical(x1, _bandRow, bottom);
-          if (x2 - x1 < 7 * dayWidth - 0.1) continue;
-          _centered([_weekLabel(day)], timelineStyle, x1, x2, _bandRow - 1);
+          final label = _weekLabel(day);
+          if (x2 - x1 < measurer.measure(label, timelineStyle).width + 5) {
+            continue;
+          }
+          _text(label, timelineStyle, x1 + 5, _bandRow - 1);
         }
         vertical(right, 0, bottom);
       case GanttScale.monthly:
@@ -518,8 +566,7 @@ class _GanttPainter {
   }
 
   void _drawMonthNames(double y) {
-    for (final (day, x1, x2)
-        in _groups((day) => day.year * 100 + day.month)) {
+    for (final (day, x1, x2) in _groups((day) => day.year * 100 + day.month)) {
       _centered(
         [
           '${words.month(day)} ${day.year}',
@@ -547,8 +594,8 @@ class _GanttPainter {
         _centered([words.weekday(day)], style, x, x + dayWidth, weekdayY);
       }
       index++;
-      _centered(['${d.hasCalendar ? day.day : index}'], style, x,
-          x + dayWidth, numberY);
+      _centered(['${d.hasCalendar ? day.day : index}'], style, x, x + dayWidth,
+          numberY);
     }
   }
 
@@ -577,14 +624,14 @@ class _GanttPainter {
       d.scale == GanttScale.monthly
           ? _months(false)
           : [
-              for (final (day, x1, x2) in _groups(
-                  (day) => day.year * 10 + (day.month - 1) ~/ 3))
+              for (final (day, x1, x2)
+                  in _groups((day) => day.year * 10 + (day.month - 1) ~/ 3))
                 (['Q${(day.month - 1) ~/ 3 + 1}'], x1, x2, true),
             ];
 
   /// Draws one row of labelled cells (label options, x1, x2, minor?).
-  void _drawBands(List<(List<String>, double, double, bool)> bands,
-      double top, double bottom, double? bodyTop, double? bodyBottom) {
+  void _drawBands(List<(List<String>, double, double, bool)> bands, double top,
+      double bottom, double? bodyTop, double? bodyBottom) {
     final grid = _gridInk;
     for (final (labels, x1, x2, minor) in bands) {
       final style = minor ? timelineStyle : _bandStyle;
@@ -639,143 +686,191 @@ class _GanttPainter {
   }
 
   double _drawSection(GanttSection section, _Row row) {
-    final line = _color('separator', 'LineColor') ?? _ink;
     final background = _color('separator', 'BackgroundColor');
     final size = measurer.measure(section.title, separatorStyle);
     if (background != null) {
-      _fill(Rect.fromLTRB(left, row.top + 5, right, row.top + row.height - 5),
+      _fill(
+          Rect.fromLTRB(left, row.top + _separatorMargin, right,
+              row.top + row.height - _separatorMargin),
           background);
     }
-    final textLeft = left + 10;
+    final y = row.center;
     if (section.title.isEmpty) {
-      _line(Offset(left, row.center), Offset(right - 1, row.center), line);
+      _line(Offset(left, y), Offset(right - 1, y), _ink);
       return right;
     }
-    _line(Offset(left, row.center), Offset(textLeft - 5, row.center), line);
-    _line(Offset(textLeft + size.width + 5, row.center),
-        Offset(right - 1, row.center), line);
-    _text(section.title, separatorStyle, textLeft,
-        row.center - size.height / 2);
-    return textLeft + size.width;
+    final textLeft = left + _separatorPadding + 5;
+    _line(Offset(left, y), Offset(textLeft - 5, y), _ink);
+    final textRight = textLeft + size.width;
+    if (textRight + 5 < right - 1) {
+      _line(Offset(textRight + 5, y), Offset(right - 1, y), _ink);
+    }
+    _text(section.title, separatorStyle, textLeft, y - size.height / 2);
+    return textRight;
   }
 
   double _drawMilestone(GanttMilestone m, _Row row) {
-    final fontSize = milestoneStyle.fontSize ?? 11;
-    final radius = _milestoneRadius * math.max(1, fontSize / 11);
-    final center = Offset((_startX(m) + _endX(m)) / 2, row.center);
+    final box = _box(m, row);
     shapes.add(SceneDiamond(
-      rect: Rect.fromCircle(center: center, radius: radius),
+      rect: box,
       textStyle: milestoneStyle,
       fill: m.deleted
           ? const Color(0xFFFFFFFF)
           : m.color ?? _color('milestone', 'BackGroundColor') ?? _black,
       stroke: m.borderColor ?? _color('milestone', 'LineColor') ?? _black,
     ));
-    return _drawLabel(
-        m.name, milestoneStyle, m.url, center.dx + radius + 3, row);
+    return _drawLabel(m.name, milestoneStyle, box.right + 3, row);
   }
 
-  double _drawLabel(
-      String text, TextStyle style, String? url, double x, _Row row) {
-    if (url != null) {
-      style = style.copyWith(
-        color: const Color(0xFF0000FF),
-        decoration: TextDecoration.underline,
-      );
-    }
+  double _drawLabel(String text, TextStyle style, double x, _Row row) {
     final size = measurer.measure(text, style);
-    _text(text, style, x, row.center - size.height / 2);
+    if (style.color != _transparent) {
+      labels.add(SceneText(
+        offset: Offset(x, row.center - size.height / 2),
+        text: text,
+        textStyle: style,
+      ));
+    }
     return x + size.width;
   }
 
   double _drawTask(GanttTask t, _Row row) {
-    final x1 = math.max(left, _startX(t)) + _rowMargin;
-    final x2 = math.min(right, _endX(t)) - _rowMargin;
-    final box = Rect.fromLTRB(x1, row.top + _rowMargin,
-        math.max(x1 + 1, x2), row.top + row.height - _rowMargin);
+    final box = _box(t, row);
     final fill = t.deleted
         ? const Color(0xFFFFFFFF)
-        : t.color ?? _color('task', 'BackGroundColor') ??
+        : t.color ??
+            _color('task', 'BackGroundColor') ??
             const Color(0xFFE2E2F0);
     final stroke = t.borderColor ??
         (t.color != null && !t.deleted ? t.color : null) ??
         _color('task', 'LineColor') ??
         _ink;
-
-    final segments = _workedSegments(t, box);
-    if (segments.length <= 1) {
-      final done = t.completion;
-      if (done != null && !t.deleted) {
-        final split = box.left + box.width * done / 100;
-        _fill(Rect.fromLTRB(box.left, box.top, split, box.bottom), fill);
-        _fill(
-            Rect.fromLTRB(split, box.top, box.right, box.bottom),
-            _color('undone', 'BackGroundColor') ??
-                _color('task.unstarted', 'BackGroundColor') ??
-                const Color(0xFFFFFFFF));
-      }
-      shapes.add(SceneBox(
-        rect: box,
-        textStyle: taskStyle,
-        fill: done != null && !t.deleted ? _transparent : fill,
-        stroke: stroke,
-      ));
-    } else {
-      _drawSplitBar(box, segments, fill, stroke);
-    }
+    _drawBar(t, box, fill, stroke);
 
     final resources = d.showResourceNames ? t.resources : null;
     final label = [t.name, if (resources != null) resources].join(' ');
     final width = measurer.measure(label, taskStyle).width;
     final inside = width + _rowMargin * 2 <= box.width;
-    final x = inside ? box.left + 4 : box.right + _rowMargin * 2;
-    return math.max(
-        box.right, _drawLabel(label, taskStyle, t.url, x, row));
+    final x = inside
+        ? math.max(left, _startX(t)) + 6
+        : math.min(right, _endX(t)) + _rowMargin;
+    return math.max(box.right, _drawLabel(label, taskStyle, x, row));
+  }
+
+  void _drawBar(GanttTask t, Rect box, Color fill, Color stroke) {
+    final segments = _workedSegments(t, box);
+    if (segments.isEmpty) segments.add((box.left, box.right));
+    final radius = math.min(
+        (style.number('ganttDiagram', 'task', 'RoundCorner') ?? 0) / 2,
+        box.height / 2);
+    // Ends beyond the printed days are left open.
+    final opens = _startX(t) < left - 0.1;
+    final closes = _endX(t) <= right + 0.1;
+
+    /// Outline of the bar between two of its [segments]' coordinates.
+    Path outline(double x1, double x2) {
+      final start = opens || x1 > box.left ? 0.0 : radius;
+      final end = !closes || x2 < box.right ? 0.0 : radius;
+      return Path()
+        ..addRRect(RRect.fromLTRBAndCorners(
+          x1, box.top, x2, box.bottom, //
+          topLeft: Radius.circular(start),
+          bottomLeft: Radius.circular(start),
+          topRight: Radius.circular(end),
+          bottomRight: Radius.circular(end),
+        ));
+    }
+
+    void area(Path path, Color color) =>
+        shapes.add(ScenePath(path: path, fill: color, stroke: _transparent));
+
+    // The share that is done is that of the days worked.
+    final worked = segments.fold(0.0, (w, s) => w + s.$2 - s.$1);
+    var done = t.deleted ? worked : worked * (t.completion ?? 100) / 100;
+    final undone = _color('undone', 'BackGroundColor') ??
+        _color('task.unstarted', 'BackGroundColor') ??
+        const Color(0xFFFFFFFF);
+    for (final (x1, x2) in segments) {
+      final split = (x1 + done).clamp(x1, x2);
+      if (split > x1) area(outline(x1, split), fill);
+      if (split < x2) area(outline(split, x2), undone);
+      done -= split - x1;
+    }
+
+    if (segments.length == 1 && !opens && closes) {
+      if (radius == 0) {
+        shapes.add(SceneBox(
+          rect: box,
+          textStyle: taskStyle,
+          fill: _transparent,
+          stroke: stroke,
+        ));
+      } else {
+        shapes
+            .add(ScenePath(path: outline(box.left, box.right), stroke: stroke));
+      }
+      return;
+    }
+    for (final (i, (x1, x2)) in segments.indexed) {
+      final roundStart = i == 0 && !opens;
+      final roundEnd = i == segments.length - 1 && closes;
+      final path = Path();
+      for (final (y, inner) in [(box.top, 1), (box.bottom, -1)]) {
+        final corner = Radius.circular(radius);
+        if (roundStart) {
+          path
+            ..moveTo(x1, box.center.dy)
+            ..lineTo(x1, y + inner * radius)
+            ..arcToPoint(Offset(x1 + radius, y),
+                radius: corner, clockwise: inner == 1);
+        } else {
+          path.moveTo(x1, y);
+        }
+        if (roundEnd) {
+          path
+            ..lineTo(x2 - radius, y)
+            ..arcToPoint(Offset(x2, y + inner * radius),
+                radius: corner, clockwise: inner == 1)
+            ..lineTo(x2, box.center.dy);
+        } else {
+          path.lineTo(x2, y);
+        }
+      }
+      shapes.add(ScenePath(path: path, stroke: stroke));
+      if (i == 0) continue;
+      for (final y in [box.top, box.bottom]) {
+        _line(Offset(segments[i - 1].$2 + 3, y), Offset(x1 - 3, y), stroke,
+            dash: (2, 3));
+      }
+    }
   }
 
   /// Horizontal stretches of [box] on which the task is being worked on.
   List<(double, double)> _workedSegments(GanttTask t, Rect box) {
     final out = <(double, double)>[];
     var open = false;
-    for (var i = 0; i < _span(t); i++) {
-      final day = _addDays(t.start, i);
+    final from = _dayOf(t.start);
+    for (var i = 0; i <= _days(from, _lastDay(t)); i++) {
+      final day = _addDays(from, i);
       final x = _dayX(day);
       if (d.calendar.isClosed(day) || t.pauses.contains(day)) {
         open = false;
         continue;
       }
-      final from = math.max(box.left, x);
-      final to = math.min(box.right, x + dayWidth);
-      if (to <= from) continue;
+      final x1 = math.max(box.left, x);
+      final x2 = math.min(box.right, x + dayWidth);
+      if (x2 <= x1) continue;
       if (open) {
-        out.last = (out.last.$1, to);
+        out.last = (out.last.$1, x2);
       } else {
-        out.add((from, to));
+        out.add((x1, x2));
         open = true;
       }
     }
     return out;
   }
 
-  void _drawSplitBar(Rect box, List<(double, double)> segments, Color fill,
-      Color stroke) {
-    void edges(double x1, double x2, {bool dashed = false}) {
-      for (final y in [box.top, box.bottom]) {
-        _line(Offset(x1, y), Offset(x2, y), stroke, dashed: dashed);
-      }
-    }
-
-    for (final (i, (x1, x2)) in segments.indexed) {
-      _fill(Rect.fromLTRB(x1, box.top, x2, box.bottom), fill);
-      edges(x1, x2);
-      if (i > 0) edges(segments[i - 1].$2 + 3, x1 - 3, dashed: true);
-    }
-    for (final x in [box.left, box.right]) {
-      _line(Offset(x, box.top), Offset(x, box.bottom), stroke);
-    }
-  }
-
-  void _drawNote(Rect rect, String text) {
+  void _drawNote(Rect rect, TextBlock block) {
     shapes.add(SceneNote(
       rect: rect,
       text: '',
@@ -785,60 +880,85 @@ class _GanttPainter {
       strokeWidth: 0.5,
       foldSize: 10,
     ));
-    _text(text, noteStyle, rect.left + _notePadding, rect.top + 5);
+    block.paint(shapes, rect.topLeft + const Offset(_notePadding, 5),
+        span: (rect.left, rect.right));
   }
 
   // --- Links -------------------------------------------------------------
 
   void _drawLink(GanttLink link, Map<GanttItem, _Row> rows) {
     if (!_isPrinted(link.from) || !_isPrinted(link.to)) return;
-    final source = rows[link.from]!;
-    final target = rows[link.to]!;
+    final sourceRow = rows[link.from]!;
+    final targetRow = rows[link.to]!;
+    final source = _box(link.from, sourceRow);
+    final target = _box(link.to, targetRow);
     final color = link.color ?? _color('arrow', 'LineColor') ?? _ink;
-    final dashed = link.style == GanttLinkStyle.dashed ||
-        link.style == GanttLinkStyle.dotted ||
-        style.value('ganttDiagram', 'arrow', 'LineStyle') != null;
+    final pattern = double.tryParse(style
+            .value('ganttDiagram', 'arrow', 'LineStyle')
+            ?.split(RegExp('[;, -]'))
+            .first ??
+        '');
+    final dash = switch (link.style) {
+      GanttLinkStyle.dashed => (7.0, 7.0),
+      GanttLinkStyle.dotted => (1.0, 3.0),
+      _ => pattern == null || pattern <= 0 ? null : (pattern, pattern),
+    };
     final width = link.style == GanttLinkStyle.bold ? 2.0 : 1.5;
 
-    final targetX = link.toEnd ? _endX(link.to) : _startX(link.to);
-    final sourceX = link.fromEnd ? _endX(link.from) : _startX(link.from);
-    final targetY = target.center;
+    // The head stops short of the bar; [inward] points at it.
+    final inward = link.toEnd ? -1.0 : 1.0;
+    final tip = Offset(
+        link.toEnd ? _endX(link.to) : _startX(link.to), target.center.dy);
+    final stop = tip.translate(-3 * inward, 0);
+    final below = target.center.dy > source.center.dy;
+    // Where a line leaves through the lower or upper edge of the bar.
+    final drop = Offset(
+        link.from is GanttMilestone
+            ? source.center.dx
+            : link.fromEnd
+                ? math.max(source.right - 6, source.left)
+                : math.min(source.left + 6, source.right),
+        below ? source.bottom : source.top);
+    final side =
+        Offset(link.fromEnd ? source.right : source.left, source.center.dy);
     final List<Offset> points;
-    if (identical(source, target)) {
-      points = [Offset(sourceX, targetY), Offset(targetX, targetY)];
+    if (identical(sourceRow, targetRow)) {
+      points = [side, stop];
+    } else if (link.fromEnd == link.toEnd) {
+      final outer = link.fromEnd
+          ? math.max(source.right + 8, target.right + 10)
+          : math.min(source.left - 8, target.left - 10);
+      points = [side, Offset(outer, side.dy), Offset(outer, tip.dy), stop];
+    } else if (!link.fromEnd || tip.dx >= drop.dx) {
+      points = [drop, Offset(drop.dx, tip.dy), stop];
     } else {
-      final below = targetY > source.center;
-      final edgeY = below ? source.top + source.height - _rowMargin
-          : source.top + _rowMargin;
-      final sourceOutward = link.fromEnd ? 8.0 : -8.0;
-      final targetOutward = link.toEnd ? 8.0 : -8.0;
-      // Leave through the bar's edge when the target lies beyond it,
-      // otherwise loop around its side.
-      final leavesVertically = link.fromEnd
-          ? !link.toEnd && targetX >= sourceX - 0.1
-          : link.toEnd && targetX <= sourceX + 0.1;
-      if (leavesVertically) {
-        final x = sourceX - sourceOutward;
-        points = [Offset(x, edgeY), Offset(x, targetY), Offset(targetX, targetY)];
-      } else {
-        final outer = link.toEnd
-            ? math.max(targetX, sourceX) + targetOutward
-            : math.min(targetX, sourceX) + targetOutward;
-        points = [
-          Offset(sourceX - sourceOutward / 4, source.center),
-          Offset(outer, source.center),
-          Offset(outer, targetY),
-          Offset(targetX, targetY),
-        ];
-      }
+      // Back to a task that starts earlier, between the rows.
+      final out = side.dx + 6, back = target.left - 10;
+      points = [
+        side,
+        Offset(out, side.dy),
+        Offset(out, targetRow.top),
+        Offset(back, targetRow.top),
+        Offset(back, tip.dy),
+        stop,
+      ];
     }
-    for (var i = 1; i < points.length; i++) {
-      final isLast = i == points.length - 1;
-      _line(points[i - 1], points[i], color,
-          width: width,
-          dashed: dashed,
-          head: isLast ? ArrowHead.filled : null);
-    }
+    shapes
+      ..add(ScenePath(
+        path: Path()..addPolygon(points, false),
+        stroke: color,
+        strokeWidth: width,
+        dash: dash,
+      ))
+      ..add(ScenePolygon(
+        points: [
+          tip,
+          tip.translate(-4 * inward, -4),
+          tip.translate(-4 * inward, 4),
+        ],
+        fill: color,
+        stroke: color,
+      ));
   }
 
   // --- Resources ---------------------------------------------------------
@@ -868,9 +988,7 @@ class _GanttPainter {
         if (load == 0) continue;
         _centered(
             ['$load'],
-            load > 100
-                ? value.copyWith(color: const Color(0xFFFF0000))
-                : value,
+            load > 100 ? value.copyWith(color: const Color(0xFFFF0000)) : value,
             x1,
             x2,
             top + 16);
@@ -880,17 +998,33 @@ class _GanttPainter {
   }
 }
 
-DateTime _firstDay(GanttItem item) => switch (item) {
+DateTime _start(GanttItem item) => switch (item) {
       GanttTask(:final start) => start,
       GanttMilestone(:final date) => date,
       GanttSection() => throw ArgumentError('sections have no date'),
     };
 
-int _span(GanttItem item) =>
-    item is GanttTask ? math.max(1, item.duration.inDays) : 1;
+Duration _duration(GanttItem item) {
+  final length = switch (item) {
+    GanttTask(:final duration) => duration,
+    GanttMilestone(:final duration) => duration,
+    GanttSection() => Duration.zero,
+  };
+  return length > Duration.zero ? length : const Duration(days: 1);
+}
 
-DateTime _lastDay(GanttItem item) =>
-    _addDays(_firstDay(item), _span(item) - 1);
+/// First moment after [item].
+DateTime _end(GanttItem item) => _addSeconds(_start(item), _duration(item));
+
+DateTime _firstDay(GanttItem item) => _dayOf(_start(item));
+
+DateTime _lastDay(GanttItem item) => _dayOf(
+    _addSeconds(_start(item), _duration(item) - const Duration(seconds: 1)));
+
+DateTime _dayOf(DateTime time) => DateTime(time.year, time.month, time.day);
+
+DateTime _addSeconds(DateTime t, Duration d) =>
+    DateTime(t.year, t.month, t.day, t.hour, t.minute, t.second + d.inSeconds);
 
 /// Calendar arithmetic that ignores daylight-saving shifts.
 DateTime _addDays(DateTime day, int n) =>
@@ -900,6 +1034,13 @@ int _days(DateTime a, DateTime b) => DateTime.utc(b.year, b.month, b.day)
     .difference(DateTime.utc(a.year, a.month, a.day))
     .inDays;
 
+/// Wall-clock seconds between two moments.
+int _seconds(DateTime a, DateTime b) {
+  DateTime utc(DateTime t) =>
+      DateTime.utc(t.year, t.month, t.day, t.hour, t.minute, t.second);
+  return utc(b).difference(utc(a)).inSeconds;
+}
+
 /// Calendar vocabulary of the languages gantt diagrams support.
 class _Words {
   final List<String> columns;
@@ -907,10 +1048,31 @@ class _Words {
   final List<String>? _shortMonths;
   final List<String> _weekdays; // Monday first
   final String Function(DateTime, String shortMonth) _shortDate;
-  final String Function(int) days;
+
+  /// [n] days, hours, minutes or seconds, by index.
+  final String Function(int unit, int n) _amount;
+  final String _separator;
 
   const _Words(this.columns, this._months, this._shortMonths, this._weekdays,
-      this._shortDate, this.days);
+      this._shortDate, this._amount,
+      {String separator = ', '})
+      : _separator = separator;
+
+  String duration(Duration d) {
+    final parts = [
+      d.inDays,
+      d.inHours % 24,
+      d.inMinutes % 60,
+      d.inSeconds % 60,
+    ];
+    return [
+      for (final (unit, n) in parts.indexed)
+        if (n != 0) _amount(unit, n),
+    ].join(_separator);
+  }
+
+  static String Function(int, int) _units(List<(String, String)> units) =>
+      (unit, n) => '$n ${n == 1 ? units[unit].$1 : units[unit].$2}';
 
   String month(DateTime d) => _months[d.month - 1];
   String shortMonth(DateTime d) =>
@@ -924,6 +1086,9 @@ class _Words {
         'ja' => _japanese,
         'ko' => _korean,
         'zh' => _chinese,
+        'fr' => _french,
+        'es' => _spanish,
+        'ru' => _russian,
         _ => _english,
       };
 
@@ -936,7 +1101,12 @@ class _Words {
     null,
     const ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'],
     (d, month) => '$month ${d.day}',
-    (n) => n == 1 ? '1 day' : '$n days',
+    _units(const [
+      ('day', 'days'),
+      ('hour', 'hours'),
+      ('minute', 'minutes'),
+      ('second', 'seconds'),
+    ]),
   );
 
   static final _german = _Words(
@@ -948,7 +1118,12 @@ class _Words {
     null,
     const ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'],
     (d, month) => '${d.day}. $month',
-    (n) => n == 1 ? '1 Tag' : '$n Tage',
+    _units(const [
+      ('Tag', 'Tage'),
+      ('Stunde', 'Stunden'),
+      ('Minute', 'Minuten'),
+      ('Sekunde', 'Sekunden'),
+    ]),
   );
 
   static final _japanese = _Words(
@@ -957,7 +1132,8 @@ class _Words {
     [for (var m = 1; m <= 12; m++) '$m月'],
     const ['月', '火', '水', '木', '金', '土', '日'],
     (d, month) => '${d.month}月/${d.day}日',
-    (n) => '$n日',
+    (unit, n) => '$n${const ['日', '時間', '分', '秒'][unit]}',
+    separator: '',
   );
 
   static final _korean = _Words(
@@ -966,7 +1142,7 @@ class _Words {
     [for (var m = 1; m <= 12; m++) '$m월'],
     const ['월', '화', '수', '목', '금', '토', '일'],
     (d, month) => '${d.month}월 ${d.day}일',
-    (n) => '$n일',
+    (unit, n) => '$n${const ['일', '시간', '분', '초'][unit]}',
   );
 
   static final _chinese = _Words(
@@ -978,6 +1154,78 @@ class _Words {
     [for (var m = 1; m <= 12; m++) '$m月'],
     const ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
     (d, month) => '${d.month}月${d.day}日',
-    (n) => '$n天',
+    (unit, n) => '$n${const ['天', '小时', '分钟', '秒'][unit]}',
+    separator: '',
+  );
+
+  static final _french = _Words(
+    const ['Début', 'Fin', 'Durée'],
+    const [
+      'janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', //
+      'août', 'septembre', 'octobre', 'novembre', 'décembre',
+    ],
+    const [
+      'janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', //
+      'août', 'sept.', 'oct.', 'nov.', 'déc.',
+    ],
+    const ['lu', 'ma', 'me', 'je', 've', 'sa', 'di'],
+    (d, month) => '${d.day} $month',
+    _units(const [
+      ('jour', 'jours'),
+      ('heure', 'heures'),
+      ('minute', 'minutes'),
+      ('seconde', 'secondes'),
+    ]),
+  );
+
+  static final _spanish = _Words(
+    const ['Inicio', 'Fin', 'Duración'],
+    const [
+      'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', //
+      'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+    ],
+    const [
+      'ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', //
+      'ago', 'sept', 'oct', 'nov', 'dic',
+    ],
+    const ['lu', 'ma', 'mi', 'ju', 'vi', 'sá', 'do'],
+    (d, month) => '${d.day} de $month',
+    _units(const [
+      ('día', 'días'),
+      ('hora', 'horas'),
+      ('minuto', 'minutos'),
+      ('segundo', 'segundos'),
+    ]),
+  );
+
+  static const _russianMonths = [
+    'январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', //
+    'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь',
+  ];
+  static const _russianUnits = [
+    ('день', 'дня', 'дней'),
+    ('час', 'часа', 'часов'),
+    ('минута', 'минуты', 'минут'),
+    ('секунда', 'секунды', 'секунд'),
+  ];
+
+  static final _russian = _Words(
+    const ['Начало', 'Окончание', 'Длительность'],
+    _russianMonths,
+    const [
+      'янв.', 'февр.', 'март', 'апр.', 'май', 'июнь', 'июль', //
+      'авг.', 'сент.', 'окт.', 'нояб.', 'дек.',
+    ],
+    const ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'],
+    // Dates carry the full name of the month.
+    (d, _) => '${d.day} ${_russianMonths[d.month - 1]}',
+    (unit, n) {
+      final (one, few, many) = _russianUnits[unit];
+      final teens = n % 100 >= 11 && n % 100 <= 14;
+      final word = teens
+          ? many
+          : switch (n % 10) { 1 => one, 2 || 3 || 4 => few, _ => many };
+      return '$n $word';
+    },
   );
 }

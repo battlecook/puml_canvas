@@ -672,6 +672,8 @@ Also supported: `requires`, `on {Resource:50%}`, `is N% completed`,
 `is colored in`, `[A] -> [B]`, `starts N days after`, pauses, closed days
 (`saturday are closed`), named dates, notes, `printscale` with zoom,
 `language`, and `<style> ganttDiagram { ... }`. An end date is inclusive.
+Durations are given in minutes, hours, days, weeks, months or years; a task
+shared by several resources, or done part-time, may end at a time of day.
 
 ### Network diagrams
 

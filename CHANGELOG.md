@@ -17,8 +17,13 @@
   separators, such as actions and their notes.
 - Gantt diagrams: closed and open days, resources, pauses, split tasks,
   offsets and multiple constraints, links, notes, separators, colours and
-  completion, every `printscale`, localised calendars and
-  `<style> ganttDiagram`.
+  completion, every `printscale`, localised calendars (also French,
+  Spanish and Russian) and `<style> ganttDiagram`. Durations take hours and
+  minutes, and shared or part-time work ends at a time of day.
+  `GanttMilestone.duration` is new; `GanttTask.start` and `duration` may
+  now include a time of day.
+- Titles, captions, headers, footers and legends show lists, separators and
+  Creole tables, and `mainframe` is drawn around more diagram types.
 - Preprocessor: expressions, `!function` / `!return`, `!unquoted`,
   default and keyword arguments, `!while`, `!foreach`, `!ifdef` /
   `!ifndef`, `!definelong`, `!include_once`, `!assert`, `!local` /
