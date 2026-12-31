@@ -119,12 +119,13 @@ else if it sees activity markers (`start` / `stop` / `if (` /
 parses as an activity diagram; else if it sees an element of a component,
 deployment or use case diagram (`usecase`, `component`, `node`, `[Name]`,
 `(Name)`, `:Name:`, ...) and no class or state, it parses as a
-`DescriptionDiagram`; else if it sees the `state` keyword or the `[*]`
-pseudo-state literal it parses as a state diagram; else if it sees `class` / `interface` / `enum` /
-`abstract` / `annotation` / `exception` keywords, an `entity` keyword
-followed by a `{` body, or a class-only arrow form like `<|--`, `*--`,
-`..>`, or a crow's foot arrow like `||--o{`, it parses as a class /
-ER diagram; otherwise the source is interpreted as a sequence diagram.
+`DescriptionDiagram`; else if it sees a class
+keyword (`class`, `interface`, `enum`, `object`, `map`, ...), an `entity`
+followed by a `{` body, or a relation that sequence diagrams do not have
+(`<|--`, `*--`, `A -- B`, `||--o{`, ...), it parses as a class, object or
+ER diagram, also to a `DescriptionDiagram`; else if it sees the `state`
+keyword or the `[*]` pseudo-state literal it parses as a state diagram;
+otherwise the source is interpreted as a sequence diagram.
 
 ### Sequence diagrams
 
@@ -313,65 +314,43 @@ forms as arrow `[#color]` modifiers; `defaultFontSize` accepts an integer.
 | `noteBackgroundColor`              | color | Note fill                                           |
 | `noteBorderColor`                  | color | Note stroke                                         |
 
-### Class diagrams
+### Class, object and ER diagrams
 
-Both diagram types share the `@startuml` / `@enduml` boundary. Within a
-class diagram, the following syntax is supported:
+These parse to a `DescriptionDiagram` too, so the elements of component,
+deployment and use case diagrams mix with them.
 
-| Feature                | Syntax                                                    |
-| ---------------------- | --------------------------------------------------------- |
-| Regular class          | `class Foo` (optionally followed by `{ ... }`)            |
-| Abstract class         | `abstract class Foo` or `abstract Foo`                    |
-| Interface              | `interface Foo`                                           |
-| Enum                   | `enum Color { RED  GREEN  BLUE }`                         |
-| Annotation             | `annotation Foo`                                          |
-| Exception              | `exception Foo`                                           |
-| Field                  | `+name: Type` (visibility prefix optional)                |
-| Method                 | `+method()` or `+method(arg: T): Ret`                     |
-| Static modifier        | `{static} +counter: int`                                  |
-| Abstract modifier      | `{abstract} +area(): double`                              |
-| Section divider        | `--`, `..`, or `==` on its own line inside `{}`           |
-| Enum value             | bare identifier on its own line inside an `enum` body     |
+| Feature              | Syntax                                                    |
+| -------------------- | --------------------------------------------------------- |
+| Kinds                | `class`, `abstract`, `interface`, `enum`, `annotation`, `exception`, `entity`, `record`, `dataclass`, `metaclass`, `protocol`, `stereotype`, `struct` |
+| Other shapes         | `object`, `map`, `diamond` / `<>`, `circle` / `()`, `json` |
+| Names                | `class "Long name" as L`, `class Foo<T extends Bar>`       |
+| Members              | `class Foo { ... }`, `Foo : member`                       |
+| Visibility           | `+` public, `-` private, `#` protected, `~` package; also in front of `class` |
+| Mandatory attribute  | `* id : int`                                              |
+| Modifiers            | `{static}`, `{abstract}`, `{field}`, `{method}`           |
+| Separators           | `--`, `..`, `==`, `__`, with a title as in `.. title ..`  |
+| Map entry            | `UK => London`, `UK *-> London`                           |
+| Spot                 | `class A << (S,#FF7700) Singleton >>`                     |
+| Inheritance          | `class A extends B, C implements D`                       |
+| Packages             | `package a.b { ... }`, `class a.b.Foo`, `set separator ::` |
+| Notes on members     | `note right of A::member`                                 |
+| Hiding               | `hide empty members`, `hide circle`, `hide private methods`, `hide <<S>> fields`, `show A methods` |
 
-Visibility characters render in distinct colors: `+` green (public), `-` red
-(private), `#` orange (protected), `~` purple (package-private). `{static}`
-underlines the member; `{abstract}` italicizes it.
+`skinparam classAttributeIconSize 0` prints the visibility as a character
+instead of an icon.
 
-#### Relationship arrows
-
-| Syntax                | Meaning                  | Visual                                |
-| --------------------- | ------------------------ | ------------------------------------- |
-| `A <|-- B`            | B inherits from A        | solid line, hollow triangle at A      |
-| `A <|.. B`            | B implements A           | dashed line, hollow triangle at A     |
-| `A *-- B`             | composition              | solid line, filled diamond at A       |
-| `A o-- B`             | aggregation              | solid line, hollow diamond at A       |
-| `A --> B`             | directed association     | solid line, open V at B               |
-| `A -- B`              | association              | solid line, no head                   |
-| `A ..> B`             | dependency               | dashed line, open V at B              |
-| `A .. B`              | link                     | dashed line, no head                  |
-
-The reversed forms (`A --|> B`, `A --* B`, `A <-- B`, `A <|.. B`, etc.) are
-also accepted and swap the endpoints internally so the head always renders
-on the correct side.
-
-Optional multiplicities go in quotes next to the corresponding end, and an
-optional label follows after `:`:
-
-```
-A "1" *-- "*" B : has
-```
-
-#### Layout
-
-Class diagrams use the shared `graph_layout` layered layout: each class
-becomes a yellow box, directed relationships assign nodes to layers, and
-small barycenter ordering passes reduce crossings within neighboring
-layers. Rows are centered horizontally, and relationships use a lightweight
-orthogonal router that keeps aligned boxes as a single segment and routes
-offset boxes with dogleg segments. Parallel / reverse relationships are
-split into small lanes, and same-row edges can detour around boxes that sit
-between the endpoints. This is still a lightweight router, so very dense
-diagrams may still have crossing lines.
+| Relation              | Meaning                                              |
+| --------------------- | ---------------------------------------------------- |
+| `A <\|-- B`           | B inherits from A                                    |
+| `A <\|.. B`           | B implements A                                       |
+| `A *-- B`             | composition                                          |
+| `A o-- B`             | aggregation                                          |
+| `A --> B`, `A ..> B`  | association, dependency                              |
+| `A \|\|--o{ B`        | crow's feet: `\|\|`, `\|o`, `}o`, `}\|`, `}`          |
+| `A "1" *-- "*" B : has >` | multiplicities, label with reading direction     |
+| `(A, B) .. C`         | association class                                    |
+| `bar ()- A`           | lollipop interface                                   |
+| `A::x --> B::y`       | link between members                                 |
 
 ### Use case, component and deployment diagrams
 

@@ -6,6 +6,8 @@ import '../ast/diagram.dart';
 import '../text/colors.dart' as text_colors;
 import 'line_body.dart';
 
+part 'class_parser.dart';
+
 RegExp _re(String pattern) =>
     RegExp('^$pattern', caseSensitive: false, unicode: true);
 
@@ -59,34 +61,35 @@ const _reference = '(?:\\(\\)\\s*(?:"[^"]*"|$_word)'
     '|$_word)';
 
 const _leftEnd =
-    r'<\|\||<\|:|<\||<<|<|0\)|\)|\(|//?|\\\\?|[*+#^@0]|[ox](?=[-=.~])';
-const _rightEnd = r'\|\|>|:\|>|\|>|>>|>|\(0|\(|\)|//?|\\\\?|[*+#^@0]|'
+    r'<\|\||<\|:|<\||<<|<|\}o|\}\||\}|\|o|\|\||\(\)|0\)|\)|\(|//?|\\\\?|[*+#^@0]|[ox](?=[-=.~])';
+const _rightEnd =
+    r'\|\|>|:\|>|\|>|>>|>|o\{|\|\{|\{|o\||\|\||\(\)|\(0|\(|\)|//?|\\\\?|[*+#^@0]|'
     r'[ox](?=[\s"\[(:])';
 const _directionWord = r'left|right|up|down|le|ri|do|[lrud]';
 
-final _linkRe = _re('($_reference)\\s*("[^"]*"\\s*)?'
+final _linkRe = _linkBetween(_reference);
+
+RegExp _linkBetween(String reference) => _re('($reference)\\s*("[^"]*"\\s*)?'
     '($_leftEnd)?([-=.~]+)(\\[[^\\]]*\\])?($_directionWord)?(\\[[^\\]]*\\])?'
     r'(\(0\)|\(0|0\)|0)?([-=.~]*)'
     '($_rightEnd)?'
-    '\\s*("[^"]*"\\s*)?($_reference)\\s*(#\\S+)?\\s*(?::\\s*(.*))?\$');
+    '\\s*("[^"]*"\\s*)?($reference)\\s*(#\\S+)?\\s*(?::\\s*(.*))?\$');
 
 final _stereotypeRe = RegExp(r'<<\s*(.*?)\s*>>');
 final _tagRe = RegExp(r'\s\$([\p{L}\p{N}_-]+)', unicode: true);
 final _styleRe = RegExp(r'\s(#[^\s"\[{]+)');
 final _declarationRe = _re('($_keyword)(/)?(?=[\\s"\\[(:]|\$)\\s*(.*)\$');
 final _noteRe = _re(r'note\b\s*(left|right|top|bottom)?\s*(on\s+link)?'
-    '\\s*(?:of\\s+($_reference))?\\s*(#[^\\s:]+)?\\s*(?::\\s*(.*))?\$');
+    '\\s*(?:of\\s+($_reference(?:::(?:"[^"]*"|$_word))?))?\\s*(#[^\\s:]+)?\\s*(?::\\s*(.*))?\$');
 final _namedNoteRe = _re('note\\s+(?:"([^"]*)"\\s+)?as\\s+($_word)'
     r'\s*(#\S+)?\s*$');
 final _filterRe = _re(r'(hide|remove|restore)\s+(.+)$');
 final _spriteRe =
     _re(r'sprite\s+\$?([\w/-]+)\s*(?:\[(\d+)x(\d+)(?:/(\d+))?z?\])?\s*(.*)$');
 
-/// True when a `@startuml` body reads as a component, deployment or use case
-/// diagram rather than as a sequence, class, state or timing diagram.
-bool looksLikeDescription(Iterable<String> body) {
-  var found = false;
-  var weak = false, links = false;
+/// Statements of a `@startuml` body that tell its type: no comments,
+/// decorations, skin parameters or text blocks.
+Iterable<String> _telling(Iterable<String> body) sync* {
   RegExp? skipUntil;
   for (final raw in body) {
     final s = raw.trim();
@@ -103,18 +106,33 @@ bool looksLikeDescription(Iterable<String> body) {
       skipUntil = _re(r'\}$');
       continue;
     }
-    final block = _re(r'(title|header|footer|caption|legend|note)\b[^:"]*$')
-        .firstMatch(s);
+    final block =
+        _re(r'(title|header|footer|caption|legend|[hr]?note|ref)\b[^:"]*$')
+            .firstMatch(s);
     if (block != null) {
       final word = block[1]!.toLowerCase();
-      if (word == 'legend' || word == 'note' || s.toLowerCase() == word) {
+      if (word == 'legend' ||
+          word.endsWith('note') ||
+          word == 'ref' ||
+          s.toLowerCase() == word) {
         skipUntil = _re('end\\s*$word');
       }
       continue;
     }
-    if (_re(r'(title|header|footer|caption|skinparam|note|!)').hasMatch(s)) {
+    if (_re(r'(title|header|footer|caption|skinparam|[hr]?note|!)')
+        .hasMatch(s)) {
       continue;
     }
+    yield s;
+  }
+}
+
+/// True when a `@startuml` body reads as a component, deployment or use case
+/// diagram rather than as a sequence, class, state or timing diagram.
+bool looksLikeDescription(Iterable<String> body) {
+  var found = false;
+  var weak = false, links = false;
+  for (final s in _telling(body)) {
     if (_re(r'(participant|class|enum|annotation|exception|object|map|record|'
                 r'state|robust|concise|clock|binary|analog|abstract(?:\s+class)?|'
                 r'activate|deactivate|autonumber|alt|loop|opt|par)\s+["\w(]')
@@ -169,28 +187,36 @@ class _Draft {
   Object? data;
   String? attachedTo;
   LinkDirection? side;
+  String? attachedMember;
+  _ClassDraft? classifier;
 
   _Draft(this.id, this.label, this.kind);
 
-  DescriptionElement build() => DescriptionElement(
-        id: id,
-        label: label,
-        kind: kind!,
-        stereotypes: stereotypes.toList(),
-        tags: tags.toList(),
-        style: style,
-        children: [
-          for (final c in children)
-            if (!c.removed) c.build()
-        ],
-        container: container,
-        business: business,
-        hidden: hidden,
-        sprite: sprite,
-        data: data,
-        attachedTo: attachedTo,
-        side: side,
-      );
+  DescriptionElement build() {
+    // Takes the spot out of the stereotypes.
+    final classifier = this.classifier?.build(this);
+    return DescriptionElement(
+      id: id,
+      label: label,
+      kind: kind!,
+      stereotypes: stereotypes.toList(),
+      tags: tags.toList(),
+      style: style,
+      children: [
+        for (final c in children)
+          if (!c.removed) c.build()
+      ],
+      container: container,
+      business: business,
+      hidden: hidden,
+      sprite: sprite,
+      data: data,
+      classifier: classifier,
+      attachedTo: attachedTo,
+      side: side,
+      attachedMember: attachedMember,
+    );
+  }
 }
 
 /// Parses the body of a component, deployment or use case diagram.
@@ -202,6 +228,9 @@ class DescriptionParser extends LineBodyParser {
   final _filters = <(String, String)>[];
   final _sprites = <String, Sprite>{};
   _Draft? _last;
+
+  /// Container for new elements in place of the innermost open one.
+  _Draft? _home;
   var _leftToRight = false;
   var _notes = 0;
 
@@ -275,7 +304,7 @@ class DescriptionParser extends LineBodyParser {
     }
     final e = _Draft(id, label ?? _text(id), kind);
     _byId[id] = e;
-    _open.last.children.add(e);
+    (_home ?? _open.last).children.add(e);
     return _last = e;
   }
 
@@ -527,31 +556,16 @@ class DescriptionParser extends LineBodyParser {
     if (m == null) return false;
     // An omitted target means the element mentioned last.
     final last = _last;
-    final target = m[3] == null ? last : _resolve(m[3]!);
+    final (name, member) = _splitMember(m[3]);
+    final target = name == null ? last : _resolve(name);
     final text = m[5] != null
         ? _text(m[5]!)
         : readBlock(_re(r'end\s*note$')).map((l) => l.trim()).join('\n');
     if (m[2] != null) {
       if (_links.isEmpty) throw error('No link to attach the note to');
-      final link = _links.removeLast();
-      _links.add(DescriptionLink(
-        from: link.from,
-        to: link.to,
-        fromEnd: link.fromEnd,
-        toEnd: link.toEnd,
-        middle: link.middle,
-        line: link.line,
-        thickness: link.thickness,
-        color: link.color,
-        textColor: link.textColor,
-        hidden: link.hidden,
-        label: link.label,
-        fromLabel: link.fromLabel,
-        toLabel: link.toLabel,
-        direction: link.direction,
-        length: link.length,
-        note: text,
-      ));
+      _links.add(_links
+          .removeLast()
+          .withNote(text, m[4] == null ? null : parseElementStyle(m[4]!).fill));
       return true;
     }
     if (target == null) throw error('No element to attach the note to');
@@ -559,6 +573,7 @@ class DescriptionParser extends LineBodyParser {
     final home = _parentOf(target);
     final e = _Draft('note#${_notes++}', text, ElementKind.note)
       ..attachedTo = target.id
+      ..attachedMember = member
       ..side = switch (m[1]?.toLowerCase()) {
         'left' => LinkDirection.left,
         'top' => LinkDirection.up,
@@ -571,6 +586,9 @@ class DescriptionParser extends LineBodyParser {
     _last = target;
     return true;
   }
+
+  /// Splits `Class::member`.
+  (String?, String?) _splitMember(String? reference) => (reference, null);
 
   _Draft _parentOf(_Draft e) {
     _Draft? search(_Draft p) {
@@ -636,13 +654,7 @@ class DescriptionParser extends LineBodyParser {
 
   DescriptionDiagram _build() {
     final all = _byId.values.toList();
-    // Names that were only mentioned are actors next to use cases, and
-    // interfaces otherwise.
-    final useCases = all.any(
-        (e) => e.kind == ElementKind.usecase || e.kind == ElementKind.actor);
-    for (final e in all) {
-      e.kind ??= useCases ? ElementKind.actor : ElementKind.interface;
-    }
+    _nameKinds(all);
     _applyFilters(all);
     bool shown(String id) => !_byId[id]!.removed;
     return DescriptionDiagram(
@@ -660,6 +672,16 @@ class DescriptionParser extends LineBodyParser {
       skinparams: skinparams,
       decorations: buildDecorations(),
     );
+  }
+
+  /// Names that were only mentioned are actors next to use cases, and
+  /// interfaces otherwise.
+  void _nameKinds(List<_Draft> all) {
+    final useCases = all.any(
+        (e) => e.kind == ElementKind.usecase || e.kind == ElementKind.actor);
+    for (final e in all) {
+      e.kind ??= useCases ? ElementKind.actor : ElementKind.interface;
+    }
   }
 
   void _applyFilters(List<_Draft> all) {
@@ -724,6 +746,12 @@ LinkEnd? linkEnd(String? s, {required bool atStart}) => switch (s) {
       'x' => LinkEnd.cross,
       '(' || ')' => LinkEnd.socket,
       '(0' || '0)' => LinkEnd.ballAndSocket,
+      '}' || '{' => LinkEnd.many,
+      '||' => LinkEnd.one,
+      '|o' || 'o|' => LinkEnd.zeroOrOne,
+      '}o' || 'o{' => LinkEnd.zeroOrMany,
+      '}|' || '|{' => LinkEnd.oneOrMany,
+      '()' => null,
       _ => LinkEnd.halfArrow,
     };
 

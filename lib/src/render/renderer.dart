@@ -58,8 +58,8 @@ class Renderer {
           _drawCircle(canvas, shape);
         case SceneRoundedBox():
           _drawRoundedBox(canvas, shape);
-        case SceneCrowFoot():
-          _drawCrowFoot(canvas, shape);
+        case SceneSpot():
+          _drawSpot(canvas, shape);
       }
     }
   }
@@ -95,69 +95,27 @@ class Renderer {
     );
   }
 
-  void _drawCrowFoot(Canvas canvas, SceneCrowFoot c) {
-    final paint = Paint()
-      ..color = c.stroke
-      ..strokeWidth = c.strokeWidth
-      ..style = PaintingStyle.stroke;
-    final p = c.position;
-    final a = c.angle;
-    final cosA = math.cos(a);
-    final sinA = math.sin(a);
-    final perpCos = math.cos(a + math.pi / 2);
-    final perpSin = math.sin(a + math.pi / 2);
-    const tickOffset = 8.0;
-    const tickHalf = 5.0;
-    const circleOffset = 14.0;
-    const circleRadius = 3.5;
-    const crowLength = 9.0;
-    const crowSpread = 0.7;
-
-    void drawPerpTick(double along) {
-      final cx = p.dx + cosA * along;
-      final cy = p.dy + sinA * along;
-      canvas.drawLine(
-        Offset(cx + perpCos * tickHalf, cy + perpSin * tickHalf),
-        Offset(cx - perpCos * tickHalf, cy - perpSin * tickHalf),
-        paint,
-      );
-    }
-
-    void drawCircle(double along) {
-      final cx = p.dx + cosA * along;
-      final cy = p.dy + sinA * along;
-      final fillPaint = Paint()
-        ..color = const Color(0xFFFFFFFF)
-        ..style = PaintingStyle.fill;
-      canvas.drawCircle(Offset(cx, cy), circleRadius, fillPaint);
-      canvas.drawCircle(Offset(cx, cy), circleRadius, paint);
-    }
-
-    void drawCrow() {
-      final tip1x = p.dx + math.cos(a + crowSpread) * crowLength;
-      final tip1y = p.dy + math.sin(a + crowSpread) * crowLength;
-      final tip2x = p.dx + math.cos(a - crowSpread) * crowLength;
-      final tip2y = p.dy + math.sin(a - crowSpread) * crowLength;
-      final tip3x = p.dx + cosA * crowLength;
-      final tip3y = p.dy + sinA * crowLength;
-      canvas.drawLine(p, Offset(tip1x, tip1y), paint);
-      canvas.drawLine(p, Offset(tip2x, tip2y), paint);
-      canvas.drawLine(p, Offset(tip3x, tip3y), paint);
-    }
-
-    switch (c.kind) {
-      case CrowFoot.one:
-        drawPerpTick(tickOffset);
-      case CrowFoot.zeroOrOne:
-        drawPerpTick(tickOffset);
-        drawCircle(circleOffset);
-      case CrowFoot.zeroOrMany:
-        drawCircle(circleOffset);
-        drawCrow();
-      case CrowFoot.oneOrMany:
-        drawPerpTick(tickOffset);
-        drawCrow();
-    }
+  void _drawSpot(Canvas canvas, SceneSpot s) {
+    canvas
+      ..drawCircle(s.center, s.radius, Paint()..color = s.fill)
+      ..drawCircle(
+          s.center,
+          s.radius,
+          Paint()
+            ..color = s.stroke
+            ..style = PaintingStyle.stroke);
+    final letter = TextPainter(
+      text: TextSpan(
+          text: s.letter,
+          style: TextStyle(
+              color: const Color(0xFF000000),
+              fontSize: s.radius * 1.55,
+              fontWeight: FontWeight.bold,
+              fontFamily: fontFamily)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    letter.paint(
+        canvas, s.center - Offset(letter.width / 2, letter.height / 2));
   }
 
   void _drawDiamond(Canvas canvas, SceneDiamond d) {

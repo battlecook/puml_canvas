@@ -94,8 +94,7 @@ Scene wrapWithDecorations(
 
   final innerWidth = innerScene.size.width;
   final innerHeight = innerScene.size.height;
-  final totalWidth =
-      math.max(innerWidth, decorationWidth + _padding * 2);
+  final totalWidth = math.max(innerWidth, decorationWidth + _padding * 2);
   final innerOffsetX = 0.0;
   final shiftY = topDecorationHeight;
   final shiftedInnerBottom = shiftY + innerHeight;
@@ -119,8 +118,8 @@ Scene wrapWithDecorations(
   }
   if (dec.title != null) {
     final titleY = (dec.header != null
-            ? _padding + headerSize.height + _headerGap
-            : _padding);
+        ? _padding + headerSize.height + _headerGap
+        : _padding);
     shapes.add(SceneText(
       offset: Offset(
         (totalWidth - titleSize.width) / 2,
@@ -321,13 +320,13 @@ SceneShape translateShape(SceneShape shape, double dx, double dy) {
         strokeWidth: shape.strokeWidth,
         cornerRadius: shape.cornerRadius,
       );
-    case SceneCrowFoot():
-      return SceneCrowFoot(
-        position: shape.position.translate(dx, dy),
-        angle: shape.angle,
-        kind: shape.kind,
+    case SceneSpot():
+      return SceneSpot(
+        center: shape.center.translate(dx, dy),
+        radius: shape.radius,
+        letter: shape.letter,
+        fill: shape.fill,
         stroke: shape.stroke,
-        strokeWidth: shape.strokeWidth,
       );
     case SceneLine():
       return SceneLine(

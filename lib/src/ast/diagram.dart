@@ -564,33 +564,6 @@ class Group extends SequenceEvent {
   const Group({required this.kind, required this.branches, this.tabColor});
 }
 
-class ClassDiagram extends Diagram {
-  final List<ClassDecl> classes;
-  final List<Relationship> relationships;
-  final List<FreeNote> freeNotes;
-  @override
-  final DiagramDecorations decorations;
-
-  const ClassDiagram({
-    this.classes = const [],
-    this.relationships = const [],
-    this.freeNotes = const [],
-    this.decorations = const DiagramDecorations(),
-  });
-}
-
-class FreeNote {
-  final String alias;
-  final String text;
-  final String? attachedTo;
-
-  const FreeNote({
-    required this.alias,
-    required this.text,
-    this.attachedTo,
-  });
-}
-
 enum ClassKind {
   class_,
   abstractClass,
@@ -598,141 +571,84 @@ enum ClassKind {
   enum_,
   annotation,
   exception,
-  object_,
-  map_,
-  entity_,
-  record_,
-  circle,
-  diamond,
+  entity,
+  record,
   dataclass,
   metaclass,
   protocol,
-  stereotype_,
+  stereotype,
   struct,
 }
 
-enum CrowFoot { one, zeroOrOne, zeroOrMany, oneOrMany }
+enum Visibility {
+  public,
+  private,
+  protected,
+  packagePrivate,
 
-enum Visibility { public, private, protected, packagePrivate }
-
-enum DividerKind { solid, dashed, doubleLine }
-
-class ClassDecl {
-  final String name;
-  final ClassKind kind;
-  final List<ClassMember> members;
-  final String? instanceOf;
-  final String? stereotype;
-  final String? generics;
-
-  const ClassDecl({
-    required this.name,
-    this.kind = ClassKind.class_,
-    this.members = const [],
-    this.instanceOf,
-    this.stereotype,
-    this.generics,
-  });
+  /// `*` in front of the attribute of an entity.
+  mandatory,
 }
 
-sealed class ClassMember {
-  const ClassMember();
-}
-
-class Field extends ClassMember {
-  final Visibility visibility;
-  final bool isStatic;
-  final String name;
-  final String? type;
-  final bool required;
-  final String? stereotype;
-
-  const Field({
-    required this.name,
-    this.visibility = Visibility.public,
-    this.isStatic = false,
-    this.type,
-    this.required = false,
-    this.stereotype,
-  });
-}
-
-class Method extends ClassMember {
-  final Visibility visibility;
+/// One line in the body of a class, object or map.
+class ClassMember {
+  /// Text without modifiers and visibility.
+  final String text;
+  final Visibility? visibility;
   final bool isStatic;
   final bool isAbstract;
-  final String name;
-  final String? signature;
-  final String? returnType;
+  final bool isMethod;
 
-  const Method({
-    required this.name,
-    this.visibility = Visibility.public,
+  /// `--`, `..`, `==` or `__` when this line separates groups of members;
+  /// [text] is the title then.
+  final String? separator;
+
+  /// Right side of a `key => value` line in a map.
+  final String? value;
+
+  const ClassMember(
+    this.text, {
+    this.visibility,
     this.isStatic = false,
     this.isAbstract = false,
-    this.signature,
-    this.returnType,
+    this.isMethod = false,
+    this.separator,
+    this.value,
   });
 }
 
-class EnumValue extends ClassMember {
-  final String name;
-  const EnumValue(this.name);
-}
+/// What a class, object or map has beyond other elements.
+class Classifier {
+  final ClassKind kind;
+  final String? generics;
+  final Visibility? visibility;
+  final List<ClassMember> members;
 
-class MemberDivider extends ClassMember {
-  final DividerKind kind;
-  const MemberDivider(this.kind);
-}
+  /// Letter and colour of the spot when given by a stereotype.
+  final String? spot;
+  final Color? spotColor;
 
-class Attribute extends ClassMember {
-  final String name;
-  final String value;
-  final bool isMap;
+  final bool showSpot;
+  final bool showStereotypes;
+  final bool showFields;
+  final bool showMethods;
 
-  const Attribute({
-    required this.name,
-    required this.value,
-    this.isMap = false,
+  const Classifier({
+    this.kind = ClassKind.class_,
+    this.generics,
+    this.visibility,
+    this.members = const [],
+    this.spot,
+    this.spotColor,
+    this.showSpot = true,
+    this.showStereotypes = true,
+    this.showFields = true,
+    this.showMethods = true,
   });
-}
 
-enum RelationshipKind {
-  inheritance,
-  realization,
-  composition,
-  aggregation,
-  association,
-  directedAssociation,
-  dependency,
-  link,
-  squareLink,
-  crossLink,
-  bracketLink,
-  plusLink,
-  caretLink,
-}
-
-class Relationship {
-  final String from;
-  final String to;
-  final RelationshipKind kind;
-  final String? label;
-  final String? fromMultiplicity;
-  final String? toMultiplicity;
-  final CrowFoot? fromCrowFoot;
-  final CrowFoot? toCrowFoot;
-
-  const Relationship({
-    required this.from,
-    required this.to,
-    required this.kind,
-    this.label,
-    this.fromMultiplicity,
-    this.toMultiplicity,
-    this.fromCrowFoot,
-    this.toCrowFoot,
-  });
+  Iterable<ClassMember> get fields =>
+      members.where((m) => !m.isMethod && m.separator == null);
+  Iterable<ClassMember> get methods => members.where((m) => m.isMethod);
 }
 
 /// Shape of an element in a [DescriptionDiagram].
@@ -770,6 +686,21 @@ enum ElementKind {
   portOut,
   note,
   json,
+
+  // Class and object diagrams.
+  classifier,
+  object,
+  map,
+  diamond,
+
+  /// A state between the elements of a class or deployment diagram.
+  state,
+
+  /// Ball of a lollipop interface.
+  lollipop,
+
+  /// Point on a link where an association class starts.
+  point,
 
   // Legacy activity diagrams (`(*) --> "Action"`).
   start,
@@ -816,9 +747,15 @@ class DescriptionElement {
   /// Content of a `json` element: maps, lists, strings, numbers, booleans.
   final Object? data;
 
+  /// Set for classes, objects and maps.
+  final Classifier? classifier;
+
   /// Element a note belongs to, and the side it sits on.
   final String? attachedTo;
   final LinkDirection? side;
+
+  /// Member of the element that a note belongs to.
+  final String? attachedMember;
 
   const DescriptionElement({
     required this.id,
@@ -833,8 +770,10 @@ class DescriptionElement {
     this.hidden = false,
     this.sprite,
     this.data,
+    this.classifier,
     this.attachedTo,
     this.side,
+    this.attachedMember,
   });
 }
 
@@ -856,6 +795,13 @@ enum LinkEnd {
 
   /// `(`: the socket that receives a ball.
   socket,
+
+  /// Crow's feet.
+  many,
+  one,
+  zeroOrOne,
+  zeroOrMany,
+  oneOrMany,
 
   /// `0)`: a ball in its socket.
   ballAndSocket,
@@ -888,6 +834,17 @@ class DescriptionLink {
 
   /// Text of a `note on link`.
   final String? note;
+  final Color? noteColor;
+
+  /// Members of the elements where the link starts and ends.
+  final String? fromMember;
+  final String? toMember;
+
+  /// Icon in front of the label (`: -name`).
+  final Visibility? visibility;
+
+  /// Reading direction of the label: `: owns >` (true) or `: < owns`.
+  final bool? readsForward;
 
   const DescriptionLink({
     required this.from,
@@ -906,7 +863,36 @@ class DescriptionLink {
     this.direction = LinkDirection.down,
     this.length = 1,
     this.note,
+    this.noteColor,
+    this.fromMember,
+    this.toMember,
+    this.visibility,
+    this.readsForward,
   });
+
+  DescriptionLink withNote(String note, Color? color) => DescriptionLink(
+        from: from,
+        to: to,
+        fromEnd: fromEnd,
+        toEnd: toEnd,
+        middle: middle,
+        line: line,
+        thickness: thickness,
+        color: this.color,
+        textColor: textColor,
+        hidden: hidden,
+        label: label,
+        fromLabel: fromLabel,
+        toLabel: toLabel,
+        direction: direction,
+        length: length,
+        note: note,
+        noteColor: color,
+        fromMember: fromMember,
+        toMember: toMember,
+        visibility: visibility,
+        readsForward: readsForward,
+      );
 }
 
 /// A `sprite` drawn as rows of grey levels from 0 (clear) to 1 (dark).
@@ -915,7 +901,8 @@ class Sprite {
   const Sprite(this.rows);
 }
 
-/// Component, deployment, use case and legacy activity diagrams.
+/// Class, object, component, deployment, use case and legacy activity
+/// diagrams.
 class DescriptionDiagram extends Diagram {
   final List<DescriptionElement> elements;
   final List<DescriptionLink> links;

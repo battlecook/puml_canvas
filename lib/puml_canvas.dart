@@ -6,7 +6,6 @@ library;
 
 export 'src/ast/diagram.dart';
 export 'src/layout/activity_layout.dart';
-export 'src/layout/class_layout.dart';
 export 'src/layout/data_layout.dart';
 export 'src/layout/description_layout.dart';
 export 'src/layout/ebnf_layout.dart';

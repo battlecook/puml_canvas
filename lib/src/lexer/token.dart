@@ -6,6 +6,9 @@ enum TokenType {
 
   /// Body of a component, deployment, use case or legacy activity diagram.
   descriptionBody,
+
+  /// Whole text of a class, object or entity diagram.
+  classBody,
   endUml,
   startMindmap,
   endMindmap,

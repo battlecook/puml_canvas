@@ -27,6 +27,11 @@
   arrow ends and styles, notes on elements and links, sprites, `json`
   elements, `hide` / `remove` / `restore`, business variants, actor styles,
   inline colours, stereotype skinparams and `<style>`.
+- Class, object and ER diagrams: compartments, icons and spots as in
+  PlantUML, all kinds of classes, generics, nested packages by name and
+  `set separator`, `map` rows with links, association classes, lollipops,
+  links and notes on members, notes on links, `hide` / `show` of members,
+  stereotype skinparams, and elements of other diagrams beside classes.
 - Legacy activity diagrams (`(*) --> "A"`) with branches, synchronisation
   bars, partitions and `{{salt}}` blocks inside labels.
 - Sequence diagrams: participant stereotypes and labels on `...delays...`.
@@ -43,6 +48,12 @@
   `DescriptionElement` and `DescriptionLink`; `UseCaseLayout` and
   `ComponentLayout` by `DescriptionLayout`. Aliases keep their blanks
   (`:Main Admin:` is `Main Admin`, not `MainAdmin`).
+- **Breaking:** `ClassDiagram`, `ClassDecl`, `Relationship`, `FreeNote`,
+  the old member classes and `ClassLayout` are gone. Class, object and ER
+  diagrams parse to a `DescriptionDiagram`, too; what is special about a
+  class is in `DescriptionElement.classifier`. `SceneCrowFoot` is gone and
+  `SceneSpot` is new.
+- `remove` takes elements out of class diagrams; it used to be ignored.
 - These diagrams use a new layered layout with nested containers.
 - `:Name:` makes a use case diagram, as in PlantUML; it used to declare a
   sequence participant.

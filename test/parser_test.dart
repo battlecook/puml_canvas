@@ -3270,19 +3270,19 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
   });
 
   group('class diagram', () {
-    ClassDiagram parseClass(String src) {
+    DescriptionDiagram parseClass(String src) {
       final tokens = Lexer().tokenize(src);
       final d = Parser().parse(tokens);
-      return d as ClassDiagram;
+      return d as DescriptionDiagram;
     }
 
     test('parses a single empty class', () {
       final d = parseClass('@startuml\nclass Foo\n@enduml\n');
-      expect(d.classes, hasLength(1));
-      expect(d.classes.single.name, 'Foo');
-      expect(d.classes.single.kind, ClassKind.class_);
-      expect(d.classes.single.members, isEmpty);
-      expect(d.relationships, isEmpty);
+      expect(d.nodes, hasLength(1));
+      expect(d.nodes.single.id, 'Foo');
+      expect(d.nodes.single.classifier!.kind, ClassKind.class_);
+      expect(d.nodes.single.classifier!.members, isEmpty);
+      expect(d.relations, isEmpty);
     });
 
     test('parses class with fields and methods', () {
@@ -3294,23 +3294,22 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  +sleep(): void\n'
           '}\n'
           '@enduml\n');
-      expect(d.classes, hasLength(1));
-      final c = d.classes.single;
-      expect(c.members, hasLength(4));
-      final f1 = c.members[0] as Field;
-      expect(f1.name, 'name');
-      expect(f1.type, 'String');
+      expect(d.nodes, hasLength(1));
+      final c = d.nodes.single;
+      expect(c.classifier!.members, hasLength(4));
+      final f1 = c.classifier!.members[0];
+      expect(f1.text, 'name: String');
+      expect(f1.isMethod, isFalse);
       expect(f1.visibility, Visibility.public);
-      final f2 = c.members[1] as Field;
+      final f2 = c.classifier!.members[1];
       expect(f2.visibility, Visibility.private);
-      expect(f2.name, 'age');
-      expect(f2.type, 'int');
-      final m1 = c.members[2] as Method;
-      expect(m1.name, 'eat');
+      expect(f2.text, 'age: int');
+      final m1 = c.classifier!.members[2];
+      expect(m1.text, 'eat()');
+      expect(m1.isMethod, isTrue);
       expect(m1.visibility, Visibility.public);
-      final m2 = c.members[3] as Method;
-      expect(m2.name, 'sleep');
-      expect(m2.returnType, 'void');
+      final m2 = c.classifier!.members[3];
+      expect(m2.text, 'sleep(): void');
     });
 
     test('parses protected and package-private visibilities', () {
@@ -3320,9 +3319,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  ~pkgPrivate: int\n'
           '}\n'
           '@enduml\n');
-      final members = d.classes.single.members;
-      expect((members[0] as Field).visibility, Visibility.protected);
-      expect((members[1] as Field).visibility, Visibility.packagePrivate);
+      final members = d.nodes.single.classifier!.members;
+      expect(members[0].visibility, Visibility.protected);
+      expect(members[1].visibility, Visibility.packagePrivate);
     });
 
     test('captures every visibility prefix per member kind', () {
@@ -3338,19 +3337,19 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '+method2()\n'
           '}\n'
           '@enduml\n');
-      final members = d.classes.single.members;
+      final members = d.nodes.single.classifier!.members;
       expect(members, hasLength(4));
-      final f1 = members[0] as Field;
-      expect(f1.name, 'field1');
+      final f1 = members[0];
+      expect(f1.text, 'field1');
       expect(f1.visibility, Visibility.private);
-      final f2 = members[1] as Field;
-      expect(f2.name, 'field2');
+      final f2 = members[1];
+      expect(f2.text, 'field2');
       expect(f2.visibility, Visibility.protected);
-      final m1 = members[2] as Method;
-      expect(m1.name, 'method1');
+      final m1 = members[2];
+      expect(m1.text, 'method1()');
       expect(m1.visibility, Visibility.packagePrivate);
-      final m2 = members[3] as Method;
-      expect(m2.name, 'method2');
+      final m2 = members[3];
+      expect(m2.text, 'method2()');
       expect(m2.visibility, Visibility.public);
     });
 
@@ -3361,13 +3360,13 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  {abstract} +area(): double\n'
           '}\n'
           '@enduml\n');
-      final c = d.classes.single;
-      expect(c.kind, ClassKind.abstractClass);
-      final f = c.members[0] as Field;
+      final c = d.nodes.single;
+      expect(c.classifier!.kind, ClassKind.abstractClass);
+      final f = c.classifier!.members[0];
       expect(f.isStatic, isTrue);
-      final m = c.members[1] as Method;
+      final m = c.classifier!.members[1];
       expect(m.isAbstract, isTrue);
-      expect(m.returnType, 'double');
+      expect(m.text, 'area(): double');
     });
 
     test('parses interface', () {
@@ -3376,9 +3375,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  +draw()\n'
           '}\n'
           '@enduml\n');
-      final c = d.classes.single;
-      expect(c.kind, ClassKind.interface);
-      expect(c.name, 'Drawable');
+      final c = d.nodes.single;
+      expect(c.classifier!.kind, ClassKind.interface);
+      expect(c.id, 'Drawable');
     });
 
     test('parses enum with values', () {
@@ -3389,11 +3388,11 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  BLUE\n'
           '}\n'
           '@enduml\n');
-      final c = d.classes.single;
-      expect(c.kind, ClassKind.enum_);
-      expect(c.members, hasLength(3));
-      expect((c.members[0] as EnumValue).name, 'RED');
-      expect((c.members[2] as EnumValue).name, 'BLUE');
+      final c = d.nodes.single;
+      expect(c.classifier!.kind, ClassKind.enum_);
+      expect(c.classifier!.members, hasLength(3));
+      expect(c.classifier!.members[0].text, 'RED');
+      expect(c.classifier!.members[2].text, 'BLUE');
     });
 
     test('parses member divider lines', () {
@@ -3408,10 +3407,10 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  +d\n'
           '}\n'
           '@enduml\n');
-      final members = d.classes.single.members;
-      expect((members[1] as MemberDivider).kind, DividerKind.solid);
-      expect((members[3] as MemberDivider).kind, DividerKind.dashed);
-      expect((members[5] as MemberDivider).kind, DividerKind.doubleLine);
+      final members = d.nodes.single.classifier!.members;
+      expect(members[1].separator, '--');
+      expect(members[3].separator, '..');
+      expect(members[5].separator, '==');
     });
 
     test('parses inheritance relationship A <|-- B', () {
@@ -3420,10 +3419,11 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'class B\n'
           'A <|-- B\n'
           '@enduml\n');
-      final r = d.relationships.single;
+      final r = d.relations.single;
       expect(r.from, 'A');
       expect(r.to, 'B');
-      expect(r.kind, RelationshipKind.inheritance);
+      expect(r.fromEnd, LinkEnd.triangle);
+      expect(r.line, LinkLine.solid);
     });
 
     test('parses realization A <|.. B', () {
@@ -3432,7 +3432,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'class B\n'
           'A <|.. B\n'
           '@enduml\n');
-      expect(d.relationships.single.kind, RelationshipKind.realization);
+      expect(d.relations.single.fromEnd, LinkEnd.triangle);
+      expect(d.relations.single.line, LinkLine.dashed);
     });
 
     test('parses composition A *-- B', () {
@@ -3441,7 +3442,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'class B\n'
           'A *-- B\n'
           '@enduml\n');
-      expect(d.relationships.single.kind, RelationshipKind.composition);
+      expect(d.relations.single.fromEnd, LinkEnd.diamond);
+      expect(d.relations.single.line, LinkLine.solid);
     });
 
     test('parses aggregation A o-- B', () {
@@ -3450,7 +3452,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'class B\n'
           'A o-- B\n'
           '@enduml\n');
-      expect(d.relationships.single.kind, RelationshipKind.aggregation);
+      expect(d.relations.single.fromEnd, LinkEnd.openDiamond);
+      expect(d.relations.single.line, LinkLine.solid);
     });
 
     test('parses directed association A --> B', () {
@@ -3459,7 +3462,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'class B\n'
           'A --> B\n'
           '@enduml\n');
-      expect(d.relationships.single.kind, RelationshipKind.directedAssociation);
+      expect(d.relations.single.toEnd, LinkEnd.arrow);
+      expect(d.relations.single.line, LinkLine.solid);
     });
 
     test('parses association A -- B', () {
@@ -3468,7 +3472,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'class B\n'
           'A -- B\n'
           '@enduml\n');
-      expect(d.relationships.single.kind, RelationshipKind.association);
+      expect(d.relations.single.fromEnd, isNull);
+      expect(d.relations.single.toEnd, isNull);
+      expect(d.relations.single.line, LinkLine.solid);
     });
 
     test('parses dependency A ..> B', () {
@@ -3477,7 +3483,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'class B\n'
           'A ..> B\n'
           '@enduml\n');
-      expect(d.relationships.single.kind, RelationshipKind.dependency);
+      expect(d.relations.single.toEnd, LinkEnd.arrow);
+      expect(d.relations.single.line, LinkLine.dashed);
     });
 
     test('parses link A .. B', () {
@@ -3486,19 +3493,22 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'class B\n'
           'A .. B\n'
           '@enduml\n');
-      expect(d.relationships.single.kind, RelationshipKind.link);
+      expect(d.relations.single.fromEnd, isNull);
+      expect(d.relations.single.toEnd, isNull);
+      expect(d.relations.single.line, LinkLine.dashed);
     });
 
-    test('reversed inheritance A --|> B reverses ends', () {
+    test('parses inheritance A --|> B with the triangle at the end', () {
       final d = parseClass('@startuml\n'
           'class A\n'
           'class B\n'
           'A --|> B\n'
           '@enduml\n');
-      final r = d.relationships.single;
-      expect(r.kind, RelationshipKind.inheritance);
-      expect(r.from, 'B');
-      expect(r.to, 'A');
+      final r = d.relations.single;
+      expect(r.from, 'A');
+      expect(r.to, 'B');
+      expect(r.fromEnd, isNull);
+      expect(r.toEnd, LinkEnd.triangle);
     });
 
     test('parses multiplicities and label', () {
@@ -3507,10 +3517,11 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'class Leg\n'
           'Animal "1" *-- "*" Leg : has\n'
           '@enduml\n');
-      final r = d.relationships.single;
-      expect(r.kind, RelationshipKind.composition);
-      expect(r.fromMultiplicity, '1');
-      expect(r.toMultiplicity, '*');
+      final r = d.relations.single;
+      expect(r.fromEnd, LinkEnd.diamond);
+      expect(r.line, LinkLine.solid);
+      expect(r.fromLabel, '1');
+      expect(r.toLabel, '*');
       expect(r.label, 'has');
     });
 
@@ -3518,22 +3529,22 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       final d = parseClass('@startuml\n'
           'class Order <<Aggregate>>\n'
           '@enduml\n');
-      expect(d.classes.single.stereotype, 'Aggregate');
+      expect(d.nodes.single.stereotypes, ['Aggregate']);
     });
 
     test('parses class with generics on header', () {
       final d = parseClass('@startuml\n'
           'class AggregateRoot<ID>\n'
           '@enduml\n');
-      expect(d.classes.single.generics, 'ID');
+      expect(d.nodes.single.classifier!.generics, 'ID');
     });
 
     test('parses nested generics in interface header', () {
       final d = parseClass('@startuml\n'
           'interface Repository<T extends AggregateRoot<ID>, ID>\n'
           '@enduml\n');
-      expect(d.classes.single.kind, ClassKind.interface);
-      expect(d.classes.single.generics,
+      expect(d.nodes.single.classifier!.kind, ClassKind.interface);
+      expect(d.nodes.single.classifier!.generics,
           'T extends AggregateRoot<ID>, ID');
     });
 
@@ -3544,8 +3555,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  currency: Currency\n'
           '}\n'
           '@enduml\n');
-      expect(d.classes.single.kind, ClassKind.record_);
-      expect(d.classes.single.members, hasLength(2));
+      expect(d.nodes.single.classifier!.kind, ClassKind.record);
+      expect(d.nodes.single.classifier!.members, hasLength(2));
     });
 
     test('silently consumes hide directives', () {
@@ -3554,7 +3565,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'hide circle\n'
           'class Foo\n'
           '@enduml\n');
-      expect(d.classes, hasLength(1));
+      expect(d.nodes, hasLength(1));
     });
 
     test('parses free note with alias', () {
@@ -3563,12 +3574,12 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'note "hello" as N1\n'
           'N1 .. Foo\n'
           '@enduml\n');
-      expect(d.freeNotes, hasLength(1));
-      expect(d.freeNotes.single.alias, 'N1');
-      expect(d.freeNotes.single.text, 'hello');
-      expect(d.freeNotes.single.attachedTo, isNull);
-      expect(d.relationships.single.from, 'N1');
-      expect(d.relationships.single.to, 'Foo');
+      expect(d.notes, hasLength(1));
+      expect(d.notes.single.id, 'N1');
+      expect(d.notes.single.label, 'hello');
+      expect(d.notes.single.attachedTo, isNull);
+      expect(d.noteConnections.single.from, 'N1');
+      expect(d.noteConnections.single.to, 'Foo');
     });
 
     test('parses multi-line note attached to a class', () {
@@ -3579,19 +3590,19 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  invariant 2\n'
           'end note\n'
           '@enduml\n');
-      expect(d.freeNotes, hasLength(1));
-      expect(d.freeNotes.single.attachedTo, 'Order');
-      expect(d.freeNotes.single.text, contains('invariant 1'));
+      expect(d.notes, hasLength(1));
+      expect(d.notes.single.attachedTo, 'Order');
+      expect(d.notes.single.label, contains('invariant 1'));
     });
 
-    test('package wrapper flattens its body into the class diagram', () {
+    test('package contains its classes', () {
       final d = parseClass('@startuml\n'
           'package "domain" <<Layer>> {\n'
           '  class Foo\n'
           '  class Bar\n'
           '}\n'
           '@enduml\n');
-      expect(d.classes.map((c) => c.name), ['Foo', 'Bar']);
+      expect(d.nodes.map((c) => c.id), ['Foo', 'Bar']);
     });
 
     test('drops generics on relationship endpoints', () {
@@ -3600,10 +3611,11 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'class OrderRepository\n'
           'Repository<T> <|.. OrderRepository\n'
           '@enduml\n');
-      final r = d.relationships.single;
+      final r = d.relations.single;
       expect(r.from, 'Repository');
       expect(r.to, 'OrderRepository');
-      expect(r.kind, RelationshipKind.realization);
+      expect(r.fromEnd, LinkEnd.triangle);
+      expect(r.line, LinkLine.dashed);
     });
 
     test('accepts extensive element-type matrix (source 31)', () {
@@ -3612,13 +3624,13 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'abstract abstract\n'
           'abstract class "abstract class"\n'
           'annotation annotation\n'
-          'circle circle ()\n'
-          'circle_short_form\n'
+          'circle circle\n'
+          '() circle_short_form\n'
           'class class\n'
           'class class_stereo <<stereotype>>\n'
           'dataclass dataclass\n'
-          'diamond diamond <>\n'
-          'diamond_short_form\n'
+          'diamond diamond\n'
+          '<> diamond_short_form\n'
           'entity entity\n'
           'enum enum\n'
           'exception exception\n'
@@ -3629,7 +3641,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'stereotype stereotype\n'
           'struct struct\n'
           '@enduml\n');
-      expect(d.classes.length, greaterThanOrEqualTo(15));
+      expect(d.nodes.length, greaterThanOrEqualTo(15));
     });
 
     test('accepts label text containing < and > (source 32)', () {
@@ -3639,9 +3651,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'Car *- Wheel : have 4 >\n'
           'Car -- Person : < owns\n'
           '@enduml\n');
-      expect(d.relationships, hasLength(3));
+      expect(d.relations, hasLength(3));
       // All labels are preserved (or at least the rels parse).
-      expect(d.classes.map((c) => c.name),
+      expect(d.nodes.map((c) => c.id),
           containsAll(['Car', 'Driver', 'Wheel', 'Person']));
     });
 
@@ -3651,10 +3663,11 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'class class2 as "It works this way too"\n'
           'class2 *-- "foo/dummy" : use\n'
           '@enduml\n');
-      expect(d.classes.length, greaterThanOrEqualTo(2));
-      expect(d.relationships, hasLength(1));
-      final r = d.relationships.single;
-      expect(r.kind, RelationshipKind.composition);
+      expect(d.nodes.length, greaterThanOrEqualTo(2));
+      expect(d.relations, hasLength(1));
+      final r = d.relations.single;
+      expect(r.fromEnd, LinkEnd.diamond);
+      expect(r.line, LinkLine.solid);
       expect(r.label, 'use');
     });
 
@@ -3662,12 +3675,13 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       final d = parseClass('@startuml\n'
           'class \$C1\n'
           'class \$C2\n'
-          '\$C2 class "\$C2" as dollarC2\n'
+          'class "\$C2" as dollarC2\n'
           'remove \$C1\n'
           'remove \$C2\n'
           'remove dollarC2\n'
           '@enduml\n');
-      expect(d.classes.map((c) => c.name), containsAll([r'$C1', r'$C2']));
+      // `$` selects by tag, so only the class with an alias goes.
+      expect(d.nodes.map((c) => c.id), [r'$C1', r'$C2']);
     });
 
     test('accepts inline `ClassName : member` declarations (source 35)', () {
@@ -3677,9 +3691,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'ArrayList : Object[] elementData\n'
           'ArrayList : size()\n'
           '@enduml\n');
-      expect(d.classes.map((c) => c.name),
+      expect(d.nodes.map((c) => c.id),
           containsAll(['Object', 'ArrayList']));
-      expect(d.relationships, hasLength(1));
+      expect(d.relations, hasLength(1));
     });
 
     test('accepts visibility prefix on class keyword (source 36)', () {
@@ -3689,7 +3703,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '~class "package private Class" { }\n'
           '+class "public Class" { }\n'
           '@enduml\n');
-      expect(d.classes, hasLength(4));
+      expect(d.nodes, hasLength(4));
     });
 
     test('accepts notes (stereotype + attachments) (source 37)', () {
@@ -3700,7 +3714,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'note top of Foo : top note\n'
           'note "freenote" as N1\n'
           '@enduml\n');
-      expect(d.classes.any((c) => c.name == 'Foo'), isTrue);
+      expect(d.nodes.any((c) => c.id == 'Foo'), isTrue);
     });
 
     test('accepts multi-line notes with HTML (source 38)', () {
@@ -3714,7 +3728,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  <b>free</b> note\n'
           'end note\n'
           '@enduml\n');
-      expect(d.classes.any((c) => c.name == 'Foo'), isTrue);
+      expect(d.nodes.any((c) => c.id == 'Foo'), isTrue);
     });
 
     test('accepts class notes with punctuation in multi-line bodies', () {
@@ -3736,22 +3750,20 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  And this is hosted by <img:https://plantuml.com/sourceforge.jpg>\n'
           'end note\n'
           '@enduml\n');
-      expect(d.classes.any((c) => c.name == 'Foo'), isTrue);
+      expect(d.nodes.any((c) => c.id == 'Foo'), isTrue);
       // The verbatim sample contains three notes: one inline `note left:`,
       // one multi-line `note top of Foo`, and one free-standing
-      // `note as N1`. The target-less `note left:` form is consumed
-      // gracefully without producing a FreeNote, so we assert the two
-      // multi-line notes are captured here.
-      expect(d.freeNotes, hasLength(2));
+      // `note as N1`.
+      expect(d.notes, hasLength(3));
       expect(
-          d.freeNotes.any(
-              (n) => n.alias == 'N1' && n.text.contains('several')),
+          d.notes.any(
+              (n) => n.id == 'N1' && n.label.contains('several')),
           isTrue);
       expect(
-          d.freeNotes.any((n) =>
+          d.notes.any((n) =>
               n.attachedTo == 'Foo' &&
-              n.text.contains('extends') &&
-              n.text.contains('one.')),
+              n.label.contains('extends') &&
+              n.label.contains('one.')),
           isTrue);
     });
 
@@ -3764,7 +3776,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'note right of A::counter : a note for counter\n'
           'note right of A::start : a note for start\n'
           '@enduml\n');
-      expect(d.classes.any((c) => c.name == 'A'), isTrue);
+      expect(d.nodes.any((c) => c.id == 'A'), isTrue);
     });
 
     test('accepts notes on quoted member signature (source 40)', () {
@@ -3774,14 +3786,10 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '}\n'
           'note right of A::"start(int timeoutms)" : a note\n'
           '@enduml\n');
-      expect(d.classes.any((c) => c.name == 'A'), isTrue);
+      expect(d.nodes.any((c) => c.id == 'A'), isTrue);
     });
 
     test('accepts notes on links (source 41)', () {
-      // Notes on links (`note on link …`, `note right on link …`) are
-      // consumed gracefully so the surrounding diagram parses without error.
-      // Visual rendering of the note-on-link attachment is deferred — we
-      // only assert the diagram parses with at least the first relationship.
       final d = parseClass('@startuml\n'
           'class Dummy\n'
           'Dummy --> Foo : A link\n'
@@ -3791,7 +3799,10 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  this is my note on right link and in blue\n'
           'end note\n'
           '@enduml\n');
-      expect(d.relationships.length, greaterThanOrEqualTo(1));
+      expect(d.relations.map((r) => r.note), [
+        'note that is red',
+        'this is my note on right link and in blue',
+      ]);
     });
 
     test('accepts hide/show member control (source 42)', () {
@@ -3804,7 +3815,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'show Dummy1 methods\n'
           'show <<Serializable>> fields\n'
           '@enduml\n');
-      expect(d.classes, hasLength(3));
+      expect(d.nodes, hasLength(3));
     });
 
     test('accepts `remove X` directive (source 43)', () {
@@ -3814,8 +3825,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'Foo2 *-- Foo1\n'
           'remove Foo2\n'
           '@enduml\n');
-      expect(d.classes.map((c) => c.name), containsAll(['Foo1', 'Foo2']));
-      expect(d.relationships, hasLength(1));
+      expect(d.nodes.map((c) => c.id), ['Foo1']);
+      expect(d.relations, isEmpty);
     });
 
     test('accepts `\$tag` suffix on declarations (source 44)', () {
@@ -3825,9 +3836,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'interface I1 \$tag13\n'
           'C1 -- I1\n'
           '@enduml\n');
-      expect(d.classes.map((c) => c.name),
+      expect(d.nodes.map((c) => c.id),
           containsAll(['C1', 'E1', 'I1']));
-      expect(d.relationships, hasLength(1));
+      expect(d.relations, hasLength(1));
     });
 
     test('accepts `hide \$tag` (source 45)', () {
@@ -3838,7 +3849,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'C1 -- I1\n'
           'hide \$tag13\n'
           '@enduml\n');
-      expect(d.classes.length, greaterThanOrEqualTo(3));
+      expect(d.nodes.where((c) => c.hidden).map((c) => c.id), ['C1', 'I1']);
     });
 
     test('accepts `remove \$tag` (source 46)', () {
@@ -3849,7 +3860,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'C1 -- I1\n'
           'remove \$tag13\n'
           '@enduml\n');
-      expect(d.classes.length, greaterThanOrEqualTo(3));
+      expect(d.nodes.map((c) => c.id), ['E1']);
     });
 
     test('accepts multi-`\$tag` suffix + `restore \$tag` (source 47)', () {
@@ -3861,7 +3872,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'remove \$tag13\n'
           'restore \$tag1\n'
           '@enduml\n');
-      expect(d.classes.length, greaterThanOrEqualTo(3));
+      expect(d.nodes.map((c) => c.id), ['C1', 'E1']);
     });
 
     test('accepts `remove *` wildcard selector (source 48)', () {
@@ -3873,7 +3884,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'remove *\n'
           'restore \$tag1\n'
           '@enduml\n');
-      expect(d.classes.length, greaterThanOrEqualTo(3));
+      expect(d.nodes.map((c) => c.id), ['C1']);
     });
 
     test('accepts `hide @unlinked` selector (source 49)', () {
@@ -3884,7 +3895,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'C1 -- C2\n'
           'hide @unlinked\n'
           '@enduml\n');
-      expect(d.classes.map((c) => c.name),
+      expect(d.nodes.map((c) => c.id),
           containsAll(['C1', 'C2', 'C3']));
     });
 
@@ -3896,8 +3907,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'C1 -- C2\n'
           'remove @unlinked\n'
           '@enduml\n');
-      expect(d.classes.map((c) => c.name),
-          containsAll(['C1', 'C2', 'C3']));
+      expect(d.nodes.map((c) => c.id),
+          ['C1', 'C2']);
     });
 
     test('accepts gradient colors on class and package (source 69)', () {
@@ -3912,33 +3923,32 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  class Dummy\n'
           '}\n'
           '@enduml\n');
-      expect(d.classes.map((c) => c.name), containsAll(['Foo', 'Dummy']));
+      expect(d.nodes.map((c) => c.id), containsAll(['Foo', 'Dummy']));
     });
   });
 
   group('object diagram', () {
-    ClassDiagram parseObject(String src) {
+    DescriptionDiagram parseObject(String src) {
       final tokens = Lexer().tokenize(src);
       final d = Parser().parse(tokens);
-      return d as ClassDiagram;
+      return d as DescriptionDiagram;
     }
 
     test('parses a single bare object header', () {
       final d = parseObject('@startuml\nobject alice\n@enduml\n');
-      expect(d.classes, hasLength(1));
-      final c = d.classes.single;
-      expect(c.name, 'alice');
-      expect(c.kind, ClassKind.object_);
-      expect(c.instanceOf, isNull);
-      expect(c.members, isEmpty);
+      expect(d.nodes, hasLength(1));
+      final c = d.nodes.single;
+      expect(c.id, 'alice');
+      expect(c.kind, ElementKind.object);
+      expect(c.classifier!.members, isEmpty);
     });
 
     test('parses typed instance "object alice : Person"', () {
       final d = parseObject('@startuml\nobject alice : Person\n@enduml\n');
-      final c = d.classes.single;
-      expect(c.kind, ClassKind.object_);
-      expect(c.name, 'alice');
-      expect(c.instanceOf, 'Person');
+      final c = d.nodes.single;
+      expect(c.kind, ElementKind.object);
+      expect(c.id, 'alice');
+      expect(c.label, 'alice : Person');
     });
 
     test('parses object body with attribute assignments', () {
@@ -3948,15 +3958,13 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  age = 30\n'
           '}\n'
           '@enduml\n');
-      final members = d.classes.single.members;
+      final members = d.nodes.single.classifier!.members;
       expect(members, hasLength(2));
-      final a1 = members[0] as Attribute;
-      expect(a1.name, 'name');
-      expect(a1.value, 'Alice');
-      expect(a1.isMap, isFalse);
-      final a2 = members[1] as Attribute;
-      expect(a2.name, 'age');
-      expect(a2.value, '30');
+      final a1 = members[0];
+      expect(a1.text, 'name = "Alice"');
+      expect(a1.value, isNull);
+      final a2 = members[1];
+      expect(a2.text, 'age = 30');
     });
 
     test('parses map with key => value entries', () {
@@ -3966,17 +3974,15 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  port => "8080"\n'
           '}\n'
           '@enduml\n');
-      final c = d.classes.single;
-      expect(c.kind, ClassKind.map_);
-      expect(c.name, 'config');
-      final a1 = c.members[0] as Attribute;
-      expect(a1.isMap, isTrue);
-      expect(a1.name, 'host');
-      expect(a1.value, 'localhost');
-      final a2 = c.members[1] as Attribute;
-      expect(a2.isMap, isTrue);
-      expect(a2.name, 'port');
-      expect(a2.value, '8080');
+      final c = d.nodes.single;
+      expect(c.kind, ElementKind.map);
+      expect(c.id, 'config');
+      final a1 = c.classifier!.members[0];
+      expect(a1.text, 'host');
+      expect(a1.value, '"localhost"');
+      final a2 = c.classifier!.members[1];
+      expect(a2.text, 'port');
+      expect(a2.value, '"8080"');
     });
 
     test('parses relationships between objects', () {
@@ -3985,20 +3991,21 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'object bob\n'
           'alice --> bob : knows\n'
           '@enduml\n');
-      expect(d.classes, hasLength(2));
-      final r = d.relationships.single;
+      expect(d.nodes, hasLength(2));
+      final r = d.relations.single;
       expect(r.from, 'alice');
       expect(r.to, 'bob');
-      expect(r.kind, RelationshipKind.directedAssociation);
+      expect(r.toEnd, LinkEnd.arrow);
+      expect(r.line, LinkLine.solid);
       expect(r.label, 'knows');
     });
   });
 
   group('ER diagram', () {
-    ClassDiagram parseEr(String src) {
+    DescriptionDiagram parseEr(String src) {
       final tokens = Lexer().tokenize(src);
       final d = Parser().parse(tokens);
-      return d as ClassDiagram;
+      return d as DescriptionDiagram;
     }
 
     test('parses entity with members', () {
@@ -4008,14 +4015,13 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  name : varchar\n'
           '}\n'
           '@enduml\n');
-      expect(d.classes, hasLength(1));
-      final c = d.classes.single;
-      expect(c.kind, ClassKind.entity_);
-      expect(c.name, 'Customer');
-      expect(c.members, hasLength(2));
-      final f = c.members[0] as Field;
-      expect(f.name, 'id');
-      expect(f.type, 'int');
+      expect(d.nodes, hasLength(1));
+      final c = d.nodes.single;
+      expect(c.classifier!.kind, ClassKind.entity);
+      expect(c.id, 'Customer');
+      expect(c.classifier!.members, hasLength(2));
+      final f = c.classifier!.members[0];
+      expect(f.text, 'id : int');
     });
 
     test('parses required field with leading "*"', () {
@@ -4024,10 +4030,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  * id : int\n'
           '}\n'
           '@enduml\n');
-      final f = d.classes.single.members.single as Field;
-      expect(f.required, isTrue);
-      expect(f.name, 'id');
-      expect(f.type, 'int');
+      final f = d.nodes.single.classifier!.members.single;
+      expect(f.visibility, Visibility.mandatory);
+      expect(f.text, 'id : int');
     });
 
     test('parses trailing <<PK>> stereotype', () {
@@ -4037,14 +4042,12 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  * ref : int <<FK>>\n'
           '}\n'
           '@enduml\n');
-      final members = d.classes.single.members;
-      final pk = members[0] as Field;
-      expect(pk.required, isTrue);
-      expect(pk.name, 'id');
-      expect(pk.type, 'int');
-      expect(pk.stereotype, 'PK');
-      final fk = members[1] as Field;
-      expect(fk.stereotype, 'FK');
+      final members = d.nodes.single.classifier!.members;
+      final pk = members[0];
+      expect(pk.visibility, Visibility.mandatory);
+      expect(pk.text, 'id : int «PK»');
+      final fk = members[1];
+      expect(fk.text, 'ref : int «FK»');
     });
 
     test('parses member divider inside entity body', () {
@@ -4055,9 +4058,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  name : varchar\n'
           '}\n'
           '@enduml\n');
-      final members = d.classes.single.members;
+      final members = d.nodes.single.classifier!.members;
       expect(members, hasLength(3));
-      expect((members[1] as MemberDivider).kind, DividerKind.solid);
+      expect(members[1].separator, '--');
     });
 
     test('parses one-to-one crow\'s foot ||--||', () {
@@ -4066,11 +4069,11 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'entity B {\n  y : int\n}\n'
           'A ||--|| B\n'
           '@enduml\n');
-      final r = d.relationships.single;
+      final r = d.relations.single;
       expect(r.from, 'A');
       expect(r.to, 'B');
-      expect(r.fromCrowFoot, CrowFoot.one);
-      expect(r.toCrowFoot, CrowFoot.one);
+      expect(r.fromEnd, LinkEnd.one);
+      expect(r.toEnd, LinkEnd.one);
     });
 
     test('parses one-to-zero-or-one ||--o|', () {
@@ -4079,9 +4082,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'entity B {\n  y : int\n}\n'
           'A ||--o| B\n'
           '@enduml\n');
-      final r = d.relationships.single;
-      expect(r.fromCrowFoot, CrowFoot.one);
-      expect(r.toCrowFoot, CrowFoot.zeroOrOne);
+      final r = d.relations.single;
+      expect(r.fromEnd, LinkEnd.one);
+      expect(r.toEnd, LinkEnd.zeroOrOne);
     });
 
     test('parses one-to-zero-or-many ||--o{', () {
@@ -4090,9 +4093,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'entity B {\n  y : int\n}\n'
           'A ||--o{ B\n'
           '@enduml\n');
-      final r = d.relationships.single;
-      expect(r.fromCrowFoot, CrowFoot.one);
-      expect(r.toCrowFoot, CrowFoot.zeroOrMany);
+      final r = d.relations.single;
+      expect(r.fromEnd, LinkEnd.one);
+      expect(r.toEnd, LinkEnd.zeroOrMany);
     });
 
     test('parses one-to-one-or-many ||--|{', () {
@@ -4101,9 +4104,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'entity B {\n  y : int\n}\n'
           'A ||--|{ B\n'
           '@enduml\n');
-      final r = d.relationships.single;
-      expect(r.fromCrowFoot, CrowFoot.one);
-      expect(r.toCrowFoot, CrowFoot.oneOrMany);
+      final r = d.relations.single;
+      expect(r.fromEnd, LinkEnd.one);
+      expect(r.toEnd, LinkEnd.oneOrMany);
     });
 
     test('parses zero-or-many-to-one }o--||', () {
@@ -4112,9 +4115,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'entity B {\n  y : int\n}\n'
           'A }o--|| B\n'
           '@enduml\n');
-      final r = d.relationships.single;
-      expect(r.fromCrowFoot, CrowFoot.zeroOrMany);
-      expect(r.toCrowFoot, CrowFoot.one);
+      final r = d.relations.single;
+      expect(r.fromEnd, LinkEnd.zeroOrMany);
+      expect(r.toEnd, LinkEnd.one);
     });
 
     test('parses full Customer / Order / LineItem example', () {
@@ -4135,15 +4138,15 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'Customer ||--o{ Order\n'
           'Order ||--|{ LineItem\n'
           '@enduml\n');
-      expect(d.classes, hasLength(3));
-      for (final c in d.classes) {
-        expect(c.kind, ClassKind.entity_);
+      expect(d.nodes, hasLength(3));
+      for (final c in d.nodes) {
+        expect(c.classifier!.kind, ClassKind.entity);
       }
-      expect(d.relationships, hasLength(2));
-      expect(d.relationships[0].fromCrowFoot, CrowFoot.one);
-      expect(d.relationships[0].toCrowFoot, CrowFoot.zeroOrMany);
-      expect(d.relationships[1].fromCrowFoot, CrowFoot.one);
-      expect(d.relationships[1].toCrowFoot, CrowFoot.oneOrMany);
+      expect(d.relations, hasLength(2));
+      expect(d.relations[0].fromEnd, LinkEnd.one);
+      expect(d.relations[0].toEnd, LinkEnd.zeroOrMany);
+      expect(d.relations[1].fromEnd, LinkEnd.one);
+      expect(d.relations[1].toEnd, LinkEnd.oneOrMany);
     });
   });
 
@@ -7155,9 +7158,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  "size":"Large",\n'
           '  "color": ["Red", "Green"]\n'
           '}\n'
-          '@enduml\n') as ClassDiagram;
-      final names = d.classes.map((c) => c.name).toSet();
-      expect(names, containsAll(<String>{'Class', 'Object'}));
+          '@enduml\n') as DescriptionDiagram;
+      final names = d.nodes.map((c) => c.id).toSet();
+      expect(names, containsAll(<String>{'Class', 'Object', 'JSON'}));
     });
 
     test('inline json with title alias inside @startuml (source 24)', () {
@@ -7881,7 +7884,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       final d = parseAny('@startuml\n'
           'title My Class Diagram\n'
           'class Foo\n'
-          '@enduml\n') as ClassDiagram;
+          '@enduml\n') as DescriptionDiagram;
       expect(d.decorations.title, 'My Class Diagram');
     });
 
@@ -7930,7 +7933,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'L1\n'
           'endlegend\n'
           'class Foo\n'
-          '@enduml\n') as ClassDiagram;
+          '@enduml\n') as DescriptionDiagram;
       expect(d.decorations.header!.text, 'My Header');
       expect(d.decorations.footer!.text, 'My Footer');
       expect(d.decorations.caption, 'My Caption');

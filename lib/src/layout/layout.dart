@@ -1,6 +1,5 @@
 import '../ast/diagram.dart';
 import 'activity_layout.dart';
-import 'class_layout.dart';
 import 'data_layout.dart';
 import 'description_layout.dart';
 import 'ebnf_layout.dart';
@@ -32,7 +31,6 @@ class AutoLayout implements DiagramLayout {
   Scene layout(Diagram diagram, TextMeasurer measurer) {
     return switch (diagram) {
       SequenceDiagram() => const SequenceLayout().layout(diagram, measurer),
-      ClassDiagram() => const ClassLayout().layout(diagram, measurer),
       ActivityDiagram() => const ActivityLayout().layout(diagram, measurer),
       StateDiagram() => useSugiyamaForStates
           ? layoutStateDiagramWithSugiyama(diagram, measurer)

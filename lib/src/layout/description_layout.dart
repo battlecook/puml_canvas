@@ -13,7 +13,10 @@ import 'layout.dart';
 import 'scene.dart';
 import 'text_measurer.dart';
 
-/// Component, deployment, use case and legacy activity diagrams.
+part 'class_box.dart';
+
+/// Class, object, component, deployment, use case and legacy activity
+/// diagrams.
 class DescriptionLayout implements DiagramLayout {
   const DescriptionLayout();
 
@@ -163,13 +166,18 @@ class _Theme {
     return key.replaceAll(_stereotype, '').replaceAll(' ', '') + names;
   }
 
+  static List<String> namesOf(ElementKind kind) => [
+        if (kind == ElementKind.actor) 'usecaseactor',
+        if (kind == ElementKind.portIn || kind == ElementKind.portOut) 'port',
+        if (kind == ElementKind.classifier)
+          'class'
+        else
+          kind.name.toLowerCase(),
+      ];
+
   String? of(ElementKind kind, List<String> stereotypes, String property) {
     final p = property.toLowerCase();
-    final names = [
-      if (kind == ElementKind.actor) 'usecaseactor',
-      if (kind == ElementKind.portIn || kind == ElementKind.portOut) 'port',
-      kind.name.toLowerCase(),
-    ];
+    final names = namesOf(kind);
     for (final s in stereotypes) {
       final tag = '<<${s.toLowerCase()}>>';
       for (final name in names) {
@@ -188,7 +196,8 @@ class _Theme {
 
   String? _sheet(String selector, String property) {
     for (final diagram in const [
-      'componentDiagram', 'deploymentDiagram', 'usecaseDiagram', //
+      'classDiagram', 'objectDiagram', //
+      'componentDiagram', 'deploymentDiagram', 'usecaseDiagram',
     ]) {
       final v = sheet?.value(diagram, selector, property) ??
           (property == 'bordercolor'
@@ -244,6 +253,9 @@ class _Item {
   /// Room the layout keeps around the anchor.
   final EdgeInsets extent;
   int? node;
+
+  /// Top left corner relative to the node when several items share it.
+  Offset? offset;
   int? cluster;
   Rect rect = Rect.zero;
 
@@ -262,6 +274,9 @@ class _Drawing {
   final _Theme theme;
   final _items = <String, _Item>{};
   final _shapes = <SceneShape>[];
+
+  /// Compartments of classes, objects and maps by element.
+  final _boxes = <String, _ClassBox>{};
 
   _Drawing(this.diagram, this.measurer)
       : theme = _Theme(diagram.style, diagram.skinparams);
@@ -291,7 +306,7 @@ class _Drawing {
       theme.any([
         'arrow$property',
         for (final k in ElementKind.values)
-          '${k.name.toLowerCase()}arrow$property',
+          for (final name in _Theme.namesOf(k)) '${name}arrow$property',
       ]) ??
       theme._sheet('arrow', property);
 
@@ -340,7 +355,8 @@ class _Drawing {
     for (final item in _items.values) {
       item.rect = item.cluster != null
           ? placed.clusters[item.cluster!].shift(origin)
-          : placed.nodes[item.node!] - item.anchor + origin & item.size;
+          : placed.nodes[item.node!] + (item.offset ?? -item.anchor) + origin &
+              item.size;
     }
     for (final item in _items.values) {
       if (item.cluster != null) _drawContainer(item);
@@ -406,6 +422,31 @@ class _Drawing {
   void _add(ClusterGraph graph, DescriptionElement e, int? parent) {
     if (e.children.isEmpty) {
       final item = _measure(e);
+      // Notes on the same side of an element are stacked into one node.
+      final stack = _stackOf(e);
+      if (stack.length > 1) {
+        _items[e.id] = item;
+        if (!identical(stack.last, e)) return;
+        final sizes = [for (final n in stack) _items[n.id]!.size];
+        final width = sizes.map((s) => s.width).reduce(math.max);
+        final height = sizes.fold(-8.0, (h, s) => h + s.height + 8);
+        final node = graph.addNode(
+          extent:
+              EdgeInsets.symmetric(horizontal: width / 2, vertical: height / 2),
+          cluster: parent,
+        );
+        var y = -height / 2;
+        for (final n in stack) {
+          final other = _items[n.id]!;
+          final left = e.side == LinkDirection.left;
+          other
+            ..node = node
+            ..offset =
+                Offset(left ? width / 2 - other.size.width : -width / 2, y);
+          y += other.size.height + 8;
+        }
+        return;
+      }
       _items[e.id] = item
         ..node = graph.addNode(
           extent: item.extent,
@@ -459,6 +500,18 @@ class _Drawing {
     _arrangeLoose(graph, e.children);
   }
 
+  /// The notes left or right of the same element as the note [e].
+  List<DescriptionElement> _stackOf(DescriptionElement e) {
+    if (e.attachedTo == null ||
+        e.side != LinkDirection.left && e.side != LinkDirection.right) {
+      return const [];
+    }
+    return [
+      for (final n in diagram.allElements)
+        if (n.attachedTo == e.attachedTo && n.side == e.side) n
+    ];
+  }
+
   Set<String> get _linked => {
         for (final l in diagram.links) ...[l.from, l.to],
         for (final e in diagram.allElements)
@@ -485,6 +538,10 @@ class _Drawing {
 
   _Item _measure(DescriptionElement e) {
     final kind = _kindOf(e);
+    if (e.classifier != null) {
+      final box = _boxes[e.id] = _classBox(e);
+      return _Item(e, box.header, box.size, box.size.center(Offset.zero));
+    }
     if (kind == ElementKind.json) {
       final title = _TextBlock([(e.label, _font(e))], measurer);
       final table = _DataTable(e.data, _font(e), measurer);
@@ -542,6 +599,8 @@ class _Drawing {
       case ElementKind.start ||
             ElementKind.end ||
             ElementKind.branch ||
+            ElementKind.diamond ||
+            ElementKind.point ||
             ElementKind.syncBar:
         return _Item(e, text, icon, icon.center(Offset.zero));
       case ElementKind.port || ElementKind.portIn || ElementKind.portOut:
@@ -603,6 +662,8 @@ class _Drawing {
     for (final item in _items.values.toList()) {
       final e = item.element;
       if (e.attachedTo == null || !_items.containsKey(e.attachedTo)) continue;
+      final stack = _stackOf(e);
+      if (stack.isNotEmpty && !identical(stack.last, e)) continue;
       final target = node(e.attachedTo!);
       final first = e.side == LinkDirection.left || e.side == LinkDirection.up;
       graph.addEdge(
@@ -627,9 +688,28 @@ class _Drawing {
   _TextBlock _linkNote(DescriptionLink link) =>
       _TextBlock([(link.note!, _baseFont.copyWith(fontSize: 13))], measurer);
 
+  /// Room for the icon and the reading arrow in front of a label.
+  static double _labelIndent(DescriptionLink link) =>
+      (link.visibility == null ? 0 : 14) + (link.readsForward == null ? 0 : 13);
+
   Size? _labelSize(DescriptionLink link) {
-    if (link.label == null && link.note == null) return null;
-    final text = link.label == null ? Size.zero : _linkText(link).size;
+    if (link.label == null && link.note == null) {
+      // Multiplicities need room between neighbours.
+      final sideways = link.direction == LinkDirection.left ||
+          link.direction == LinkDirection.right;
+      if (!sideways || link.fromLabel == null && link.toLabel == null) {
+        return null;
+      }
+      final widths = [
+        for (final t in [link.fromLabel, link.toLabel])
+          if (t != null) measurer.measure(t, _linkFont).width
+      ];
+      return Size(math.max(0, widths.reduce((a, b) => a + b) - 14), 0);
+    }
+    final text = link.label == null
+        ? Size.zero
+        : Size(_linkText(link).size.width + _labelIndent(link),
+            _linkText(link).size.height);
     final note = link.note == null
         ? Size.zero
         : const EdgeInsets.fromLTRB(6, 5, 15, 5)
@@ -638,8 +718,8 @@ class _Drawing {
   }
 
   void _drawLink(DescriptionLink link, List<Offset> route, Rect? label) {
-    if (link.hidden) return;
     final from = _items[link.from]!, to = _items[link.to]!;
+    if (link.hidden || from.element.hidden || to.element.hidden) return;
     if (_isBubble(from.element) || _isBubble(to.element)) return;
     final color = link.color ??
         _Theme.color(_arrow('color') ?? theme._sheet('arrow', 'linecolor')) ??
@@ -656,7 +736,17 @@ class _Drawing {
         ..moveTo(r.right, y - 8)
         ..cubicTo(r.right + 34, y - 16, r.right + 34, y + 16, r.right, y + 8);
     } else {
-      path = _curve(route);
+      // Links of a member start next to it.
+      final points = [...route];
+      double? middle(_Item item, String? member) =>
+          _boxes[item.element.id]?.middleOf(member);
+      if (middle(from, link.fromMember) case final y?) {
+        points.first = Offset(points.first.dx, from.rect.top + y);
+      }
+      if (middle(to, link.toMember) case final y?) {
+        points.last = Offset(points.last.dx, to.rect.top + y);
+      }
+      path = _curve(points);
     }
     final metric = path.computeMetrics().first;
     double clip(_Item item, bool start) {
@@ -690,16 +780,25 @@ class _Drawing {
     final headRoom = math.max(0.0, (finish - begin) / 2 - 1);
     final trimStart = math.min(headRoom, _endLength(link.fromEnd));
     final trimEnd = math.min(headRoom, _endLength(link.toEnd));
-    _shapes.add(ScenePath(
-      path: metric.extractPath(begin + trimStart, finish - trimEnd),
-      stroke: color,
-      strokeWidth: width,
-      dash: switch (link.line) {
-        LinkLine.dashed => (7, 7),
-        LinkLine.dotted => (1, 3),
-        _ => null,
-      },
-    ));
+    // Between a container and one inside it only the ends are visible.
+    final nested = !identical(from, to) &&
+        from.cluster != null &&
+        to.cluster != null &&
+        (from.rect.contains(to.rect.center) &&
+                from.rect.contains(to.rect.topLeft) ||
+            to.rect.contains(from.rect.topLeft));
+    if (!nested) {
+      _shapes.add(ScenePath(
+        path: metric.extractPath(begin + trimStart, finish - trimEnd),
+        stroke: color,
+        strokeWidth: width,
+        dash: switch (link.line) {
+          LinkLine.dashed => (7, 7),
+          LinkLine.dotted => (1, 3),
+          _ => null,
+        },
+      ));
+    }
     void end(LinkEnd? kind, double at, double inner) {
       if (kind == null) return;
       final tip = metric.getTangentForOffset(at)!.position;
@@ -721,26 +820,57 @@ class _Drawing {
       var y = label.top;
       if (link.label != null) {
         final text = _linkText(link);
-        text.paint(_shapes,
-            Offset(label.left + (label.width - text.size.width) / 2, y),
-            centered: true);
+        final indent = _labelIndent(link);
+        final left = label.left + (label.width - text.size.width - indent) / 2;
+        if (link.visibility != null) {
+          _visibilityIcon(
+              link.visibility!, Offset(left + 7, y + text.size.height * 0.59),
+              filled: false);
+        }
+        if (link.readsForward != null) {
+          final way = metric.getTangentForOffset(finish)!.position -
+              metric.getTangentForOffset(begin)!.position;
+          final angle = way.direction + (link.readsForward! ? 0 : math.pi);
+          final c = Offset(left + indent - 7, y + text.size.height / 2);
+          _shapes.add(ScenePolygon(
+            points: [
+              for (final turn in [0.0, 2.3, -2.3])
+                c + Offset.fromDirection(angle + turn, 5)
+            ],
+            fill: color,
+            stroke: color,
+          ));
+        }
+        text.paint(_shapes, Offset(left + indent, y), centered: true);
         y += text.size.height;
       }
       if (link.note != null) {
         _noteBox(Rect.fromLTRB(label.left, y, label.right, label.bottom),
-            _linkNote(link), _noteFill, _ink);
+            _linkNote(link), link.noteColor ?? _noteFill, _ink);
       }
     }
-    void multiplicity(String? text, double at, double sign) {
+    // Multiplicities sit next to the element, beside the line.
+    void multiplicity(String? text, double at, {required bool start}) {
       if (text == null) return;
-      final t = metric.getTangentForOffset(at + sign * 14);
-      if (t == null) return;
-      _TextBlock([(text, _linkFont)], measurer)
-          .paint(_shapes, t.position + const Offset(4, -8));
+      final block = _TextBlock([(text, _linkFont)], measurer);
+      final size = block.size;
+      final p = metric.getTangentForOffset(at)!.position;
+      final inner =
+          start ? math.min(at + 12, metric.length) : math.max(at - 12, 0.0);
+      final away = metric.getTangentForOffset(inner)!.position - p;
+      final Offset corner;
+      if (away.dy.abs() >= away.dx.abs()) {
+        corner = Offset(p.dx - 1 - size.width,
+            away.dy >= 0 ? p.dy + 1 : p.dy - 1 - size.height);
+      } else {
+        corner = Offset(away.dx >= 0 ? p.dx + 2 : p.dx - 2 - size.width,
+            start ? p.dy - 1 - size.height : p.dy + 1);
+      }
+      block.paint(_shapes, corner);
     }
 
-    multiplicity(link.fromLabel, begin, 1);
-    multiplicity(link.toLabel, finish, -1);
+    multiplicity(link.fromLabel, begin, start: true);
+    multiplicity(link.toLabel, finish, start: false);
   }
 
   Path _curve(List<Offset> p) {
@@ -783,7 +913,15 @@ class _Drawing {
 
   /// Length of the line that the decoration covers.
   static double _endLength(LinkEnd? end) => switch (end) {
-        null || LinkEnd.halfArrow || LinkEnd.cross => 0,
+        null ||
+        LinkEnd.halfArrow ||
+        LinkEnd.cross ||
+        LinkEnd.many ||
+        LinkEnd.one ||
+        LinkEnd.oneOrMany =>
+          0,
+        LinkEnd.zeroOrOne => 15,
+        LinkEnd.zeroOrMany => 18,
         LinkEnd.arrow => 5,
         LinkEnd.filledArrow => 7,
         LinkEnd.triangle || LinkEnd.redefines || LinkEnd.definedBy => 17,
@@ -854,6 +992,20 @@ class _Drawing {
         polygon([at(4, 4), at(12, -4)], color, false);
       case LinkEnd.socket:
         _arc(at(-4), 9, angle + math.pi, color);
+      case LinkEnd.many || LinkEnd.zeroOrMany || LinkEnd.oneOrMany:
+        polygon([at(0, -6), at(8), at(0, 6)], _clear, false);
+        polygon([tip, at(8)], _clear, false);
+        if (kind == LinkEnd.zeroOrMany) circle(14, 4, _clear, 1);
+        if (kind == LinkEnd.oneOrMany) {
+          polygon([at(10, -4), at(10, 4)], _clear, false);
+        }
+      case LinkEnd.one:
+        polygon([at(4, -4), at(4, 4)], _clear, false);
+        polygon([at(7, -4), at(7, 4)], _clear, false);
+      case LinkEnd.zeroOrOne:
+        polygon([at(4, -4), at(4, 4)], _clear, false);
+        polygon([tip, at(7)], _clear, false);
+        circle(11, 4, _clear, 1);
       case LinkEnd.ballAndSocket:
         circle(4, 4, white);
         _arc(at(4), 9, angle + math.pi, color);
@@ -889,6 +1041,7 @@ class _Drawing {
         (kind == ElementKind.package || kind == ElementKind.folder);
     final filled = switch (e.kind) {
       ElementKind.start || ElementKind.syncBar => const Color(0xFF222222),
+      ElementKind.point => _ink,
       ElementKind.note => _noteFill,
       _ => container ? _clear : _fill,
     };
@@ -904,7 +1057,7 @@ class _Drawing {
               theme.of(e.kind, e.stereotypes, 'borderthickness') ?? '') ??
           switch (style.lineStyle) {
             LinkLine.bold => 2,
-            null => heavy
+            null => heavy || kind == ElementKind.lollipop
                 ? 1.5
                 : container
                     ? 1
@@ -976,6 +1129,10 @@ class _Drawing {
     }
     if (kind == ElementKind.json) {
       if (!e.hidden) _drawData(item, ink);
+      return;
+    }
+    if (e.classifier != null) {
+      if (!e.hidden) _drawClass(item, ink);
       return;
     }
     final o = elementOutline(kind, r,
@@ -1071,6 +1228,8 @@ class _Drawing {
       case ElementKind.start ||
             ElementKind.end ||
             ElementKind.branch ||
+            ElementKind.diamond ||
+            ElementKind.point ||
             ElementKind.syncBar:
         final o = iconOutline(kind, box, '');
         item.outline = [o.outline];
@@ -1162,9 +1321,14 @@ class _Drawing {
     Offset? tip;
     if (target != null) {
       final goal = _items[target]!;
-      final end = goal.cluster == null
+      var end = goal.cluster == null
           ? goal.rect.topLeft + goal.anchor
           : goal.rect.center;
+      final row = _boxes[target]
+          ?.edgeOf(e.attachedMember, right: r.center.dx > goal.rect.center.dx);
+      if (row != null) {
+        end = Offset(goal.rect.left + row.dx, goal.rect.top + row.dy);
+      }
       final line = Path()
         ..moveTo(r.center.dx, r.center.dy)
         ..lineTo(end.dx, end.dy);
@@ -1172,7 +1336,8 @@ class _Drawing {
       if (metric != null) {
         for (var at = 0.0; at < metric.length; at++) {
           final p = metric.getTangentForOffset(at)!.position;
-          if (goal.outline.any((o) => o.contains(p))) break;
+          // The tip reaches into the box up to the member.
+          if (row == null && goal.outline.any((o) => o.contains(p))) break;
           tip = p;
         }
       }

@@ -583,7 +583,7 @@ void main() {
         'Order ||--|{ LineItem\n'
         '@enduml\n',
         'er_diagram',
-        size: const Size(1500, 360),
+        size: const Size(700, 640),
       );
     });
 
@@ -2163,7 +2163,7 @@ void main() {
         'struct          struct\n'
         '@enduml\n',
         'class_diagram_kinds',
-        size: const Size(3300, 200),
+        size: const Size(1000, 420),
       );
     });
 

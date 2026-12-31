@@ -195,19 +195,20 @@ class SceneRoundedBox extends SceneShape {
   });
 }
 
-class SceneCrowFoot extends SceneShape {
-  final Offset position;
-  final double angle;
-  final CrowFoot kind;
+/// Letter in a circle, in front of the name of a class.
+class SceneSpot extends SceneShape {
+  final Offset center;
+  final double radius;
+  final String letter;
+  final Color fill;
   final Color stroke;
-  final double strokeWidth;
 
-  const SceneCrowFoot({
-    required this.position,
-    required this.angle,
-    required this.kind,
+  const SceneSpot({
+    required this.center,
+    required this.radius,
+    required this.letter,
+    required this.fill,
     this.stroke = const Color(0xFF000000),
-    this.strokeWidth = 1.0,
   });
 }
 

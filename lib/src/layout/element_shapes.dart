@@ -31,6 +31,9 @@ bool isIcon(ElementKind kind) => switch (kind) {
       ElementKind.start ||
       ElementKind.end ||
       ElementKind.branch ||
+      ElementKind.diamond ||
+      ElementKind.lollipop ||
+      ElementKind.point ||
       ElementKind.syncBar =>
         true,
       _ => false,
@@ -59,6 +62,7 @@ EdgeInsets labelInsets(ElementKind kind) => switch (kind) {
       ElementKind.queue => const EdgeInsets.fromLTRB(5, 5, 15, 5),
       ElementKind.stack =>
         const EdgeInsets.symmetric(horizontal: 25, vertical: 10),
+      ElementKind.state => const EdgeInsets.fromLTRB(10, 5, 10, 28.5),
       _ => const EdgeInsets.all(10),
     };
 
@@ -299,6 +303,14 @@ ElementOutline elementOutline(ElementKind kind, Rect r,
       );
     case ElementKind.usecase:
       return (outline: Path()..addOval(r), details: null);
+    case ElementKind.state:
+      return (
+        outline: Path()
+          ..addRRect(RRect.fromRectAndRadius(r, const Radius.circular(12.5))),
+        details: Path()
+          ..moveTo(r.left, r.top + 26.5)
+          ..lineTo(r.right, r.top + 26.5)
+      );
     case ElementKind.activity:
       return (
         outline: Path()
@@ -355,7 +367,9 @@ Size iconSize(ElementKind kind, String actorStyle) => switch (kind) {
         const Size(12, 12),
       ElementKind.start => const Size(20, 20),
       ElementKind.end => const Size(22, 22),
-      ElementKind.branch => const Size(24, 24),
+      ElementKind.branch || ElementKind.diamond => const Size(24, 24),
+      ElementKind.lollipop => const Size(12, 12),
+      ElementKind.point => const Size(6, 6),
       ElementKind.syncBar => const Size(80, 6),
       _ => Size.zero,
     };
@@ -451,7 +465,7 @@ ElementOutline iconOutline(ElementKind kind, Rect r, String actorStyle,
           ..moveTo(c.dx - 12, center.dy + 14)
           ..lineTo(c.dx + 12, center.dy + 14)
       );
-    case ElementKind.branch:
+    case ElementKind.branch || ElementKind.diamond:
       return (
         outline: Path()
           ..addPolygon(
