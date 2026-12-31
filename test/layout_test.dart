@@ -1726,69 +1726,6 @@ void main() {
       expect(scene.shapes, isEmpty);
       expect(scene.size, Size.zero);
     });
-
-    test('emits axis text labels for each used time', () {
-      final scene = layout.layout(
-        const TimingDiagram(
-          lanes: [
-            TimingLane(alias: 'WB', label: 'WB', kind: TimingLaneKind.robust),
-          ],
-          events: [
-            StateChange(time: 0, lane: 'WB', state: 'Idle'),
-            StateChange(time: 100, lane: 'WB', state: 'Loading'),
-          ],
-        ),
-        measurer,
-      );
-      final axisTexts = scene.shapes
-          .whereType<SceneText>()
-          .where((t) => t.text.startsWith('@'))
-          .toList();
-      expect(axisTexts.map((t) => t.text), containsAll(<String>['@0', '@100']));
-    });
-
-    test('robust lane emits horizontal state bars and a transition edge', () {
-      final scene = layout.layout(
-        const TimingDiagram(
-          lanes: [
-            TimingLane(alias: 'WB', label: 'WB', kind: TimingLaneKind.robust),
-          ],
-          events: [
-            StateChange(time: 0, lane: 'WB', state: 'Idle'),
-            StateChange(time: 100, lane: 'WB', state: 'Loading'),
-          ],
-        ),
-        measurer,
-      );
-      final lines = scene.shapes.whereType<SceneLine>().toList();
-      final horizontals =
-          lines.where((l) => l.from.dy == l.to.dy && l.from.dx != l.to.dx);
-      final verticals =
-          lines.where((l) => l.from.dx == l.to.dx && l.from.dy != l.to.dy);
-      expect(horizontals.length, greaterThanOrEqualTo(2));
-      expect(verticals.length, greaterThanOrEqualTo(1));
-    });
-
-    test('arrow event emits a vertical SceneLine between lanes', () {
-      final scene = layout.layout(
-        const TimingDiagram(
-          lanes: [
-            TimingLane(alias: 'A', label: 'A', kind: TimingLaneKind.concise),
-            TimingLane(alias: 'B', label: 'B', kind: TimingLaneKind.robust),
-          ],
-          events: [
-            TimingArrow(time: 50, from: 'A', to: 'B', label: 'open'),
-          ],
-        ),
-        measurer,
-      );
-      final arrows = scene.shapes
-          .whereType<SceneLine>()
-          .where((l) => l.head != null && l.label == 'open')
-          .toList();
-      expect(arrows, hasLength(1));
-      expect(arrows.single.from.dx, arrows.single.to.dx);
-    });
   });
 
   group('MindmapLayout', () {

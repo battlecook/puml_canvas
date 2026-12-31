@@ -138,7 +138,7 @@ abstract class LineBodyParser {
     final words = m[1]!.toLowerCase().split(RegExp(r'\s+'));
     final keyword = words.last;
     var alignment = words.length > 1 ? words.first : null;
-    var rest = m[2]!.trim();
+    var rest = m[2]!.trim().replaceFirst(RegExp(r'^:\s*'), '');
     final atTop = keyword == 'legend' && _re(r'top\b').hasMatch(rest);
     if (keyword != 'title' && keyword != 'caption') {
       final a = _re(r'(?:(?:top|bottom)\s+)?(left|right|center)\b\s*(.*)$')

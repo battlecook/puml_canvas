@@ -12,6 +12,9 @@ enum TokenType {
 
   /// Whole text of a state diagram.
   stateBody,
+
+  /// Untouched text of a timing diagram.
+  timingBody,
   endUml,
   startMindmap,
   endMindmap,

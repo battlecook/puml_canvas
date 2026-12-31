@@ -5599,14 +5599,11 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '@100\n'
           'WB is Loading\n'
           '@enduml\n');
-      expect(d.events, hasLength(2));
-      final first = d.events[0] as StateChange;
+      final [first, second] = d.lanes.single.changes;
       expect(first.time, 0);
-      expect(first.lane, 'WB');
-      expect(first.state, 'Idle');
-      final second = d.events[1] as StateChange;
+      expect(first.values, ['Idle']);
       expect(second.time, 100);
-      expect(second.state, 'Loading');
+      expect(second.values, ['Loading']);
     });
 
     test('parses arrow annotation between lanes', () {
@@ -5616,9 +5613,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '@100\n'
           'User -> WB : open\n'
           '@enduml\n');
-      expect(d.events, hasLength(1));
-      final arrow = d.events.single as TimingArrow;
-      expect(arrow.time, 100);
+      final arrow = d.messages.single;
+      expect(arrow.fromTime, 100);
+      expect(arrow.toTime, 100);
       expect(arrow.from, 'User');
       expect(arrow.to, 'WB');
       expect(arrow.label, 'open');
@@ -5930,12 +5927,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'WU is {-}\n'
           '@enduml\n';
       final d = parseTiming(src);
-      // `{-}` should be normalized to `{hidden}`.
-      final hiddenChanges = d.events
-          .whereType<StateChange>()
-          .where((e) => e.state == '{hidden}')
-          .toList();
-      expect(hiddenChanges, hasLength(4));
+      final changes = d.lanes.single.changes;
+      expect(changes.where((c) => c.isHidden).map((c) => c.time), [300]);
+      expect(changes.where((c) => c.values.first == '{-}'), hasLength(3));
     });
 
     test('T3 cross-lane message mid-lane parses', () {

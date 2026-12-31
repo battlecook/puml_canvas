@@ -1275,60 +1275,194 @@ class Kill extends ActivityNode {
   const Kill();
 }
 
+/// How a participant of a timing diagram is drawn.
 enum TimingLaneKind { robust, concise, clock, binary, analog, rectangle }
 
 class TimingLane {
   final String alias;
   final String label;
   final TimingLaneKind kind;
-  final int? clockPeriod;
+
+  /// Declared as `"label" as alias`; others show no title.
+  final bool titled;
+  final bool compact;
+  final String? stereotype;
+
+  /// Order and texts of the states (`has`), from top to bottom.
+  final List<({String name, String label})> states;
+
+  /// State before the first time of the diagram.
+  final TimingState? initial;
+
+  /// In the order of time.
+  final List<TimingState> changes;
+
+  /// Of clocks. [clockPulse] is half the period unless given.
+  final double? clockPeriod;
+  final double? clockPulse;
+  final double clockOffset;
+
+  /// Of analog signals: the range (`between`), the distance of the ticks,
+  /// and the height in pixels.
+  final String? min;
+  final String? max;
+  final double? tick;
+  final double? height;
 
   const TimingLane({
     required this.alias,
     required this.label,
     required this.kind,
+    this.titled = true,
+    this.compact = false,
+    this.stereotype,
+    this.states = const [],
+    this.initial,
+    this.changes = const [],
     this.clockPeriod,
+    this.clockPulse,
+    this.clockOffset = 0,
+    this.min,
+    this.max,
+    this.tick,
+    this.height,
   });
 }
 
-sealed class TimingEvent {
-  final int time;
-  const TimingEvent(this.time);
+/// What a participant is from [time] on.
+class TimingState {
+  final double time;
+
+  /// Several for an undefined state (`{low,high}`).
+  final List<String> values;
+  final String? comment;
+  final Color? color;
+  final Color? lineColor;
+
+  const TimingState({
+    required this.time,
+    required this.values,
+    this.comment,
+    this.color,
+    this.lineColor,
+  });
+
+  bool get isHidden => values.length == 1 && values.first == '{hidden}';
 }
 
-class StateChange extends TimingEvent {
-  final String lane;
-  final String state;
-
-  const StateChange({
-    required int time,
-    required this.lane,
-    required this.state,
-  }) : super(time);
-}
-
-class TimingArrow extends TimingEvent {
+class TimingMessage {
   final String from;
+  final double fromTime;
   final String to;
+  final double toTime;
   final String? label;
+  final Color? color;
 
-  const TimingArrow({
-    required int time,
+  const TimingMessage({
+    required this.from,
+    required this.fromTime,
+    required this.to,
+    required this.toTime,
+    this.label,
+    this.color,
+  });
+}
+
+/// `lane@from <-> @to : label`
+class TimingConstraint {
+  final String lane;
+  final double from;
+  final double to;
+  final String label;
+  final Color? color;
+
+  const TimingConstraint({
+    required this.lane,
+    required this.from,
+    required this.to,
+    this.label = '',
+    this.color,
+  });
+}
+
+class TimingHighlight {
+  final double from;
+  final double to;
+  final String? label;
+  final Color? color;
+  final Color? lineColor;
+
+  const TimingHighlight({
     required this.from,
     required this.to,
     this.label,
-  }) : super(time);
+    this.color,
+    this.lineColor,
+  });
+}
+
+class TimingNote {
+  final String lane;
+  final double time;
+  final String text;
+  final bool above;
+
+  const TimingNote({
+    required this.lane,
+    required this.time,
+    required this.text,
+    required this.above,
+  });
+}
+
+enum TimingUnit { number, date, clock }
+
+/// The time axis. Dates and times of day are counted in seconds.
+class TimingAxis {
+  final TimingUnit unit;
+
+  /// `use date format "yy-MM"`
+  final String? dateFormat;
+  final bool hidden;
+
+  /// Labels only at times that occur (`manual time-axis`).
+  final bool manual;
+
+  /// `scale 100 as 50 pixels`
+  final ({double units, double pixels})? scale;
+
+  /// Times that occur in the diagram, in order.
+  final List<double> times;
+
+  const TimingAxis({
+    this.unit = TimingUnit.number,
+    this.dateFormat,
+    this.hidden = false,
+    this.manual = false,
+    this.scale,
+    this.times = const [],
+  });
 }
 
 class TimingDiagram extends Diagram {
   final List<TimingLane> lanes;
-  final List<TimingEvent> events;
+  final List<TimingMessage> messages;
+  final List<TimingConstraint> constraints;
+  final List<TimingHighlight> highlights;
+  final List<TimingNote> notes;
+  final TimingAxis axis;
+  final StyleSheet? style;
   @override
   final DiagramDecorations decorations;
 
   const TimingDiagram({
     this.lanes = const [],
-    this.events = const [],
+    this.messages = const [],
+    this.constraints = const [],
+    this.highlights = const [],
+    this.notes = const [],
+    this.axis = const TimingAxis(),
+    this.style,
     this.decorations = const DiagramDecorations(),
   });
 }

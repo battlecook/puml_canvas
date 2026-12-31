@@ -1,6 +1,7 @@
 import '../parser/activity_parser.dart' show looksLikeActivity;
 import '../parser/description_parser.dart'
     show looksLikeClass, looksLikeDescription, looksLikeState;
+import '../parser/timing_parser.dart' show looksLikeTiming;
 import '../parser/legacy_activity_parser.dart'
     show looksLikeLegacyActivity;
 import 'token.dart';
@@ -469,7 +470,9 @@ class Lexer {
             final end = close == null ? source.length : eol + 1 + close.start;
             final body = source.substring(eol + 1, end);
             final bodyLines = body.split('\n');
-            final type = looksLikeLegacyActivity(bodyLines)
+            final type = looksLikeTiming(bodyLines)
+                ? TokenType.timingBody
+                : looksLikeLegacyActivity(bodyLines)
                 ? TokenType.descriptionBody
                 : looksLikeActivity(bodyLines)
                     ? TokenType.activityBody

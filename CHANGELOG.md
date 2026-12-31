@@ -43,6 +43,11 @@
   trees, tabs, menus, drop lists, spanning cells, sprites, separators and
   `<style> saltDiagram`; also inside actions and conditions of activity
   diagrams.
+- Timing diagrams, rewritten: analog signals, messages between times,
+  constraints, highlights, notes, comments, dates, anchors, `scale`, compact
+  mode and `<style> timingDiagram`. `TimingDiagram.events`, `StateChange` and
+  `TimingArrow` are replaced by `TimingLane.changes` and
+  `TimingDiagram.messages` (breaking).
 - JSON and YAML diagrams: `#highlight` (also with `**` and styles),
   `<style>`, and Creole markup. YAML reads `[a, b]`, block scalars,
   comments at the end of a line, lists level with their key, and several

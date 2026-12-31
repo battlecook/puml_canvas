@@ -19,7 +19,8 @@ const TextStyle _textStyle = TextStyle(color: Color(0xFF000000), fontSize: 14);
 /// Puts header, title and legend above [innerScene] and legend, caption and
 /// footer below it.
 Scene wrapWithDecorations(
-    Scene innerScene, DiagramDecorations dec, TextMeasurer measurer) {
+    Scene innerScene, DiagramDecorations dec, TextMeasurer measurer,
+    {TextStyle? legendStyle}) {
   final background = dec.skin.backgroundColor ?? innerScene.background;
   final fontSize = dec.skin.defaultFontSize;
   final small = _headerFooterStyle.copyWith(fontSize: fontSize);
@@ -41,7 +42,7 @@ Scene wrapWithDecorations(
 
   _Decoration? legend(Legend legend) {
     const margin = _legendMargin + _legendPadding;
-    final inside = text(legend.text, normal, margin: margin)!;
+    final inside = text(legend.text, legendStyle ?? normal, margin: margin)!;
     return _Decoration(inside.size, legend.align, (at) {
       final r = (at & inside.size).deflate(_legendMargin);
       return [

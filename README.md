@@ -437,38 +437,23 @@ first colour.
 
 ### Timing diagrams
 
-Timing diagrams show how a small set of participants ("lanes") change
-state over time. The parser dispatches to a `TimingDiagram` when it
-sees the `robust` / `concise` / `clock` keywords or an `@<number>`
-time cursor.
+Drawn like PlantUML does: `robust`, `concise`, `rectangle`, `binary`,
+`clock` and `analog` participants above a common time axis.
 
-| Feature             | Syntax                                                  |
-| ------------------- | ------------------------------------------------------- |
-| Robust lane         | `robust "Web Browser" as WB`                            |
-| Concise lane        | `concise "User"` (alias defaults to the label)          |
-| Clock lane          | `clock "Clock" with period 50` (parsed, not rendered)   |
-| Time cursor         | `@100` (integer time; sets the cursor for following events) |
-| State change        | `<alias> is <StateName>` (persists until changed)       |
-| Arrow annotation    | `<alias> -> <alias> : label` (vertical arrow at cursor) |
+| Feature       | Syntax                                                        |
+| ------------- | ------------------------------------------------------------- |
+| Participants  | `robust "Web Browser" as WB`, `compact concise "User" as U`   |
+| Clock         | `clock "C" as C with period 50 pulse 15 offset 10`            |
+| Analog        | `analog "V" between 0 and 5 as V`, `V ticks num on multiple 1` |
+| Times         | `@100`, `@+50`, `@1:15:00`, `@2024/01/30`, `@5 as :a`, `@:a+3`, `@C*2` |
+| States        | `WB is Idle #pink : comment`, `{-}`, `{hidden}`, `{a,b}`, `WB has a,b` |
+| By participant | `@WB`, then `0 is idle`, `+200 is busy`                      |
+| Messages      | `U -> WB@+50 : URL`                                           |
+| Constraints   | `WB@0 <-> @50 : {50 ms}`                                      |
+| Others        | `highlight 200 to 450 #Gold : text`, `note top of U : text`   |
+| Axis          | `scale 100 as 50 pixels`, `hide time-axis`, `manual time-axis`, `use date format "yy-MM"` |
 
-Each lane gets one horizontal band stacked vertically; a time axis
-with tick marks runs across the top above the lanes. Robust lanes
-render each state as a horizontal bar; the bar's vertical position
-is chosen from the alphabetically-sorted set of states seen on that
-lane (highest-letter state at the bottom, lowest at the top), with a
-vertical edge drawn at each transition. Concise lanes render as a
-single horizontal line with the state name printed above each
-segment and a small vertical tick at each transition. Arrows between
-lanes render as a vertical `SceneLine` with a filled arrowhead at
-the target lane, drawn at the X coordinate of the cursor time.
-
-Time coordinates map proportionally onto the X axis: the smallest
-time used pins to the left edge of the plot area and the largest to
-the right, with intermediate times placed by linear interpolation.
-The plot width is sized so each adjacent pair of times has at least
-a 60 px gap. Clock lanes are accepted by the parser (so a source
-that uses `clock` still routes correctly) but render as an empty
-labeled lane in v1; highlighted time ranges are not yet supported.
+`mode compact` and `<style> timingDiagram` work, too.
 
 ### ER diagrams
 
