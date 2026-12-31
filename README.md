@@ -455,6 +455,15 @@ Drawn like PlantUML does: `robust`, `concise`, `rectangle`, `binary`,
 
 `mode compact` and `<style> timingDiagram` work, too.
 
+### EBNF diagrams
+
+`@startebnf` draws the rules of a grammar as railroad diagrams, like
+PlantUML does: terminals, names, `? special ?` sequences, `[a]`, `{a}`,
+`{a}-`, `3 * a`, `a - b`, groups, and comments, which become notes on rules
+and elements. Colours and fonts come from `<style>` (`ebnf`, also inside
+`element`, and `note` in it). A rule that cannot be read shows
+`Syntax error!`; the others are still drawn.
+
 ### Regex diagrams
 
 `@startregex` draws a regular expression as a railroad diagram, like

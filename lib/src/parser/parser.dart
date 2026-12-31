@@ -147,10 +147,9 @@ class Parser {
       final body = _advance();
       return RegexParser().parse(body.lexeme, body.line);
     }
-    if (_check(TokenType.startEbnf)) {
-      _advance();
-      _skipNewlines();
-      return _parseEbnfDiagram();
+    if (_check(TokenType.ebnfBody)) {
+      final body = _advance();
+      return EbnfParser().parse(body.lexeme, body.line);
     }
     _expect(TokenType.startUml);
     if (_check(TokenType.activityBody)) {
@@ -2854,41 +2853,6 @@ class Parser {
     }
     if (_check(TokenType.endGantt)) _advance();
     return GanttParser().parse(lines);
-  }
-
-  EbnfDiagram _parseEbnfDiagram() {
-    final buf = StringBuffer();
-    while (!_check(TokenType.endEbnf) && !_check(TokenType.eof)) {
-      if (_check(TokenType.newline)) {
-        _advance();
-        continue;
-      }
-      if (!_check(TokenType.text)) {
-        final t = _peek();
-        throw ParserException(
-            'Expected EBNF body line, got ${t.type}', t.line, t.column);
-      }
-      final t = _advance();
-      final raw = t.lexeme;
-      final trimmed = raw.trimLeft();
-      if (trimmed.startsWith('#')) {
-        continue;
-      }
-      if (trimmed.toLowerCase().startsWith('title ')) {
-        continue;
-      }
-      buf.writeln(raw);
-    }
-    if (_check(TokenType.endEbnf)) {
-      _advance();
-    }
-    final raw = buf.toString().trimRight();
-    final parsed = EbnfBodyParser().parse(raw);
-    return EbnfDiagram(
-      text: parsed.remainder,
-      rules: parsed.rules,
-      decorations: _decorations.build(),
-    );
   }
 
   NetworkDiagram _parseNetworkDiagram() {

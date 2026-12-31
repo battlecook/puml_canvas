@@ -170,7 +170,7 @@ Gateway --> Renderer : render
 '''));
     });
 
-    test('ebnf and regex diagram as code listing', () {
+    test('ebnf and regex diagram', () {
       _parseAndLayout('''
 @startebnf
 title Mini grammar

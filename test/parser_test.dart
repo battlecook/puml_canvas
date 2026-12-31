@@ -7229,7 +7229,6 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       expect(rule.name, 'a');
       final term = rule.expression as EbnfTerminal;
       expect(term.value, 'x');
-      expect(d.text, isEmpty);
     });
 
     test('parses an alternation of terminals', () {
@@ -7276,7 +7275,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'quoted = ? any character ? ;\n'
           '@endebnf\n');
       final special = d.rules.single.expression as EbnfSpecial;
-      expect(special.text, 'any character');
+      expect(special.text, ' any character ');
     });
 
     test('parses the failing sample subset grammar (11 rules)', () {
@@ -7311,13 +7310,13 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       ]);
     });
 
-    test('falls back to text for unparseable trailing content', () {
-      final d = parseEbnf('@startebnf\n'
-          'a = "x" ;\n'
-          'gibberish~no~rule\n'
-          '@endebnf\n');
-      expect(d.rules, hasLength(1));
-      expect(d.text, isNotEmpty);
+    test('rejects what is not a rule', () {
+      expect(
+          () => parseEbnf('@startebnf\n'
+              'a = "x" ;\n'
+              'gibberish~no~rule\n'
+              '@endebnf\n'),
+          throwsA(isA<ParserException>()));
     });
   });
 

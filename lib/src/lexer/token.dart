@@ -18,6 +18,9 @@ enum TokenType {
 
   /// Untouched text between `@startregex` and `@endregex`.
   regexBody,
+
+  /// Untouched text between `@startebnf` and `@endebnf`.
+  ebnfBody,
   endUml,
   startMindmap,
   endMindmap,
@@ -33,8 +36,6 @@ enum TokenType {
   endGantt,
   startNwdiag,
   endNwdiag,
-  startEbnf,
-  endEbnf,
   identifier,
   stringLiteral,
   arrow,

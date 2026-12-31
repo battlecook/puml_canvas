@@ -1096,6 +1096,22 @@ void main() {
       );
     });
 
+    testWidgets('ebnf diagram', (tester) async {
+      await expectPumlGolden(
+        tester,
+        '@startebnf\n'
+        'title Numbers\n'
+        '(* Decimal only *)\n'
+        'number = ["+" | "-"], {digit}- (* at least one *), '
+        '[".", 3 * digit];\n'
+        'digit = ? 0-9 ?;\n'
+        'consonant = letter - vowel;\n'
+        '@endebnf\n',
+        'ebnf_diagram',
+        size: const Size(860, 460),
+      );
+    });
+
     testWidgets('regex diagram', (tester) async {
       await expectPumlGolden(
         tester,

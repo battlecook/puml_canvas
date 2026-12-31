@@ -43,6 +43,10 @@
   trees, tabs, menus, drop lists, spanning cells, sprites, separators and
   `<style> saltDiagram`; also inside actions and conditions of activity
   diagrams.
+- EBNF diagrams, rewritten: comments as notes, `{a}-`, `3 * a`, `a - b`,
+  empty rules, names in any script and `<style>`. `EbnfDiagram.text` and
+  `EbnfComment` are gone; comments are `EbnfRemark` and `EbnfAnnotated`
+  (breaking). Text that is not a rule is an error now, not a code listing.
 - Regex diagrams (`@startregex`) as railroad diagrams instead of a code
   listing. They parse to `RegexDiagram`, no longer to `EbnfDiagram`
   (breaking).

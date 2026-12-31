@@ -1624,23 +1624,42 @@ class RegexLookaround extends RegexNode {
   const RegexLookaround(this.mark, this.inner);
 }
 
+/// `@startebnf`
 class EbnfDiagram extends Diagram {
-  final String text;
-  final List<EbnfRule> rules;
+  /// Rules and the comments between them.
+  final List<EbnfItem> items;
+  final StyleSheet? style;
   @override
   final DiagramDecorations decorations;
 
   const EbnfDiagram({
-    required this.text,
-    this.rules = const [],
+    this.items = const [],
+    this.style,
     this.decorations = const DiagramDecorations(),
   });
+
+  Iterable<EbnfRule> get rules => items.whereType<EbnfRule>();
 }
 
-class EbnfRule {
+sealed class EbnfItem {
+  const EbnfItem();
+}
+
+class EbnfRule extends EbnfItem {
   final String name;
-  final EbnfExpr expression;
-  const EbnfRule({required this.name, required this.expression});
+
+  /// Comment between the name and the `=`.
+  final String? note;
+
+  /// Null if it could not be read.
+  final EbnfExpr? expression;
+  const EbnfRule({required this.name, required this.expression, this.note});
+}
+
+/// `(* … *)` between rules.
+class EbnfRemark extends EbnfItem {
+  final String text;
+  const EbnfRemark(this.text);
 }
 
 sealed class EbnfExpr {
@@ -1672,9 +1691,25 @@ class EbnfOptional extends EbnfExpr {
   const EbnfOptional(this.inner);
 }
 
+/// `{a}`, or `{a}-` with [atLeastOnce].
 class EbnfRepetition extends EbnfExpr {
   final EbnfExpr inner;
-  const EbnfRepetition(this.inner);
+  final bool atLeastOnce;
+  const EbnfRepetition(this.inner, {this.atLeastOnce = false});
+}
+
+/// `3 * a`
+class EbnfCount extends EbnfExpr {
+  final int count;
+  final EbnfExpr inner;
+  const EbnfCount(this.count, this.inner);
+}
+
+/// `letter - vowel`
+class EbnfException extends EbnfExpr {
+  final EbnfExpr inner;
+  final EbnfExpr except;
+  const EbnfException(this.inner, this.except);
 }
 
 class EbnfGroup extends EbnfExpr {
@@ -1682,11 +1717,15 @@ class EbnfGroup extends EbnfExpr {
   const EbnfGroup(this.inner);
 }
 
-class EbnfComment extends EbnfExpr {
-  final String text;
-  const EbnfComment(this.text);
+/// [inner] with a comment before ([above]) or after it.
+class EbnfAnnotated extends EbnfExpr {
+  final EbnfExpr inner;
+  final String note;
+  final bool above;
+  const EbnfAnnotated(this.inner, this.note, {this.above = false});
 }
 
+/// `? … ?`, with the spaces in it.
 class EbnfSpecial extends EbnfExpr {
   final String text;
   const EbnfSpecial(this.text);

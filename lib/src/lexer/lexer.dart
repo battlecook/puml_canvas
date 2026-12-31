@@ -2,8 +2,7 @@ import '../parser/activity_parser.dart' show looksLikeActivity;
 import '../parser/description_parser.dart'
     show looksLikeClass, looksLikeDescription, looksLikeState;
 import '../parser/timing_parser.dart' show looksLikeTiming;
-import '../parser/legacy_activity_parser.dart'
-    show looksLikeLegacyActivity;
+import '../parser/legacy_activity_parser.dart' show looksLikeLegacyActivity;
 import 'token.dart';
 
 class LexerException implements Exception {
@@ -17,7 +16,10 @@ class LexerException implements Exception {
 
 final _endRegexRe =
     RegExp(r'^[ \t]*@endregex.*', caseSensitive: false, multiLine: true);
-final _endUmlRe = RegExp(r'^[ \t]*@enduml', caseSensitive: false, multiLine: true);
+final _endEbnfRe =
+    RegExp(r'^[ \t]*@endebnf.*', caseSensitive: false, multiLine: true);
+final _endUmlRe =
+    RegExp(r'^[ \t]*@enduml', caseSensitive: false, multiLine: true);
 
 class Lexer {
   List<Token> tokenize(String source) {
@@ -41,10 +43,7 @@ class Lexer {
     }
 
     while (i < source.length) {
-      if (inDataBody &&
-          col == 1 &&
-          i < source.length &&
-          source[i] != '\n') {
+      if (inDataBody && col == 1 && i < source.length && source[i] != '\n') {
         var end = i;
         while (end < source.length && source[end] != '\n') {
           end++;
@@ -342,8 +341,7 @@ class Lexer {
         // currently deferred and the parser consumes it as a no-op.
         if (_isLineStart(tokens)) {
           var k = i + 1;
-          while (k < source.length &&
-              (source[k] == ' ' || source[k] == '\t')) {
+          while (k < source.length && (source[k] == ' ' || source[k] == '\t')) {
             k++;
           }
           if (k >= source.length || source[k] == '\n' || source[k] == '\r') {
@@ -475,16 +473,16 @@ class Lexer {
             final type = looksLikeTiming(bodyLines)
                 ? TokenType.timingBody
                 : looksLikeLegacyActivity(bodyLines)
-                ? TokenType.descriptionBody
-                : looksLikeActivity(bodyLines)
-                    ? TokenType.activityBody
-                    : looksLikeDescription(bodyLines)
-                        ? TokenType.descriptionBody
-                        : looksLikeClass(bodyLines)
-                            ? TokenType.classBody
-                            : looksLikeState(bodyLines)
-                                ? TokenType.stateBody
-                                : null;
+                    ? TokenType.descriptionBody
+                    : looksLikeActivity(bodyLines)
+                        ? TokenType.activityBody
+                        : looksLikeDescription(bodyLines)
+                            ? TokenType.descriptionBody
+                            : looksLikeClass(bodyLines)
+                                ? TokenType.classBody
+                                : looksLikeState(bodyLines)
+                                    ? TokenType.stateBody
+                                    : null;
             if (type != null) {
               line++;
               emit(type, body, 1);
@@ -597,31 +595,16 @@ class Lexer {
           dataEndKeyword = '@endgantt';
         } else if (word == '@endgantt') {
           emit(TokenType.endGantt, word, startCol);
-        } else if (word == '@startebnf') {
-          emit(TokenType.startEbnf, word, startCol);
-          while (i < source.length && source[i] != '\n') {
-            i++;
-            col++;
-          }
-          if (i < source.length && source[i] == '\n') {
-            emit(TokenType.newline, '\n', col);
-            i++;
-            line++;
-            col = 1;
-          }
-          inDataBody = true;
-          dataEndType = TokenType.endEbnf;
-          dataEndKeyword = '@endebnf';
-        } else if (word == '@endebnf') {
-          emit(TokenType.endEbnf, word, startCol);
-        } else if (word == '@startregex') {
+        } else if (word == '@startregex' || word == '@startebnf') {
+          final regex = word == '@startregex';
           final eol = source.indexOf('\n', i);
           final from = eol < 0 ? source.length : eol + 1;
-          final close = _endRegexRe.firstMatch(source.substring(from));
+          final close = (regex ? _endRegexRe : _endEbnfRe)
+              .firstMatch(source.substring(from));
           final end = close == null ? source.length : from + close.start;
           final body = source.substring(from, end);
           line++;
-          emit(TokenType.regexBody, body, 1);
+          emit(regex ? TokenType.regexBody : TokenType.ebnfBody, body, 1);
           line += '\n'.allMatches(body).length;
           i = close == null ? end : from + close.end;
           col = 1;
@@ -647,7 +630,8 @@ class Lexer {
           // directives. Emit as a generic identifier so the parser can consume
           // it as part of the `hide`/`remove` rest-of-line.
           emit(TokenType.identifier, word, startCol);
-        } else if (word.length > 1 && !word.startsWith('@start') &&
+        } else if (word.length > 1 &&
+            !word.startsWith('@start') &&
             !word.startsWith('@end')) {
           // Timing-diagram lane-focus anchor: `@<laneName>` selects the lane
           // for the relative-time statements that follow. The lexeme drops the
@@ -656,9 +640,11 @@ class Lexer {
           // captured as part of the same atTime lexeme.
           var rest = source.substring(start + 1, i);
           while (i < source.length &&
-              (source[i] == '+' || source[i] == '-' ||
+              (source[i] == '+' ||
+                  source[i] == '-' ||
                   source[i] == '*' ||
-                  _isDigit(source[i]) || _isIdentChar(source[i]))) {
+                  _isDigit(source[i]) ||
+                  _isIdentChar(source[i]))) {
             rest += source[i];
             i++;
             col++;
@@ -752,8 +738,7 @@ class Lexer {
         // leftBracket, text, rightBracket, which it already handles via the
         // multi-line bracket block path.
         var k = i + 1;
-        while (k < source.length &&
-            (source[k] == ' ' || source[k] == '\t')) {
+        while (k < source.length && (source[k] == ' ' || source[k] == '\t')) {
           k++;
         }
         if (k < source.length && (source[k] == '\n' || source[k] == '\r')) {
@@ -861,9 +846,7 @@ class Lexer {
         col++;
         final textStart = i;
         final textStartCol = col;
-        while (i < source.length &&
-            source[i] != ')' &&
-            source[i] != '\n') {
+        while (i < source.length && source[i] != ')' && source[i] != '\n') {
           i++;
           col++;
         }
@@ -1065,8 +1048,8 @@ class Lexer {
           final start = i;
           i++;
           col++;
-          while (i < source.length &&
-              (_isDigit(source[i]) || source[i] == '.')) {
+          while (
+              i < source.length && (_isDigit(source[i]) || source[i] == '.')) {
             i++;
             col++;
           }
@@ -1169,15 +1152,14 @@ class Lexer {
               while (closeEnd < source.length && source[closeEnd] != '\n') {
                 closeEnd++;
               }
-              final closeText =
-                  source.substring(afterMid, closeEnd).trim();
+              final closeText = source.substring(afterMid, closeEnd).trim();
               if (midText.isNotEmpty && closeText == '...') {
                 emit(TokenType.text, midText, 1);
                 // Advance to the start of the closing `...` (skip any
                 // leading whitespace on that line).
                 var k = afterMid;
-                while (k < closeEnd &&
-                    (source[k] == ' ' || source[k] == '\t')) {
+                while (
+                    k < closeEnd && (source[k] == ' ' || source[k] == '\t')) {
                   k++;
                 }
                 i = k;
@@ -1277,17 +1259,14 @@ class Lexer {
           col += lexeme.length;
           continue;
         }
-        if (c == '*' &&
-            i + 1 < source.length &&
-            source[i + 1] == '*') {
+        if (c == '*' && i + 1 < source.length && source[i + 1] == '*') {
           emit(TokenType.starStar, '**', startCol);
           i += 2;
           col += 2;
           continue;
         }
         if (c == '*') {
-          if (tokens.isNotEmpty &&
-              tokens.last.type == TokenType.leftBracket) {
+          if (tokens.isNotEmpty && tokens.last.type == TokenType.leftBracket) {
             emit(TokenType.identifier, '*', startCol);
             i++;
             col++;
@@ -1403,7 +1382,13 @@ class Lexer {
           var j = i + 1;
           var matched = false;
           for (final dir in const [
-            'left', 'right', 'up', 'down', 'le', 'ri', 'do'
+            'left',
+            'right',
+            'up',
+            'down',
+            'le',
+            'ri',
+            'do'
           ]) {
             if (j + dir.length < source.length &&
                 source.substring(j, j + dir.length) == dir &&
@@ -1571,7 +1556,9 @@ class Lexer {
           }
           col += j - i;
           i = j;
-          if (i + 1 < source.length && source[i] == '=' && source[i + 1] == '=') {
+          if (i + 1 < source.length &&
+              source[i] == '=' &&
+              source[i + 1] == '=') {
             emit(TokenType.doubleEquals, '==', col);
             i += 2;
             col += 2;
@@ -1622,10 +1609,12 @@ class Lexer {
             col++;
           }
           if (i > digitStart) {
-            emit(TokenType.text, source.substring(digitStart, i),
-                digitStartCol);
+            emit(
+                TokenType.text, source.substring(digitStart, i), digitStartCol);
           }
-          if (i + 1 < source.length && source[i] == '|' && source[i + 1] == '|') {
+          if (i + 1 < source.length &&
+              source[i] == '|' &&
+              source[i + 1] == '|') {
             emit(TokenType.doublePipe, '||', col);
             i += 2;
             col += 2;
@@ -2181,8 +2170,7 @@ class Lexer {
               tokens[k3].type == TokenType.identifier)) {
         k3++;
       }
-      if (k3 >= tokens.length - 1 ||
-          tokens[k3].type != TokenType.rightParen) {
+      if (k3 >= tokens.length - 1 || tokens[k3].type != TokenType.rightParen) {
         return false;
       }
       afterTarget = k3 + 1;
@@ -2240,8 +2228,7 @@ class Lexer {
     // Optional `_` boxless suffix (`++_:body`).
     if (k < trimmed.length && trimmed[k] == '_') k++;
     // Skip whitespace between marker run and `[#color]?` / `:`.
-    while (k < trimmed.length &&
-        (trimmed[k] == ' ' || trimmed[k] == '\t')) {
+    while (k < trimmed.length && (trimmed[k] == ' ' || trimmed[k] == '\t')) {
       k++;
     }
     // Optional `[#color]` inline color before `:`.
@@ -2249,8 +2236,7 @@ class Lexer {
       final close = trimmed.indexOf(']', k);
       if (close < 0) return false;
       k = close + 1;
-      while (k < trimmed.length &&
-          (trimmed[k] == ' ' || trimmed[k] == '\t')) {
+      while (k < trimmed.length && (trimmed[k] == ' ' || trimmed[k] == '\t')) {
         k++;
       }
     }
@@ -2531,7 +2517,8 @@ class Lexer {
       var k = j;
       var sawDashes = false;
       var sawDots = false;
-      while (k < n && (source[k] == '-' || source[k] == '\\' || source[k] == '/')) {
+      while (k < n &&
+          (source[k] == '-' || source[k] == '\\' || source[k] == '/')) {
         sawDashes = true;
         k++;
       }
@@ -2545,14 +2532,21 @@ class Lexer {
       // followed by more body chars.
       if ((sawDashes || sawDots) && k < n) {
         for (final dir in const [
-          'left', 'right', 'up', 'down', 'le', 'ri', 'do'
+          'left',
+          'right',
+          'up',
+          'down',
+          'le',
+          'ri',
+          'do'
         ]) {
           if (k + dir.length < n &&
               source.substring(k, k + dir.length) == dir &&
               (source[k + dir.length] == '-' ||
                   source[k + dir.length] == '.')) {
             k += dir.length;
-            while (k < n && (source[k] == '-' || source[k] == '\\' || source[k] == '/')) {
+            while (k < n &&
+                (source[k] == '-' || source[k] == '\\' || source[k] == '/')) {
               sawDashes = true;
               k++;
             }
@@ -2568,7 +2562,8 @@ class Lexer {
         final close = source.indexOf(']', k + 1);
         if (close < 0) return null;
         k = close + 1;
-        while (k < n && (source[k] == '-' || source[k] == '\\' || source[k] == '/')) {
+        while (k < n &&
+            (source[k] == '-' || source[k] == '\\' || source[k] == '/')) {
           sawDashes = true;
           k++;
         }
@@ -2609,7 +2604,13 @@ class Lexer {
       // parenthesised lollipop digit `(0)`. Also accepts `-le0`/`-ri0` form
       // (digit directly without parens) for `:actor: -ri0)- foo` shape.
       for (final dir in const [
-        'left', 'right', 'up', 'down', 'le', 'ri', 'do'
+        'left',
+        'right',
+        'up',
+        'down',
+        'le',
+        'ri',
+        'do'
       ]) {
         if (j + dir.length < n &&
             source.substring(j, j + dir.length) == dir &&
@@ -2793,7 +2794,9 @@ class Lexer {
         return source.substring(start, k);
       }
       // Half-arrow bodies like `-\` or `-/` end with the slash/backslash itself.
-      if (j > i + 1 && j - 1 < n && (source[j - 1] == '\\' || source[j - 1] == '/')) {
+      if (j > i + 1 &&
+          j - 1 < n &&
+          (source[j - 1] == '\\' || source[j - 1] == '/')) {
         // Optional `o` / `x` cap immediately after a half-arrow body, then a
         // lost-end marker: `-\o?`, `-/o?`, `-\\o?`, etc.
         if (j < n && (source[j] == 'o' || source[j] == 'x')) j++;
@@ -2820,7 +2823,13 @@ class Lexer {
       // direction keyword followed by another `.` run (then the standard
       // head consumption logic continues below).
       for (final dir in const [
-        'left', 'right', 'up', 'down', 'le', 'ri', 'do'
+        'left',
+        'right',
+        'up',
+        'down',
+        'le',
+        'ri',
+        'do'
       ]) {
         if (j + dir.length < n &&
             source.substring(j, j + dir.length) == dir &&
@@ -2892,11 +2901,7 @@ class Lexer {
       var j = i + 1;
       while (j < n) {
         final ch = source[j];
-        if (ch == '0' ||
-            ch == '(' ||
-            ch == ')' ||
-            ch == '-' ||
-            ch == '.') {
+        if (ch == '0' || ch == '(' || ch == ')' || ch == '-' || ch == '.') {
           j++;
           continue;
         }
@@ -3017,8 +3022,7 @@ class Lexer {
         return source.substring(start, j);
       }
       // Single-glyph head terminators `+`, `#`, `^` (e.g. `*-0)-+`).
-      if (j < n &&
-          (source[j] == '+' || source[j] == '#' || source[j] == '^')) {
+      if (j < n && (source[j] == '+' || source[j] == '#' || source[j] == '^')) {
         j++;
         j = consumeLostEnd(j);
         return source.substring(start, j);
@@ -3181,7 +3185,8 @@ class Lexer {
       }
       // Half-arrow body endings (`\`, `/`, `\\`, `//`) followed by optional
       // `o` / `x` cap, with no `>` head glyph: `?-\`, `[-/o`, `?-\\o`.
-      if (j > i + 1 && j - 1 < n &&
+      if (j > i + 1 &&
+          j - 1 < n &&
           (source[j - 1] == '\\' || source[j - 1] == '/')) {
         if (j < n && (source[j] == 'o' || source[j] == 'x')) j++;
         j = consumeLostEnd(j);

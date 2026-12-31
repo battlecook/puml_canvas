@@ -18,21 +18,24 @@ class RailPen {
   final shapes = <SceneShape>[];
   final Color line;
 
-  RailPen(this.line);
+  /// Of the tracks.
+  final double width;
+
+  RailPen(this.line, {this.width = 1});
 
   void path(Path path,
           {Color? stroke,
           Color fill = _clear,
-          double width = 1,
+          double? width,
           (double, double)? dash}) =>
       shapes.add(ScenePath(
           path: path,
           fill: fill,
           stroke: stroke ?? line,
-          strokeWidth: width,
+          strokeWidth: width ?? this.width,
           dash: dash));
 
-  void track(Offset from, Offset to, [double width = 1]) {
+  void track(Offset from, Offset to, [double? width]) {
     if (from == to) return;
     path(
         Path()
@@ -76,13 +79,15 @@ class RailBox extends RailTile {
   final Color? stroke;
   final double strokeWidth;
   final double radius;
+  final (double, double)? dash;
   final Size _size;
 
   RailBox(this.text, this.style, TextMeasurer measurer,
       {this.fill = _clear,
       this.stroke,
       this.strokeWidth = 0.5,
-      this.radius = 0})
+      this.radius = 0,
+      this.dash})
       : _size = measurer.measure(literalText(text), style);
 
   static const _pad = 5.0;
@@ -103,7 +108,8 @@ class RailBox extends RailTile {
               Radius.circular(radius))),
         fill: fill,
         stroke: stroke,
-        width: strokeWidth);
+        width: strokeWidth,
+        dash: dash);
     pen.text(text, style, at.translate(_pad, _pad - up));
   }
 }
@@ -116,7 +122,8 @@ class RailSequence extends RailTile {
   static const _gap = 20.0;
 
   @override
-  late final double width = tiles.fold(-_gap, (w, t) => w + _gap + t.width);
+  late final double width =
+      tiles.fold(tiles.isEmpty ? 0 : -_gap, (w, t) => w + _gap + t.width);
   @override
   late final double up = tiles.fold(0, (h, t) => math.max(h, t.up));
   @override
