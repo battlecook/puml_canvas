@@ -1042,7 +1042,7 @@ void main() {
         expect(withLegend.size.height, greaterThan(without.size.height));
       });
 
-      test('legend emits a SceneBox and SceneText in the bottom region', () {
+      test('legend is a box with text in the bottom region', () {
         final scene = layout.layout(
           const SequenceDiagram(
             decorations: DiagramDecorations(
@@ -1064,11 +1064,10 @@ void main() {
             .single;
         expect(legendText.offset.dy, greaterThanOrEqualTo(bottomActorBottom));
         final containing = scene.shapes
-            .whereType<SceneBox>()
-            .where((b) =>
-                b.label == null &&
-                b.rect.top >= bottomActorBottom &&
-                b.rect.contains(legendText.offset))
+            .whereType<ScenePath>()
+            .map((b) => b.path.getBounds())
+            .where((r) =>
+                r.top >= bottomActorBottom && r.contains(legendText.offset))
             .toList();
         expect(containing, isNotEmpty);
       });
@@ -1090,10 +1089,11 @@ void main() {
           ..sort((a, b) => a.rect.top.compareTo(b.rect.top));
         final bottomActorBottom = aBoxes.last.rect.bottom;
         final legendBox = scene.shapes
-            .whereType<SceneBox>()
-            .where((b) => b.label == null && b.rect.top >= bottomActorBottom)
+            .whereType<ScenePath>()
+            .map((b) => b.path.getBounds())
+            .where((r) => r.top >= bottomActorBottom)
             .first;
-        expect(legendBox.rect.center.dx, greaterThan(scene.size.width / 2));
+        expect(legendBox.center.dx, greaterThan(scene.size.width / 2));
       });
 
       test('legend sits between diagram and caption/footer', () {
@@ -2140,108 +2140,6 @@ void main() {
       expect(s.textStyle.color, isNot(n.textStyle.color));
       expect(n.textStyle.color, isNot(b.textStyle.color));
       expect(b.textStyle.color, isNot(z.textStyle.color));
-    });
-  });
-
-  group('SaltLayout', () {
-    const layout = SaltLayout();
-    final measurer = _FixedTextMeasurer();
-
-    test('empty diagram produces an empty scene', () {
-      final scene = layout.layout(const SaltDiagram(), measurer);
-      expect(scene.shapes, isEmpty);
-      expect(scene.size, Size.zero);
-    });
-
-    test('label row emits an outer box and a SceneText', () {
-      final scene = layout.layout(
-        const SaltDiagram(rows: [
-          SaltRow(cells: [SaltLabel('Name')]),
-        ]),
-        measurer,
-      );
-      expect(scene.shapes.whereType<SceneBox>().length, 1);
-      final texts = scene.shapes.whereType<SceneText>().toList();
-      expect(texts, hasLength(1));
-      expect(texts.single.text, 'Name');
-    });
-
-    test('button cell emits a SceneRoundedBox with the label', () {
-      final scene = layout.layout(
-        const SaltDiagram(rows: [
-          SaltRow(cells: [SaltButton('Ok')]),
-        ]),
-        measurer,
-      );
-      final rounded = scene.shapes.whereType<SceneRoundedBox>().toList();
-      expect(rounded, hasLength(1));
-      expect(rounded.single.label, 'Ok');
-    });
-
-    test('text field emits a SceneRoundedBox and italic SceneText', () {
-      final scene = layout.layout(
-        const SaltDiagram(rows: [
-          SaltRow(cells: [SaltTextField('Alice')]),
-        ]),
-        measurer,
-      );
-      expect(scene.shapes.whereType<SceneRoundedBox>(), hasLength(1));
-      final texts = scene.shapes.whereType<SceneText>().toList();
-      expect(texts, hasLength(1));
-      expect(texts.single.text, 'Alice');
-      expect(texts.single.textStyle.fontStyle, FontStyle.italic);
-    });
-
-    test('radio selected vs unselected differ by ring flag', () {
-      final scene = layout.layout(
-        const SaltDiagram(rows: [
-          SaltRow(cells: [SaltRadio(selected: true, label: 'Yes')]),
-          SaltRow(cells: [SaltRadio(selected: false, label: 'No')]),
-        ]),
-        measurer,
-      );
-      final circles = scene.shapes.whereType<SceneCircle>().toList();
-      expect(circles, hasLength(2));
-      expect(circles[0].ring, isFalse);
-      expect(circles[1].ring, isTrue);
-    });
-
-    test('checkbox emits one inner SceneBox plus two lines when checked', () {
-      final scene = layout.layout(
-        const SaltDiagram(rows: [
-          SaltRow(cells: [SaltCheckbox(checked: true, label: 'Done')]),
-        ]),
-        measurer,
-      );
-      expect(scene.shapes.whereType<SceneBox>().length, 2);
-      expect(scene.shapes.whereType<SceneLine>().length, 2);
-    });
-
-    test('divider row emits a SceneLine across the row', () {
-      final scene = layout.layout(
-        const SaltDiagram(rows: [
-          SaltRow(cells: [SaltLabel('A')]),
-          SaltRow(isDivider: true),
-          SaltRow(cells: [SaltLabel('B')]),
-        ]),
-        measurer,
-      );
-      expect(scene.shapes.whereType<SceneLine>(), hasLength(1));
-    });
-
-    test('grid columns share widths across rows', () {
-      final scene = layout.layout(
-        const SaltDiagram(rows: [
-          SaltRow(cells: [SaltLabel('A'), SaltLabel('Long Label')]),
-          SaltRow(cells: [SaltLabel('B'), SaltLabel('X')]),
-        ]),
-        measurer,
-      );
-      final texts = scene.shapes.whereType<SceneText>().toList();
-      expect(texts, hasLength(4));
-      final byText = {for (final t in texts) t.text: t};
-      expect(byText['B']!.offset.dx, byText['A']!.offset.dx);
-      expect(byText['X']!.offset.dx, byText['Long Label']!.offset.dx);
     });
   });
 

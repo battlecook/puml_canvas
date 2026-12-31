@@ -13,6 +13,8 @@ import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:puml_canvas/puml_canvas.dart';
+// ignore: implementation_imports
+import 'package:puml_canvas/src/text/open_iconic.dart';
 
 import '../../example/lib/samples/activity_samples.dart';
 import '../../example/lib/samples/archimate_samples.dart';
@@ -61,7 +63,8 @@ const _corpus = <String, List<SubSample>>{
 };
 
 String _plain(String s) => parseInlineMarkup(s, const TextStyle())
-    .toPlainText(includePlaceholders: false);
+    .toPlainText(includePlaceholders: false)
+    .replaceAll(RegExp('[\uE000-\uE0FF]'), ' ');
 
 List<String> _texts(Scene scene) => [
       for (final s in scene.shapes)
@@ -93,6 +96,10 @@ void main() {
           File(font.path.replaceFirst(RegExp(r'\.ttf$'), '$suffix.ttf')),
       ].where((f) => f.existsSync());
       // Samples that name a font get the same one.
+      await (FontLoader(openIconicFamily)
+            ..addFont(Future.value(ByteData.sublistView(
+                File('fonts/open-iconic.ttf').readAsBytesSync()))))
+          .load();
       // Fonts that differ a lot in width from the default.
       for (final (family, file) in const [
         ('Impact', 'Impact.ttf'),

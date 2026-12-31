@@ -301,7 +301,14 @@ class HeaderFooter {
 class Legend {
   final String text;
   final TextAlign align;
-  const Legend({required this.text, this.align = TextAlign.left});
+
+  /// Above the diagram instead of below it.
+  final bool atTop;
+  const Legend({
+    required this.text,
+    this.align = TextAlign.left,
+    this.atTop = false,
+  });
 }
 
 class ParticipantBox {
@@ -1475,6 +1482,7 @@ class EbnfEmpty extends EbnfExpr {
   const EbnfEmpty();
 }
 
+/// A widget or a container of a wireframe.
 sealed class SaltCell {
   const SaltCell();
 }
@@ -1506,19 +1514,90 @@ class SaltCheckbox extends SaltCell {
   const SaltCheckbox({required this.checked, required this.label});
 }
 
-class SaltRow {
-  final bool isDivider;
-  final List<SaltCell> cells;
-  const SaltRow({this.isDivider = false, this.cells = const []});
+/// `^label^`; with [items] (`^label^one^two^`) it is open.
+class SaltDropList extends SaltCell {
+  final String label;
+  final List<String> items;
+  const SaltDropList(this.label, {this.items = const []});
+}
+
+/// `--`, `==`, `..` or `~~`; [style] is the character.
+class SaltSeparator extends SaltCell {
+  final String style;
+  const SaltSeparator(this.style);
+}
+
+/// `*`: the cell on the left goes on here.
+class SaltSpan extends SaltCell {
+  const SaltSpan();
+}
+
+/// Black and white picture; `.` is an empty pixel.
+class SaltSprite extends SaltCell {
+  final List<String> rows;
+  const SaltSprite(this.rows);
+}
+
+/// Lines around and between the cells of a container.
+enum SaltFrame { none, outer, all, vertical, horizontal }
+
+/// `{ ... }`: rows of cells in common columns.
+class SaltGrid extends SaltCell {
+  final List<List<SaltCell>> rows;
+  final SaltFrame frame;
+
+  /// Title in the upper line of the frame (`{^title`).
+  final String? title;
+  final bool horizontalScroll;
+  final bool verticalScroll;
+
+  const SaltGrid({
+    this.rows = const [],
+    this.frame = SaltFrame.none,
+    this.title,
+    this.horizontalScroll = false,
+    this.verticalScroll = false,
+  });
+}
+
+class SaltTreeRow {
+  /// Number of `+`.
+  final int depth;
+  final List<String> cells;
+  const SaltTreeRow(this.depth, this.cells);
+}
+
+/// `{T ... }`: a tree, with more columns if the rows have several cells.
+class SaltTree extends SaltCell {
+  final List<SaltTreeRow> rows;
+  final SaltFrame frame;
+  const SaltTree({required this.rows, this.frame = SaltFrame.none});
+}
+
+/// `{/ ... }`
+class SaltTabs extends SaltCell {
+  final List<String> labels;
+  final bool vertical;
+  const SaltTabs(this.labels, {this.vertical = false});
+}
+
+/// `{* ... }`; [open] has the entries of the open menus, `-` is a line.
+class SaltMenu extends SaltCell {
+  final List<String> items;
+  final Map<String, List<String>> open;
+  const SaltMenu({required this.items, this.open = const {}});
 }
 
 class SaltDiagram extends Diagram {
-  final List<SaltRow> rows;
+  /// Usually a [SaltGrid].
+  final SaltCell root;
+  final StyleSheet? style;
   @override
   final DiagramDecorations decorations;
 
   const SaltDiagram({
-    this.rows = const [],
+    this.root = const SaltGrid(),
+    this.style,
     this.decorations = const DiagramDecorations(),
   });
 }

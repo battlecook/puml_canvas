@@ -109,10 +109,11 @@ void main() {
       expect(inner.style?.decoration, TextDecoration.underline);
     });
 
-    test('Markdown ~~strike~~ produces strikethrough', () {
+    test('Markdown ~~wave~~ produces a wavy underline', () {
       final span = parseInlineMarkup('~~x~~', baseStyle);
       final inner = _firstChildSpan(span);
-      expect(inner.style?.decoration, TextDecoration.lineThrough);
+      expect(inner.style?.decoration, TextDecoration.underline);
+      expect(inner.style?.decorationStyle, TextDecorationStyle.wavy);
     });
 
     test('nested <b><i>...</i></b> produces nested bold+italic child', () {

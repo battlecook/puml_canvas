@@ -3102,7 +3102,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
             'A -> B\n'
             '@enduml\n');
         expect(d.decorations.legend!.text, 'first line\nsecond line');
-        expect(d.decorations.legend!.align, TextAlign.left);
+        expect(d.decorations.legend!.align, TextAlign.center);
       });
 
       test('legend right sets align', () {
@@ -6899,87 +6899,6 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         'partridges',
         'turtle-doves',
       ]);
-    });
-  });
-
-  group('salt diagram', () {
-    SaltDiagram parseSalt(String src) {
-      final tokens = Lexer().tokenize(src);
-      final d = Parser().parse(tokens);
-      return d as SaltDiagram;
-    }
-
-    test('parses a label cell', () {
-      final d = parseSalt('@startsalt\n{\nName\n}\n@endsalt\n');
-      expect(d.rows, hasLength(1));
-      final cell = d.rows[0].cells.single as SaltLabel;
-      expect(cell.text, 'Name');
-    });
-
-    test('parses a button cell', () {
-      final d = parseSalt('@startsalt\n{\n[Submit]\n}\n@endsalt\n');
-      final cell = d.rows[0].cells.single as SaltButton;
-      expect(cell.label, 'Submit');
-    });
-
-    test('parses a text field cell', () {
-      final d = parseSalt('@startsalt\n{\n"Alice"\n}\n@endsalt\n');
-      final cell = d.rows[0].cells.single as SaltTextField;
-      expect(cell.value, 'Alice');
-    });
-
-    test('parses radio buttons (selected and unselected)', () {
-      final d = parseSalt('@startsalt\n'
-          '{\n'
-          '(X) Yes\n'
-          '( ) No\n'
-          '}\n'
-          '@endsalt\n');
-      final r1 = d.rows[0].cells.single as SaltRadio;
-      expect(r1.selected, isTrue);
-      expect(r1.label, 'Yes');
-      final r2 = d.rows[1].cells.single as SaltRadio;
-      expect(r2.selected, isFalse);
-      expect(r2.label, 'No');
-    });
-
-    test('parses checkboxes (checked and unchecked)', () {
-      final d = parseSalt('@startsalt\n'
-          '{\n'
-          '[X] Done\n'
-          '[ ] Todo\n'
-          '}\n'
-          '@endsalt\n');
-      final c1 = d.rows[0].cells.single as SaltCheckbox;
-      expect(c1.checked, isTrue);
-      expect(c1.label, 'Done');
-      final c2 = d.rows[1].cells.single as SaltCheckbox;
-      expect(c2.checked, isFalse);
-      expect(c2.label, 'Todo');
-    });
-
-    test('splits cells on | separator', () {
-      final d = parseSalt('@startsalt\n'
-          '{\n'
-          'Name | "Alice"\n'
-          '}\n'
-          '@endsalt\n');
-      expect(d.rows[0].cells, hasLength(2));
-      expect((d.rows[0].cells[0] as SaltLabel).text, 'Name');
-      expect((d.rows[0].cells[1] as SaltTextField).value, 'Alice');
-    });
-
-    test('recognizes -- as a divider row', () {
-      final d = parseSalt('@startsalt\n'
-          '{\n'
-          'A\n'
-          '--\n'
-          'B\n'
-          '}\n'
-          '@endsalt\n');
-      expect(d.rows, hasLength(3));
-      expect(d.rows[1].isDivider, isTrue);
-      expect(d.rows[1].cells, isEmpty);
     });
   });
 

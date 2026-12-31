@@ -2,9 +2,10 @@ import 'package:flutter/painting.dart';
 
 import 'colors.dart';
 import 'emoji.dart';
+import 'open_iconic.dart';
 
 TextSpan parseInlineMarkup(String input, TextStyle baseStyle) {
-  final parser = _Parser(input);
+  final parser = _Parser(input, baseStyle.fontSize ?? 14);
   final children = parser.parse();
   return TextSpan(style: baseStyle, children: children);
 }
@@ -21,6 +22,7 @@ enum _TagKind {
   coloredUnderline,
   coloredStrike,
   wavyUnderline,
+  font,
 }
 
 class _OpenTag {
@@ -29,22 +31,25 @@ class _OpenTag {
   final List<InlineSpan> children;
   final Color? color;
   final double? size;
+  final String? family;
   _OpenTag({
     required this.kind,
     required this.rawOpen,
     this.color,
     this.size,
+    this.family,
   }) : children = <InlineSpan>[];
 }
 
 class _Parser {
   final String input;
+  final double _fontSize;
   int _pos = 0;
   final StringBuffer _buf = StringBuffer();
   final List<_OpenTag> _stack = <_OpenTag>[];
   final List<InlineSpan> _root = <InlineSpan>[];
 
-  _Parser(this.input);
+  _Parser(this.input, this._fontSize);
 
   List<InlineSpan> parse() {
     while (_pos < input.length) {
@@ -79,7 +84,9 @@ class _Parser {
       }
 
       if (ch == '<') {
-        if (_tryConsumeGlyph() || _tryConsumeTag()) continue;
+        if (_tryConsumeIcon() || _tryConsumeGlyph() || _tryConsumeTag()) {
+          continue;
+        }
       }
 
       if (ch == '*' && _peek(1) == '*') {
@@ -105,7 +112,7 @@ class _Parser {
       }
 
       if (ch == '~' && _peek(1) == '~') {
-        if (_toggleMarkdown(_TagKind.strikethrough, '~~')) {
+        if (_toggleMarkdown(_TagKind.wavyUnderline, '~~')) {
           _pos += 2;
           continue;
         }
@@ -145,6 +152,7 @@ class _Parser {
   static final _entity = RegExp(r'&#(\d{1,7});');
   static final _link = RegExp(
       r'\[\[\s*(?:"([^"\]]*)"|([^\s\]{}|]*))\s*(?:\{([^}]*)\})?[\s|]*([^\]]*)\]\]');
+  static final _icon = RegExp(r'<&([\w-]+)>');
   static final _glyph = RegExp(r'<U\+([0-9A-Fa-f]{1,6})>|<:([^:<>\s]+):>');
 
   static String _character(int code) =>
@@ -165,9 +173,36 @@ class _Parser {
       ),
       children: label.isEmpty
           ? [TextSpan(text: url)]
-          : _Parser(label).parse(),
+          : _Parser(label, _currentSize).parse(),
     ));
     _pos = m.end;
+    return true;
+  }
+
+  double get _currentSize {
+    for (final tag in _stack.reversed) {
+      if (tag.size != null) return tag.size!;
+    }
+    return _fontSize;
+  }
+
+  /// `<&person>`: an icon of Open Iconic, two thirds of the font size high.
+  bool _tryConsumeIcon() {
+    final m = _icon.matchAsPrefix(input, _pos);
+    final glyph = m == null ? null : openIconicGlyph(m[1]!);
+    if (glyph == null) return false;
+    _flushText();
+    _appendSpan(TextSpan(
+      text: glyph,
+      style: TextStyle(
+        fontFamily: openIconicFamily,
+        fontSize: _currentSize * 2 / 3,
+        fontWeight: FontWeight.normal,
+        fontStyle: FontStyle.normal,
+        letterSpacing: 1,
+      ),
+    ));
+    _pos = m!.end;
     return true;
   }
 
@@ -207,6 +242,8 @@ class _Parser {
       _closeTo(idx);
       return true;
     }
+    // `****` and markers that are never closed are plain text.
+    if (input.indexOf(marker, _pos + 2) <= _pos + 2) return false;
     _flushText();
     _stack.add(_OpenTag(kind: kind, rawOpen: marker));
     return true;
@@ -291,7 +328,9 @@ class _Parser {
       case 'color':
         return _TagKind.color;
       case 'font':
-        return _TagKind.color;
+        return _findOpenIndex(_TagKind.font) >= 0
+            ? _TagKind.font
+            : _TagKind.color;
       case 'size':
         return _TagKind.size;
       case 'back':
@@ -314,6 +353,16 @@ class _Parser {
     }
     if (lower == 'u') {
       return _OpenTag(kind: _TagKind.underline, rawOpen: '<$inner>');
+    }
+    if (lower == 'w') {
+      return _OpenTag(kind: _TagKind.wavyUnderline, rawOpen: '<$inner>');
+    }
+    if (lower.startsWith('font:')) {
+      return _OpenTag(
+        kind: _TagKind.font,
+        rawOpen: '<$inner>',
+        family: trimmed.substring(5).trim(),
+      );
     }
     if (lower == 's' || lower == 'strike') {
       return _OpenTag(kind: _TagKind.strikethrough, rawOpen: '<$inner>');
@@ -370,14 +419,12 @@ class _Parser {
 
     // `<font color=red>` and `<font color="#ff0000" size=12>` — pick out the
     // attributes and map to color/size, ignoring face etc.
-    if (lower.startsWith('font') &&
-        (lower.length == 4 || lower[4] == ' ')) {
+    if (lower.startsWith('font') && (lower.length == 4 || lower[4] == ' ')) {
       final attrs = trimmed.substring(4).trim();
       final colorMatch =
           RegExp(r'''color\s*[:=]\s*"?([^"\s]+)"?''').firstMatch(attrs);
-      final sizeMatch =
-          RegExp(r'''size\s*[:=]\s*"?([0-9]+(?:\.[0-9]+)?)"?''')
-              .firstMatch(attrs);
+      final sizeMatch = RegExp(r'''size\s*[:=]\s*"?([0-9]+(?:\.[0-9]+)?)"?''')
+          .firstMatch(attrs);
       Color? color;
       if (colorMatch != null) {
         color = tryParseColor(colorMatch.group(1)!);
@@ -469,6 +516,11 @@ class _Parser {
         return const TextStyle(decoration: TextDecoration.underline);
       case _TagKind.strikethrough:
         return const TextStyle(decoration: TextDecoration.lineThrough);
+      case _TagKind.font:
+        return TextStyle(
+            fontFamily: tag.family!.toLowerCase().startsWith('monospace')
+                ? 'monospace'
+                : tag.family);
       case _TagKind.monospace:
         return const TextStyle(fontFamily: 'monospace');
       case _TagKind.color:

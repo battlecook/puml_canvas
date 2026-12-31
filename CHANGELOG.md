@@ -39,6 +39,15 @@
 - `scale` (factor, width, height, `max`) in state, class, component,
   deployment, use case, activity and Gantt diagrams; `mainframe` in all of
   these but activity and Gantt diagrams. `Scene` has a `scale`.
+- Salt wireframes: nested containers, frames, group boxes, scroll bars,
+  trees, tabs, menus, drop lists, spanning cells, sprites, separators and
+  `<style> saltDiagram`; also inside actions and conditions of activity
+  diagrams.
+- `<&name>` icons in every text. The Open Iconic font (SIL OFL 1.1) comes
+  with the package.
+- Bullet lists, numbered lists and `==` headings in labels and notes of
+  class, component, state and similar diagrams; `<w>` and `<font:name>`.
+- `skinparam dpi`, `legend top`.
 - Legacy activity diagrams (`(*) --> "A"`) with branches, synchronisation
   bars, partitions and `{{salt}}` blocks inside labels.
 - Sequence diagrams: participant stereotypes and labels on `...delays...`.
@@ -64,6 +73,12 @@
   `StateArrowDirection`, `StateLayout` and the `useSugiyamaForStates` flag
   of `PumlView` and `AutoLayout` are gone. State diagrams parse to a
   `DescriptionDiagram`, and the new layout does what the flag was for.
+- **Breaking:** `SaltDiagram` has a `root` cell instead of `rows`, and
+  `SaltRow` is gone.
+- Title, header, footer, caption and legend look and sit as in PlantUML; a
+  legend is centred by default and no longer covers the diagram.
+- `~~text~~` is a wavy underline, as in PlantUML, and `**`, `//`, `__`,
+  `~~`, `--` and `""` without a partner are plain text.
 - State diagrams reject lines that PlantUML rejects, such as a `{` without
   a state.
 - `remove` takes elements out of class diagrams; it used to be ignored.

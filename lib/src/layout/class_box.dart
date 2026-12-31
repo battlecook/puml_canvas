@@ -3,17 +3,17 @@ part of 'description_layout.dart';
 /// Compartments of a class, object or map, measured from its top left corner.
 class _ClassBox {
   final Size size;
-  final _TextBlock header;
+  final TextBlock header;
   final Offset headerAt;
 
   /// Centre of the spot, null without one.
   final Offset? spot;
   final Rect? generics;
-  final List<({_TextBlock text, Offset at, ClassMember member, double height})>
+  final List<({TextBlock text, Offset at, ClassMember member, double height})>
       rows;
 
   /// Horizontal lines; the title of a separator interrupts its line.
-  final List<({double y, String style, _TextBlock? title})> rules;
+  final List<({double y, String style, TextBlock? title})> rules;
 
   /// Vertical lines of a map.
   final List<(double x, double top, double bottom)> columns;
@@ -69,11 +69,8 @@ const _spots = {
 extension on _Drawing {
   bool get _visibilityIcons => theme.any(['classattributeiconsize']) != '0';
 
-  _TextBlock _plain(String text, TextStyle style) {
-    final size = measurer.measure(text.isEmpty ? ' ' : text, style);
-    return _TextBlock._(
-        [(text: text, style: style, size: size, rule: null, scene: null)],
-        size);
+  TextBlock _plain(String text, TextStyle style) {
+    return TextBlock.plain(text, style, measurer);
   }
 
   TextStyle _memberFont(DescriptionElement e) => theme.font(
@@ -84,7 +81,7 @@ extension on _Drawing {
         style: theme.of(e.kind, e.stereotypes, 'attributefontstyle'),
       );
 
-  _TextBlock _classHeader(DescriptionElement e) {
+  TextBlock _classHeader(DescriptionElement e) {
     final c = e.classifier!;
     var font = _font(e);
     final small = theme.font(
@@ -96,7 +93,7 @@ extension on _Drawing {
         (c.kind == ClassKind.abstractClass || c.kind == ClassKind.interface)) {
       font = font.copyWith(fontStyle: FontStyle.italic);
     }
-    return _TextBlock([
+    return TextBlock([
       if (c.showStereotypes)
         for (final s in e.stereotypes) ('«$s»', small),
       (e.label, font),
@@ -132,8 +129,8 @@ extension on _Drawing {
 
     // Members, in compartments of 4 pixels padding.
     final rows =
-        <({_TextBlock text, Offset at, ClassMember member, double height})>[];
-    final rules = <({double y, String style, _TextBlock? title})>[];
+        <({TextBlock text, Offset at, ClassMember member, double height})>[];
+    final rules = <({double y, String style, TextBlock? title})>[];
     var y = headerHeight;
     var width = headerWidth;
     void compartment(Iterable<ClassMember> members) {
@@ -160,7 +157,7 @@ extension on _Drawing {
       y += 4;
     }
 
-    void rule(String style, [_TextBlock? title]) {
+    void rule(String style, [TextBlock? title]) {
       if (title != null) {
         y += title.size.height / 2;
         width = math.max(width, title.size.width + 20);
@@ -242,8 +239,8 @@ extension on _Drawing {
     final width = math.max(wide, keyWidth + valueWidth);
     var y = header.size.height + 4;
     final rows =
-        <({_TextBlock text, Offset at, ClassMember member, double height})>[];
-    final rules = <({double y, String style, _TextBlock? title})>[];
+        <({TextBlock text, Offset at, ClassMember member, double height})>[];
+    final rules = <({double y, String style, TextBlock? title})>[];
     final columns = <(double, double, double)>[];
     for (var i = 0; i < members.length; i++) {
       final key = keys[i], value = values[i];

@@ -11,6 +11,7 @@ import 'ebnf_parser.dart';
 import 'gantt_parser.dart';
 import 'legacy_activity_parser.dart';
 import 'line_body.dart';
+import 'salt_parser.dart';
 
 class ParserException implements Exception {
   final String message;
@@ -590,7 +591,7 @@ class Parser {
 
   Legend _parseLegend() {
     final startToken = _advance();
-    var align = TextAlign.left;
+    var align = TextAlign.center;
     if (_check(TokenType.identifier)) {
       final word = _peek().lexeme;
       if (word == 'center' || word == 'left' || word == 'right') {
@@ -3758,48 +3759,15 @@ class Parser {
   }
 
   SaltDiagram _parseSaltDiagram() {
-    final rawLines = <String>[];
+    final lines = <SourceLine>[];
     while (!_check(TokenType.endSalt) && !_check(TokenType.eof)) {
-      if (_check(TokenType.newline)) {
-        _advance();
-        continue;
+      final t = _advance();
+      if (t.type == TokenType.text) {
+        lines.add((text: t.lexeme, line: t.line, column: t.column));
       }
-      if (!_check(TokenType.text)) {
-        final t = _peek();
-        throw ParserException(
-            'Expected salt body line, got ${t.type}', t.line, t.column);
-      }
-      rawLines.add(_advance().lexeme);
     }
-    if (_check(TokenType.endSalt)) {
-      _advance();
-    }
-    final lines = <String>[];
-    for (final raw in rawLines) {
-      if (raw.trim().isNotEmpty) lines.add(raw);
-    }
-    if (lines.isNotEmpty && lines.first.trim() == '{') {
-      lines.removeAt(0);
-    }
-    if (lines.isNotEmpty && lines.last.trim() == '}') {
-      lines.removeLast();
-    }
-    final rows = <SaltRow>[];
-    for (final raw in lines) {
-      final trimmed = raw.trim();
-      if (trimmed.isEmpty) continue;
-      if (trimmed == '--') {
-        rows.add(const SaltRow(isDivider: true));
-        continue;
-      }
-      final cellTexts = raw.split('|');
-      final cells = <SaltCell>[];
-      for (final ct in cellTexts) {
-        cells.add(_parseSaltCell(ct.trim()));
-      }
-      rows.add(SaltRow(cells: List.unmodifiable(cells)));
-    }
-    return SaltDiagram(rows: List.unmodifiable(rows), decorations: _decorations.build());
+    if (_check(TokenType.endSalt)) _advance();
+    return SaltParser().parse(lines);
   }
 
   GanttDiagram _parseGanttDiagram() {
@@ -4051,29 +4019,6 @@ class Parser {
       }
     }
     return -1;
-  }
-
-  SaltCell _parseSaltCell(String text) {
-    if (text.isEmpty) return const SaltLabel('');
-    if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) {
-      return SaltTextField(text.substring(1, text.length - 1));
-    }
-    final radio = RegExp(r'^\(\s*([xX ])\s*\)\s*(.*)$').firstMatch(text);
-    if (radio != null) {
-      final mark = radio.group(1)!;
-      final label = radio.group(2)!.trim();
-      return SaltRadio(selected: mark != ' ', label: label);
-    }
-    final checkbox = RegExp(r'^\[\s*([xX ])\s*\]\s*(.+)$').firstMatch(text);
-    if (checkbox != null) {
-      final mark = checkbox.group(1)!;
-      final label = checkbox.group(2)!.trim();
-      return SaltCheckbox(checked: mark.toLowerCase() == 'x', label: label);
-    }
-    if (text.startsWith('[') && text.endsWith(']') && text.length >= 2) {
-      return SaltButton(text.substring(1, text.length - 1).trim());
-    }
-    return SaltLabel(text);
   }
 }
 

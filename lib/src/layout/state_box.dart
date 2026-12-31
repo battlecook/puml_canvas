@@ -127,7 +127,7 @@ extension on _Drawing {
     );
   }
 
-  _TextBlock _description(DescriptionElement e) => _TextBlock([
+  TextBlock _description(DescriptionElement e) => TextBlock([
         if (e.description?.isNotEmpty ?? false)
           (e.description!, _font(e, inline: false))
       ], measurer);

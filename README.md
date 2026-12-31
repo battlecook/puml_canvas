@@ -159,7 +159,7 @@ Within that scope:
 | Header            | `header text` / `header left text` / `header` … `end header` (also `center` / `right`) |
 | Footer            | `footer text` / `footer right text` / `footer` … `end footer` (also `center` / `left`) |
 | Caption           | `caption My Caption` / `caption` … `end caption`       |
-| Legend            | `legend` … `endlegend` (also `end legend`); optional `left` / `right` / `center` modifier (default `left`) |
+| Legend            | `legend` … `endlegend` (also `end legend`); optional `left` / `right` / `center` modifier (default `center`) |
 | Page break        | `newpage` / `newpage Per-page Title`                   |
 | Comment           | `' line comment` / `/' multi-line comment '/`          |
 
@@ -272,7 +272,9 @@ formatting:
 | `<b>bold</b>` / `**bold**`      | bold            |
 | `<i>italic</i>` / `//italic//`  | italic          |
 | `<u>under</u>` / `__under__`    | underlined      |
-| `<s>strike</s>` / `~~strike~~`  | strikethrough   |
+| `<s>strike</s>` / `--strike--`  | strikethrough   |
+| `<w>wave</w>` / `~~wave~~`      | wavy underline  |
+| `<&person>`                     | Open Iconic icon |
 | `<color:red>x</color>`          | named color     |
 | `<color:#FF8800>x</color>`      | hex color (`#RGB`, `#RRGGBB`, `#AARRGGBB`) |
 | `<size:14>bigger</size>`        | font size in px |
@@ -753,24 +755,26 @@ cells separated by `|`:
 @endsalt
 ```
 
-| Widget                | Syntax                       | Rendered as                              |
-| --------------------- | ---------------------------- | ---------------------------------------- |
-| Label                 | `Name`                       | plain `SceneText`                        |
-| Button                | `[Submit]`                   | gray `SceneRoundedBox` with the label    |
-| Text field            | `"Alice"`                    | white `SceneRoundedBox` with italic text |
-| Radio (selected)      | `(X) Option`                 | filled `SceneCircle` + label             |
-| Radio (unselected)    | `( ) Option`                 | ring `SceneCircle` + label               |
-| Checkbox (checked)    | `[X] Done`                   | small `SceneBox` with a check mark + label |
-| Checkbox (unchecked)  | `[ ] Done`                   | small empty `SceneBox` + label           |
-| Cell separator        | `\|`                         | splits a row into grid cells             |
-| Row divider           | `--`                         | full-width `SceneLine`                   |
+| Widget or container | Syntax                                              |
+| ------------------- | --------------------------------------------------- |
+| Text                | `Name`, `.` for an empty cell                       |
+| Button              | `[Submit]`                                          |
+| Text field          | `"Alice   "`; blanks make it wider                  |
+| Radio button        | `(X) on`, `() off`                                  |
+| Checkbox            | `[X] on`, `[] off`                                  |
+| Drop list           | `^closed^`, `^open^^ item 1^^ item 2^`              |
+| Separator           | `--`, `==`, `..`, `~~`                              |
+| Cells               | `a \| b`; `*` continues the cell on the left        |
+| Frame               | `{+` around, `{#` all lines, `{!` vertical, `{-` horizontal |
+| Group box           | `{^"Title"`                                         |
+| Scroll bars         | `{S`, `{SI` vertical, `{S-` horizontal              |
+| Tree                | `{T` with `+ a`, `++ b \| cell`; `{T#`, `{T!`, `{T-`, `{T+` |
+| Tabs                | `{/ A \| B }`, below each other on separate lines   |
+| Menu                | `{* File \| Edit` and `File \| New \| - \| Quit }`  |
+| Sprite              | `<<name` ... `>>`, then `<<name>>`                  |
 
-Column widths and row heights are auto-sized: column `j` width is the
-max measured cell width in column `j` across all non-divider rows; row
-`i` height is the max measured cell height in row `i`. The whole grid
-is wrapped in an outer `SceneBox` with padding. Tabs (`T1 T2 T3`),
-dropdowns (`^Dropdown^`), trees (`+`), and menus are not yet
-supported.
+Containers nest, and `{{salt ... }}` puts a wireframe into an activity or
+the label of an element. `!option handwritten true` is ignored.
 
 ### Preprocessor
 
@@ -866,3 +870,6 @@ same OS as the CI golden-check job to avoid spurious diffs.
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+The bundled Open Iconic font is licensed under the SIL OFL 1.1 — see
+[fonts/open-iconic-LICENSE.txt](fonts/open-iconic-LICENSE.txt).

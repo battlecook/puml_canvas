@@ -6,200 +6,105 @@ import '../ast/diagram.dart';
 import 'scene.dart';
 import 'text_measurer.dart';
 
-const double _padding = 16.0;
-const double _titleGap = 8.0;
-const double _headerGap = 6.0;
-const double _footerGap = 6.0;
-const double _captionGap = 6.0;
-const double _legendGap = 8.0;
-const double _legendPaddingX = 8.0;
-const double _legendPaddingY = 6.0;
+const double _titleMargin = 10;
+const double _legendMargin = 12;
+const double _legendPadding = 5;
 
 const TextStyle _titleStyle = TextStyle(
     color: Color(0xFF000000), fontSize: 14, fontWeight: FontWeight.bold);
 const TextStyle _headerFooterStyle =
-    TextStyle(color: Color(0xFF808080), fontSize: 10);
-const TextStyle _captionStyle = TextStyle(
-    color: Color(0xFF505050), fontSize: 11, fontStyle: FontStyle.italic);
-const TextStyle _legendStyle =
-    TextStyle(color: Color(0xFF000000), fontSize: 11);
-const Color _legendFill = Color(0x11000000);
-const Color _legendStroke = Color(0xFFB0B0B0);
+    TextStyle(color: Color(0xFF888888), fontSize: 10);
+const TextStyle _textStyle = TextStyle(color: Color(0xFF000000), fontSize: 14);
 
+/// Puts header, title and legend above [innerScene] and legend, caption and
+/// footer below it.
 Scene wrapWithDecorations(
     Scene innerScene, DiagramDecorations dec, TextMeasurer measurer) {
-  final hasAny = dec.title != null ||
-      dec.caption != null ||
-      dec.header != null ||
-      dec.footer != null ||
-      dec.legend != null;
-  if (!hasAny) {
-    if (dec.skin.backgroundColor == null ||
-        innerScene.background == dec.skin.backgroundColor) {
-      return innerScene;
-    }
-    return Scene(
-      size: innerScene.size,
-      shapes: innerScene.shapes,
-      background: dec.skin.backgroundColor ?? innerScene.background,
+  final background = dec.skin.backgroundColor ?? innerScene.background;
+  final fontSize = dec.skin.defaultFontSize;
+  final small = _headerFooterStyle.copyWith(fontSize: fontSize);
+  final normal = _textStyle.copyWith(fontSize: fontSize);
+
+  _Decoration? text(String? text, TextStyle style,
+      {TextAlign align = TextAlign.center, double margin = 0}) {
+    if (text == null) return null;
+    final size = _measureMultiline(text, style, measurer);
+    return _Decoration(
+      Size(size.width + 2 * margin, size.height + 2 * margin),
+      align,
+      (at) => [
+        SceneText(
+            offset: at.translate(margin, margin), text: text, textStyle: style)
+      ],
     );
   }
 
-  final fontSize = dec.skin.defaultFontSize;
-  final headerFooterStyle = fontSize == null
-      ? _headerFooterStyle
-      : _headerFooterStyle.copyWith(fontSize: fontSize);
-  final captionStyle = fontSize == null
-      ? _captionStyle
-      : _captionStyle.copyWith(fontSize: fontSize);
-  final legendStyle = fontSize == null
-      ? _legendStyle
-      : _legendStyle.copyWith(fontSize: fontSize);
+  _Decoration? legend(Legend legend) {
+    const margin = _legendMargin + _legendPadding;
+    final inside = text(legend.text, normal, margin: margin)!;
+    return _Decoration(inside.size, legend.align, (at) {
+      final r = (at & inside.size).deflate(_legendMargin);
+      return [
+        ScenePath(
+          path: Path()
+            ..addRRect(RRect.fromRectAndRadius(r, const Radius.circular(7.5))),
+          fill: const Color(0xFFDDDDDD),
+          stroke: const Color(0xFF000000),
+        ),
+        ...inside.draw(at),
+      ];
+    });
+  }
 
-  final headerSize = dec.header != null
-      ? _measureMultiline(dec.header!.text, headerFooterStyle, measurer)
-      : Size.zero;
-  final titleSize = dec.title != null
-      ? _measureMultiline(dec.title!, _titleStyle, measurer)
-      : Size.zero;
-  final captionSize = dec.caption != null
-      ? _measureMultiline(dec.caption!, captionStyle, measurer)
-      : Size.zero;
-  final footerSize = dec.footer != null
-      ? _measureMultiline(dec.footer!.text, headerFooterStyle, measurer)
-      : Size.zero;
-  final legendTextSize = dec.legend != null
-      ? _measureMultiline(dec.legend!.text, legendStyle, measurer)
-      : Size.zero;
-  final legendBoxSize = dec.legend != null
-      ? Size(legendTextSize.width + _legendPaddingX * 2,
-          legendTextSize.height + _legendPaddingY * 2)
-      : Size.zero;
+  final legendBox = dec.legend == null ? null : legend(dec.legend!);
+  final legendAtTop = dec.legend?.atTop ?? false;
+  final above = [
+    text(dec.header?.text, small, align: dec.header?.align ?? TextAlign.right),
+    text(dec.title, _titleStyle, margin: _titleMargin),
+    if (legendAtTop) legendBox,
+  ].nonNulls.toList();
+  final below = [
+    if (!legendAtTop) legendBox,
+    text(dec.caption, normal),
+    text(dec.footer?.text, small, align: dec.footer?.align ?? TextAlign.center),
+  ].nonNulls.toList();
+  if (above.isEmpty && below.isEmpty) {
+    return innerScene.background == background
+        ? innerScene
+        : Scene(
+            size: innerScene.size,
+            shapes: innerScene.shapes,
+            background: background,
+          );
+  }
 
-  final topDecorationHeight =
-      (dec.header != null ? headerSize.height + _headerGap : 0.0) +
-          (dec.title != null ? titleSize.height + _titleGap : 0.0);
-  final bottomDecorationHeight =
-      (dec.legend != null ? legendBoxSize.height + _legendGap : 0.0) +
-          (dec.caption != null ? captionSize.height + _captionGap : 0.0) +
-          (dec.footer != null ? footerSize.height + _footerGap : 0.0);
-
-  final decorationWidth = math.max(
-    math.max(
-      math.max(headerSize.width, footerSize.width),
-      math.max(titleSize.width, captionSize.width),
-    ),
-    legendBoxSize.width,
-  );
-
-  final innerWidth = innerScene.size.width;
-  final innerHeight = innerScene.size.height;
-  final totalWidth = math.max(innerWidth, decorationWidth + _padding * 2);
-  final innerOffsetX = 0.0;
-  final shiftY = topDecorationHeight;
-  final shiftedInnerBottom = shiftY + innerHeight;
-  // The inner scene is assumed to include a trailing `_padding` margin. We
-  // overlay bottom decorations on top of that margin so total height grows
-  // only by the decoration heights themselves.
-  final bottomBase = shiftedInnerBottom - _padding;
-  final totalHeight = shiftedInnerBottom + bottomDecorationHeight;
-
+  final width = [...above, ...below]
+      .fold(innerScene.size.width, (w, d) => math.max(w, d.size.width));
   final shapes = <SceneShape>[];
-
-  if (dec.header != null) {
-    shapes.add(SceneText(
-      offset: Offset(
-        _alignX(totalWidth, headerSize.width, dec.header!.align),
-        _padding,
-      ),
-      text: dec.header!.text,
-      textStyle: headerFooterStyle,
-    ));
-  }
-  if (dec.title != null) {
-    final titleY = (dec.header != null
-        ? _padding + headerSize.height + _headerGap
-        : _padding);
-    shapes.add(SceneText(
-      offset: Offset(
-        (totalWidth - titleSize.width) / 2,
-        titleY,
-      ),
-      text: dec.title!,
-      textStyle: _titleStyle,
-    ));
+  var y = 0.0;
+  void add(_Decoration d) {
+    final x = switch (d.align) {
+      TextAlign.left || TextAlign.start => 0.0,
+      TextAlign.right || TextAlign.end => width - d.size.width,
+      _ => (width - d.size.width) / 2,
+    };
+    shapes.addAll(d.draw(Offset(x, y)));
+    y += d.size.height;
   }
 
-  for (final shape in innerScene.shapes) {
-    shapes.add(translateShape(shape, innerOffsetX, shiftY));
-  }
-
-  if (dec.legend != null) {
-    final legendLeft =
-        _alignX(totalWidth, legendBoxSize.width, dec.legend!.align);
-    final legendTop = bottomBase + _legendGap;
-    shapes.add(SceneBox(
-      rect: Rect.fromLTWH(
-          legendLeft, legendTop, legendBoxSize.width, legendBoxSize.height),
-      fill: _legendFill,
-      stroke: _legendStroke,
-      textStyle: legendStyle,
-    ));
-    shapes.add(SceneText(
-      offset: Offset(
-        legendLeft + _legendPaddingX,
-        legendTop + _legendPaddingY,
-      ),
-      text: dec.legend!.text,
-      textStyle: legendStyle,
-    ));
-  }
-  final afterLegendY = dec.legend != null
-      ? bottomBase + _legendGap + legendBoxSize.height
-      : bottomBase;
-  if (dec.caption != null) {
-    shapes.add(SceneText(
-      offset: Offset(
-        (totalWidth - captionSize.width) / 2,
-        afterLegendY + _captionGap,
-      ),
-      text: dec.caption!,
-      textStyle: captionStyle,
-    ));
-  }
-  if (dec.footer != null) {
-    final footerY = afterLegendY +
-        (dec.caption != null ? captionSize.height + _captionGap : 0.0) +
-        _footerGap;
-    shapes.add(SceneText(
-      offset: Offset(
-        _alignX(totalWidth, footerSize.width, dec.footer!.align),
-        footerY,
-      ),
-      text: dec.footer!.text,
-      textStyle: headerFooterStyle,
-    ));
-  }
-
-  return Scene(
-    size: Size(totalWidth, totalHeight),
-    shapes: shapes,
-    background: dec.skin.backgroundColor ?? innerScene.background,
-  );
+  above.forEach(add);
+  final x = (width - innerScene.size.width) / 2;
+  shapes.addAll(innerScene.shapes.map((s) => translateShape(s, x, y)));
+  y += innerScene.size.height;
+  below.forEach(add);
+  return Scene(size: Size(width, y), shapes: shapes, background: background);
 }
 
-double _alignX(double totalWidth, double textWidth, TextAlign align) {
-  switch (align) {
-    case TextAlign.left:
-    case TextAlign.start:
-      return _padding;
-    case TextAlign.right:
-    case TextAlign.end:
-      return totalWidth - _padding - textWidth;
-    case TextAlign.center:
-    case TextAlign.justify:
-      return (totalWidth - textWidth) / 2;
-  }
+class _Decoration {
+  final Size size;
+  final TextAlign align;
+  final List<SceneShape> Function(Offset at) draw;
+  _Decoration(this.size, this.align, this.draw);
 }
 
 Size _measureMultiline(String text, TextStyle style, TextMeasurer measurer) {

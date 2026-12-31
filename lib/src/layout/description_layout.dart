@@ -7,10 +7,10 @@ import '../text/colors.dart' as text_colors;
 import '../text/style_block.dart';
 import 'decoration_wrapper.dart';
 import 'element_shapes.dart';
-import 'embedded_diagram.dart';
 import 'graph/cluster_layout.dart';
 import 'layout.dart';
 import 'scene.dart';
+import 'text_block.dart';
 import 'text_measurer.dart';
 
 part 'class_box.dart';
@@ -34,121 +34,6 @@ const _ink = Color(0xFF181818);
 const _fill = Color(0xFFF1F1F1);
 const _noteFill = Color(0xFFFEFFDD);
 const _clear = Color(0x00000000);
-
-typedef _Line = ({
-  String text,
-  TextStyle style,
-  Size size,
-
-  /// Marker of a separator line.
-  String? rule,
-
-  /// A `{{ ... }}` diagram in place of text.
-  Scene? scene,
-});
-
-/// Text with optional separator lines, laid out line by line.
-class _TextBlock {
-  final List<_Line> lines;
-  final Size size;
-
-  _TextBlock._(this.lines, this.size);
-
-  static final _rule = RegExp(r'^(--|==|\.\.|__)(.*?)(?:\1)?$');
-
-  factory _TextBlock(
-      Iterable<(String, TextStyle)> rows, TextMeasurer measurer) {
-    final lines = <_Line>[];
-    for (final (text, style) in rows) {
-      for (final part in splitEmbedded(text, measurer)) {
-        if (part case Scene()) {
-          lines.add((
-            text: '',
-            style: style,
-            size: part.size,
-            rule: null,
-            scene: part
-          ));
-          continue;
-        }
-        for (final line in (part as String).split('\n')) {
-          final m = _rule.firstMatch(line.trim());
-          if (m != null) {
-            final title = m[2]!.replaceAll(RegExp(r'^[-=._]+$'), '').trim();
-            final size = title.isEmpty
-                ? const Size(0, 8)
-                : measurer.measure(title, style);
-            lines.add((
-              text: title,
-              style: style,
-              size: size,
-              rule: m[1],
-              scene: null
-            ));
-          } else {
-            lines.add((
-              text: line,
-              style: style,
-              size: measurer.measure(line.isEmpty ? ' ' : line, style),
-              rule: null,
-              scene: null
-            ));
-          }
-        }
-      }
-    }
-    return _TextBlock._(
-        lines,
-        Size(lines.fold(0, (w, l) => math.max(w, l.size.width)),
-            lines.fold(0, (h, l) => h + l.size.height)));
-  }
-
-  /// Draws at [origin]; rules run over [span] when given.
-  void paint(List<SceneShape> out, Offset origin,
-      {bool centered = false, (double, double)? span, Color ink = _ink}) {
-    var y = origin.dy;
-    final (left, right) = span ?? (origin.dx, origin.dx + size.width);
-    for (final l in lines) {
-      final x = centered || l.rule != null
-          ? origin.dx + (size.width - l.size.width) / 2
-          : origin.dx;
-      if (l.rule != null) {
-        final middle = y + l.size.height / 2;
-        void stroke(double from, double to, double at) => out.add(ScenePath(
-              path: Path()
-                ..moveTo(from, at)
-                ..lineTo(to, at),
-              stroke: ink,
-              strokeWidth: l.rule == '__' ? 1.5 : 1,
-              dash: l.rule == '..' ? (1, 2) : null,
-            ));
-        for (final at in l.rule == '==' ? [middle - 1, middle + 1] : [middle]) {
-          if (l.text.isEmpty) {
-            stroke(left, right, at);
-          } else {
-            stroke(left, x - 3, at);
-            stroke(x + l.size.width + 3, right, at);
-          }
-        }
-      }
-      if (l.scene case final scene?) {
-        out.add(ScenePath(
-          path: Path()..addRect(Offset(x, y) & scene.size),
-          fill: const Color(0xFFFFFFFF),
-          stroke: _clear,
-        ));
-        for (final shape in scene.shapes) {
-          out.add(translateShape(shape, x, y));
-        }
-      }
-      if (l.text.isNotEmpty) {
-        out.add(
-            SceneText(offset: Offset(x, y), text: l.text, textStyle: l.style));
-      }
-      y += l.size.height;
-    }
-  }
-}
 
 /// Colours and fonts, from the most specific source to the default:
 /// inline style, stereotype, element kind.
@@ -259,7 +144,7 @@ class _Theme {
 /// A placed or measured element.
 class _Item {
   final DescriptionElement element;
-  final _TextBlock text;
+  final TextBlock text;
 
   /// Size of the whole drawing and position of its anchor inside it.
   final Size size;
@@ -371,7 +256,7 @@ class _Drawing {
   }
 
   Scene _mainframe(Scene scene, String label) {
-    final title = _TextBlock([(label, _baseFont)], measurer);
+    final title = TextBlock([(label, _baseFont)], measurer);
     final r = Rect.fromLTRB(
         5,
         10,
@@ -471,9 +356,9 @@ class _Drawing {
           ? const []
           : e.stereotypes;
 
-  _TextBlock _text(DescriptionElement e) {
+  TextBlock _text(DescriptionElement e) {
     final font = _font(e);
-    return _TextBlock([
+    return TextBlock([
       for (final s in _shownStereotypes(e))
         (
           '«$s»',
@@ -627,7 +512,7 @@ class _Drawing {
       return _Item(e, _text(e), size, size.center(Offset.zero));
     }
     if (kind == ElementKind.json) {
-      final title = _TextBlock([(e.label, _font(e))], measurer);
+      final title = TextBlock([(e.label, _font(e))], measurer);
       final table = _DataTable(e.data, _font(e), measurer);
       final width = math.max(title.size.width + 10, table.size.width);
       final size = Size(width, title.size.height + 4 + table.size.height);
@@ -676,7 +561,7 @@ class _Drawing {
         : size;
   }
 
-  _Item _measureIcon(DescriptionElement e, ElementKind kind, _TextBlock text) {
+  _Item _measureIcon(DescriptionElement e, ElementKind kind, TextBlock text) {
     final icon = _iconSize(kind);
     switch (kind) {
       case ElementKind.actor:
@@ -724,7 +609,7 @@ class _Drawing {
     }
   }
 
-  double _stereotypeHeight(DescriptionElement e, _TextBlock text) => text.lines
+  double _stereotypeHeight(DescriptionElement e, TextBlock text) => text.lines
       .take(_shownStereotypes(e).length)
       .fold(0.0, (h, l) => h + l.size.height);
 
@@ -785,7 +670,7 @@ class _Drawing {
     return result;
   }
 
-  _TextBlock _linkText(DescriptionLink link) => _TextBlock([
+  TextBlock _linkText(DescriptionLink link) => TextBlock([
         (
           link.label ?? '',
           link.textColor == null
@@ -794,8 +679,8 @@ class _Drawing {
         )
       ], measurer);
 
-  _TextBlock _linkNote(DescriptionLink link) =>
-      _TextBlock([(link.note!, _baseFont.copyWith(fontSize: 13))], measurer);
+  TextBlock _linkNote(DescriptionLink link) =>
+      TextBlock([(link.note!, _baseFont.copyWith(fontSize: 13))], measurer);
 
   /// Room for the icon and the reading arrow in front of a label.
   static double _labelIndent(DescriptionLink link) =>
@@ -1020,7 +905,7 @@ class _Drawing {
     // Multiplicities sit next to the element, beside the line.
     void multiplicity(String? text, double at, {required bool start}) {
       if (text == null) return;
-      final block = _TextBlock([(text, _linkFont)], measurer);
+      final block = TextBlock([(text, _linkFont)], measurer);
       final size = block.size;
       final p = metric.getTangentForOffset(at)!.position;
       final inner =
@@ -1405,10 +1290,10 @@ class _Drawing {
       if (e.hidden) return;
       _paint(iconOutline(kind, box, _actorStyle, business: e.business), ink);
       final n = _shownStereotypes(e).length;
-      _TextBlock._(text.lines.take(n).toList(), Size(text.size.width, above))
+      TextBlock.raw(text.lines.take(n).toList(), Size(text.size.width, above))
           .paint(_shapes, Offset(r.center.dx - text.size.width / 2, r.top),
               centered: true);
-      _TextBlock._(text.lines.skip(n).toList(),
+      TextBlock.raw(text.lines.skip(n).toList(),
               Size(text.size.width, text.size.height - above))
           .paint(
               _shapes, Offset(r.center.dx - text.size.width / 2, box.bottom));
@@ -1454,7 +1339,7 @@ class _Drawing {
           _paint(o, ink);
         }
         if (kind == ElementKind.history || kind == ElementKind.deepHistory) {
-          final letter = _TextBlock(
+          final letter = TextBlock(
               [(kind == ElementKind.history ? 'H' : 'H*', _font(e))], measurer);
           letter.paint(_shapes, box.center - letter.size.center(Offset.zero));
         }
@@ -1568,7 +1453,7 @@ class _Drawing {
     _noteBox(r, item.text, ink.fill, ink.stroke, tip);
   }
 
-  void _noteBox(Rect r, _TextBlock text, Color fill, Color stroke,
+  void _noteBox(Rect r, TextBlock text, Color fill, Color stroke,
       [Offset? tip]) {
     const fold = 10.0;
     double along(double wanted, double low, double high) =>
@@ -1618,8 +1503,8 @@ class _Drawing {
 /// Nested table of a JSON value: maps have a key column, lists one row per
 /// entry.
 class _DataTable {
-  final _TextBlock? scalar;
-  final List<({_TextBlock? key, _DataTable value})> rows;
+  final TextBlock? scalar;
+  final List<({TextBlock? key, _DataTable value})> rows;
   late final double keyWidth;
   late final Size size;
 
@@ -1637,7 +1522,7 @@ class _DataTable {
   }
 
   factory _DataTable(Object? data, TextStyle style, TextMeasurer measurer) {
-    _TextBlock cell(Object? v) => _TextBlock([('$v', style)], measurer);
+    TextBlock cell(Object? v) => TextBlock([('$v', style)], measurer);
     return switch (data) {
       Map() when data.isNotEmpty => _DataTable._(null, [
           for (final e in data.entries)

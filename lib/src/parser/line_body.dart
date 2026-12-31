@@ -65,8 +65,7 @@ abstract class LineBodyParser {
     if (lower.startsWith('<style>')) {
       final inline =
           RegExp(r'<style>(.*)</style>', caseSensitive: false).firstMatch(s);
-      style.addBlock(
-          inline?.group(1) ?? readBlock(_re('</style>')).join('\n'));
+      style.addBlock(inline?.group(1) ?? readBlock(_re('</style>')).join('\n'));
       return true;
     }
     if (_re(r'!pragma\b').hasMatch(s)) return true;
@@ -140,8 +139,9 @@ abstract class LineBodyParser {
     final keyword = words.last;
     var alignment = words.length > 1 ? words.first : null;
     var rest = m[2]!.trim();
+    final atTop = keyword == 'legend' && _re(r'top\b').hasMatch(rest);
     if (keyword != 'title' && keyword != 'caption') {
-      final a = _re(r'(?:(?:top|bottom)\s*)?(left|right|center)\b\s*(.*)$')
+      final a = _re(r'(?:(?:top|bottom)\s+)?(left|right|center)\b\s*(.*)$')
           .firstMatch(rest);
       if (a != null) {
         alignment ??= a[1]!.toLowerCase();
@@ -149,9 +149,8 @@ abstract class LineBodyParser {
       }
     }
     if (rest.isEmpty || keyword == 'legend') {
-      rest = readBlock(_re('end\\s*$keyword\$'))
-          .map((l) => l.trim())
-          .join('\n');
+      rest =
+          readBlock(_re('end\\s*$keyword\$')).map((l) => l.trim()).join('\n');
     }
     rest = rest.replaceAll(r'\n', '\n');
     TextAlign align(TextAlign fallback) => switch (alignment) {
@@ -170,7 +169,8 @@ abstract class LineBodyParser {
       case 'footer':
         footer = HeaderFooter(text: rest, align: align(TextAlign.center));
       case 'legend':
-        legend = Legend(text: rest, align: align(TextAlign.center));
+        legend =
+            Legend(text: rest, align: align(TextAlign.center), atTop: atTop);
     }
     return true;
   }
@@ -189,6 +189,7 @@ abstract class LineBodyParser {
   DiagramDecorations buildDecorations() {
     final background = skinparams['backgroundcolor'];
     final fontSize = skinparams['defaultfontsize'];
+    final dpi = double.tryParse(skinparams['dpi'] ?? '');
     return DiagramDecorations(
       title: title,
       caption: caption,
@@ -196,11 +197,11 @@ abstract class LineBodyParser {
       footer: footer,
       legend: legend,
       mainframe: mainframe,
-      scale: scale,
+      scale:
+          scale ?? (dpi == null || dpi <= 0 ? null : Scale(factor: dpi / 96)),
       skin: SkinParams(
-        backgroundColor: background == null
-            ? null
-            : text_colors.tryParseColor(background),
+        backgroundColor:
+            background == null ? null : text_colors.tryParseColor(background),
         defaultFontSize: fontSize == null ? null : double.tryParse(fontSize),
       ),
     );
