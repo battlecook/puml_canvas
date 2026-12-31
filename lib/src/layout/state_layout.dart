@@ -764,7 +764,7 @@ class StateLayout implements DiagramLayout {
           stroke: _stateStroke,
         ));
         for (final shape in node.childShapes!) {
-          shapes.add(_translateShape(shape, node.origin));
+          shapes.add(translateShape(shape, node.origin.dx, node.origin.dy));
         }
       case _NodeKind.concurrent:
         final rect = Rect.fromLTWH(
@@ -801,7 +801,7 @@ class StateLayout implements DiagramLayout {
             final regionSize = node.regionSizes![i];
             final base = Offset(x - _compositeBodyPad, bodyTop);
             for (final shape in regionShapes) {
-              shapes.add(_translateShape(shape, base));
+              shapes.add(translateShape(shape, base.dx, base.dy));
             }
             x += regionSize.width;
             if (i < node.regionShapes!.length - 1) {
@@ -823,7 +823,7 @@ class StateLayout implements DiagramLayout {
             final regionSize = node.regionSizes![i];
             final base = Offset(node.origin.dx, y);
             for (final shape in regionShapes) {
-              shapes.add(_translateShape(shape, base));
+              shapes.add(translateShape(shape, base.dx, base.dy));
             }
             y += regionSize.height;
             if (i < node.regionShapes!.length - 1) {
@@ -839,111 +839,6 @@ class StateLayout implements DiagramLayout {
             }
           }
         }
-    }
-  }
-
-  SceneShape _translateShape(SceneShape shape, Offset by) {
-    switch (shape) {
-      case SceneBox():
-        return SceneBox(
-          rect: shape.rect.shift(by),
-          label: shape.label,
-          textStyle: shape.textStyle,
-          fill: shape.fill,
-          stroke: shape.stroke,
-          strokeWidth: shape.strokeWidth,
-        );
-      case SceneNote():
-        return SceneNote(
-          rect: shape.rect.shift(by),
-          text: shape.text,
-          textStyle: shape.textStyle,
-          fill: shape.fill,
-          stroke: shape.stroke,
-          strokeWidth: shape.strokeWidth,
-          foldSize: shape.foldSize,
-        );
-      case SceneText():
-        return SceneText(
-          offset: shape.offset + by,
-          text: shape.text,
-          textStyle: shape.textStyle,
-          maxWidth: shape.maxWidth,
-        );
-      case SceneSymbol():
-        return SceneSymbol(
-          rect: shape.rect.shift(by),
-          label: shape.label,
-          labelStyle: shape.labelStyle,
-          kind: shape.kind,
-          fill: shape.fill,
-          stroke: shape.stroke,
-          strokeWidth: shape.strokeWidth,
-        );
-      case SceneEllipse():
-        return SceneEllipse(
-          rect: shape.rect.shift(by),
-          label: shape.label,
-          textStyle: shape.textStyle,
-          fill: shape.fill,
-          stroke: shape.stroke,
-          strokeWidth: shape.strokeWidth,
-        );
-      case SceneDiamond():
-        return SceneDiamond(
-          rect: shape.rect.shift(by),
-          label: shape.label,
-          textStyle: shape.textStyle,
-          fill: shape.fill,
-          stroke: shape.stroke,
-          strokeWidth: shape.strokeWidth,
-        );
-      case SceneTriangle():
-        return SceneTriangle(
-          rect: shape.rect.shift(by),
-          fill: shape.fill,
-          stroke: shape.stroke,
-          strokeWidth: shape.strokeWidth,
-        );
-      case SceneCircle():
-        return SceneCircle(
-          center: shape.center + by,
-          radius: shape.radius,
-          fill: shape.fill,
-          stroke: shape.stroke,
-          strokeWidth: shape.strokeWidth,
-          ring: shape.ring,
-        );
-      case SceneRoundedBox():
-        return SceneRoundedBox(
-          rect: shape.rect.shift(by),
-          label: shape.label,
-          textStyle: shape.textStyle,
-          fill: shape.fill,
-          stroke: shape.stroke,
-          strokeWidth: shape.strokeWidth,
-          cornerRadius: shape.cornerRadius,
-        );
-      case SceneLine():
-        return SceneLine(
-          from: shape.from + by,
-          to: shape.to + by,
-          dashed: shape.dashed,
-          head: shape.head,
-          headAtFrom: shape.headAtFrom,
-          label: shape.label,
-          labelStyle: shape.labelStyle,
-          stroke: shape.stroke,
-          strokeWidth: shape.strokeWidth,
-        );
-      case SceneCrowFoot():
-        return SceneCrowFoot(
-          position: shape.position + by,
-          angle: shape.angle,
-          kind: shape.kind,
-          stroke: shape.stroke,
-          strokeWidth: shape.strokeWidth,
-        );
     }
   }
 

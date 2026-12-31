@@ -1,0 +1,184 @@
+import 'dart:math' as math;
+
+import 'package:flutter/painting.dart';
+
+import '../ast/diagram.dart';
+import '../text/colors.dart' as text_colors;
+import '../text/style_block.dart';
+import 'parser.dart' show ParserException;
+
+typedef SourceLine = ({String text, int line, int column});
+
+RegExp _re(String pattern) => RegExp('^$pattern', caseSensitive: false);
+
+/// Shared machinery for diagram bodies that are parsed line by line: cursor,
+/// comments, `<style>`, skinparam and the title/header/... decorations.
+abstract class LineBodyParser {
+  final style = StyleSheet();
+
+  /// Skin parameters by lower-cased, prefix-expanded name.
+  final skinparams = <String, String>{};
+
+  late List<SourceLine> lines;
+  var pos = 0;
+
+  String? title;
+  String? caption;
+  HeaderFooter? header;
+  HeaderFooter? footer;
+  Legend? legend;
+
+  ParserException error(String message) {
+    if (lines.isEmpty) return ParserException(message, 0, 0);
+    final src = lines[math.min(pos, lines.length - 1)];
+    return ParserException(message, src.line, src.column);
+  }
+
+  /// Consumes lines up to the one matching [end] and returns them.
+  List<String> readBlock(RegExp end) {
+    final start = pos;
+    final out = <String>[];
+    while (++pos < lines.length) {
+      final raw = lines[pos].text;
+      if (end.hasMatch(raw.trim())) return out;
+      out.add(raw);
+    }
+    pos = start;
+    throw error('Unterminated block "${lines[start].text.trim()}"');
+  }
+
+  /// Consumes blank lines and comments; true when [text] was one.
+  bool skipTrivia(String text) {
+    if (text.isEmpty || text.startsWith("'")) return true;
+    if (!text.startsWith("/'")) return false;
+    while (!lines[pos].text.contains("'/") && pos + 1 < lines.length) {
+      pos++;
+    }
+    return true;
+  }
+
+  /// Handles the statements every diagram type accepts.
+  bool parseCommon(String s) {
+    final lower = s.toLowerCase();
+    if (lower.startsWith('<style>')) {
+      final inline =
+          RegExp(r'<style>(.*)</style>', caseSensitive: false).firstMatch(s);
+      style.addBlock(
+          inline?.group(1) ?? readBlock(_re('</style>')).join('\n'));
+      return true;
+    }
+    if (_re(r'!pragma\b').hasMatch(s)) return true;
+    var m = _re(r'skinparam\s+(\S+?)?\s*\{\s*$').firstMatch(s);
+    if (m != null) {
+      final prefix = [m[1] ?? ''];
+      for (final raw in _readBraces()) {
+        final line = raw.trim();
+        if (line == '}') {
+          prefix.removeLast();
+        } else if (line.endsWith('{')) {
+          prefix.add(line.substring(0, line.length - 1).trim());
+        } else {
+          final p = RegExp(r'^(\S+)\s+(.+)$').firstMatch(line);
+          if (p != null) {
+            skinparams['${prefix.join()}${p[1]}'.toLowerCase()] = p[2]!;
+          }
+        }
+      }
+      return true;
+    }
+    m = _re(r'skinparam\s+(\S+)\s+(.+)$').firstMatch(s);
+    if (m != null) {
+      skinparams[m[1]!.toLowerCase()] = m[2]!.trim();
+      return true;
+    }
+    return _parseDecoration(s);
+  }
+
+  List<String> _readBraces() {
+    final out = <String>[];
+    var depth = 1;
+    while (++pos < lines.length) {
+      final text = lines[pos].text;
+      depth += '{'.allMatches(text).length - '}'.allMatches(text).length;
+      if (depth <= 0) return out;
+      out.add(text);
+    }
+    throw error('Unterminated "{" block');
+  }
+
+  bool _parseDecoration(String s) {
+    final m = _re(r'(title|caption|header|footer|legend|'
+            r'(?:left|right|center)\s+(?:header|footer))\b\s*(.*)$')
+        .firstMatch(s);
+    if (m == null) return false;
+    final words = m[1]!.toLowerCase().split(RegExp(r'\s+'));
+    final keyword = words.last;
+    var alignment = words.length > 1 ? words.first : null;
+    var rest = m[2]!.trim();
+    if (keyword != 'title' && keyword != 'caption') {
+      final a = _re(r'(?:(?:top|bottom)\s*)?(left|right|center)\b\s*(.*)$')
+          .firstMatch(rest);
+      if (a != null) {
+        alignment ??= a[1]!.toLowerCase();
+        rest = a[2]!;
+      }
+    }
+    if (rest.isEmpty || keyword == 'legend') {
+      rest = readBlock(_re('end\\s*$keyword\$'))
+          .map((l) => l.trim())
+          .join('\n');
+    }
+    rest = rest.replaceAll(r'\n', '\n');
+    TextAlign align(TextAlign fallback) => switch (alignment) {
+          'left' => TextAlign.left,
+          'right' => TextAlign.right,
+          'center' => TextAlign.center,
+          _ => fallback,
+        };
+    switch (keyword) {
+      case 'title':
+        title = rest;
+      case 'caption':
+        caption = rest;
+      case 'header':
+        header = HeaderFooter(text: rest, align: align(TextAlign.right));
+      case 'footer':
+        footer = HeaderFooter(text: rest, align: align(TextAlign.center));
+      case 'legend':
+        legend = Legend(text: rest, align: align(TextAlign.center));
+    }
+    return true;
+  }
+
+  /// Consumes every common statement in [source] and returns the rest.
+  List<SourceLine> strip(List<SourceLine> source) {
+    lines = source;
+    final rest = <SourceLine>[];
+    for (pos = 0; pos < lines.length; pos++) {
+      final line = lines[pos];
+      if (!parseCommon(line.text.trim())) rest.add(line);
+    }
+    return rest;
+  }
+
+  DiagramDecorations buildDecorations() {
+    final background = skinparams['backgroundcolor'];
+    final fontSize = skinparams['defaultfontsize'];
+    return DiagramDecorations(
+      title: title,
+      caption: caption,
+      header: header,
+      footer: footer,
+      legend: legend,
+      skin: SkinParams(
+        backgroundColor: background == null
+            ? null
+            : text_colors.tryParseColor(background),
+        defaultFontSize: fontSize == null ? null : double.tryParse(fontSize),
+      ),
+    );
+  }
+}
+
+/// Extracts the common statements from a body that has its own parser.
+class CommonStatements extends LineBodyParser {}

@@ -1,5 +1,7 @@
 import 'package:flutter/painting.dart';
 
+import '../text/style_block.dart';
+
 sealed class Diagram {
   const Diagram();
 
@@ -902,11 +904,26 @@ class UseCaseDiagram extends Diagram {
 
 class ActivityDiagram extends Diagram {
   final List<ActivityNode> nodes;
+
+  /// `!pragma useVerticalIf on`: conditions of an `elseif` chain are stacked
+  /// instead of set side by side.
+  final bool verticalIf;
+
+  /// Swimlanes in order of appearance; empty when none are used.
+  final List<Swimlane> swimlanes;
+  final StyleSheet? style;
+
+  /// Raw skin parameters by lower-cased name.
+  final Map<String, String> skinparams;
   @override
   final DiagramDecorations decorations;
 
   const ActivityDiagram({
     this.nodes = const [],
+    this.swimlanes = const [],
+    this.verticalIf = false,
+    this.style,
+    this.skinparams = const {},
     this.decorations = const DiagramDecorations(),
   });
 }
@@ -915,9 +932,15 @@ class ActivityNoteAttachment {
   final NotePosition position;
   final String text;
 
+  /// Floating notes are drawn without a pointer to their action.
+  final bool floating;
+  final Color? color;
+
   const ActivityNoteAttachment({
     required this.position,
     required this.text,
+    this.floating = false,
+    this.color,
   });
 }
 
@@ -941,15 +964,90 @@ class Action extends ActivityNode {
   final String text;
   final ActivityNoteAttachment? note;
 
-  /// Optional `<<stereotype>>` attached either inline or on a following line.
-  /// Used by activity diagrams to select SDL shapes
-  /// (`<<input>>`, `<<output>>`, `<<task>>`, …) and UML signal/object node
-  /// variants (`<<object>>`, `<<sendSignal>>`, …). Visual rendering of the
-  /// stereotype-specific shape is not yet implemented; the value is preserved
-  /// so downstream consumers (and future renderers) can act on it.
+  /// Optional `<<stereotype>>`; the SDL/UML ones (`<<input>>`,
+  /// `<<procedure>>`, `<<sendSignal>>`, ...) select the node's shape.
   final String? stereotype;
+  final Color? color;
 
-  const Action({required this.text, this.note, this.stereotype});
+  const Action({required this.text, this.note, this.stereotype, this.color});
+
+  Action copyWith({
+    ActivityNoteAttachment? note,
+    String? stereotype,
+    Color? color,
+  }) =>
+      Action(
+        text: text,
+        note: note ?? this.note,
+        stereotype: stereotype ?? this.stereotype,
+        color: color ?? this.color,
+      );
+}
+
+/// Style and label of the transition between its neighbours.
+class ActivityArrow extends ActivityNode {
+  final String? label;
+  final Color? color;
+  final bool dashed;
+  final bool bold;
+  final bool hidden;
+
+  const ActivityArrow({
+    this.label,
+    this.color,
+    this.dashed = false,
+    this.bold = false,
+    this.hidden = false,
+  });
+}
+
+/// Small circle holding one or two characters: `(A)`.
+class Connector extends ActivityNode {
+  final String label;
+  final Color? color;
+  const Connector({required this.label, this.color});
+}
+
+/// A note that is not attached to an action.
+class StandaloneNote extends ActivityNode {
+  final ActivityNoteAttachment note;
+  const StandaloneNote(this.note);
+}
+
+class Swimlane {
+  final String id;
+  final String label;
+  final Color? color;
+  const Swimlane({required this.id, required this.label, this.color});
+}
+
+/// Nodes after this one belong to the swimlane [id].
+class SwimlaneChange extends ActivityNode {
+  final String id;
+  const SwimlaneChange(this.id);
+}
+
+class ActivityLabel extends ActivityNode {
+  final String name;
+  const ActivityLabel(this.name);
+}
+
+/// Ends the flow here; the jump itself is not drawn.
+class ActivityGoto extends ActivityNode {
+  final String target;
+  const ActivityGoto(this.target);
+}
+
+class SwitchCase {
+  final String label;
+  final List<ActivityNode> body;
+  const SwitchCase({required this.label, this.body = const []});
+}
+
+class SwitchBlock extends ActivityNode {
+  final String condition;
+  final List<SwitchCase> cases;
+  const SwitchBlock({required this.condition, this.cases = const []});
 }
 
 /// Multi-way split block: `split` / `split again` / `end split`.
@@ -965,10 +1063,15 @@ class SplitBlock extends ActivityNode {
 class IfBranch {
   final String condition;
   final String? thenLabel;
+
+  /// Label on the edge arriving from the previous condition:
+  /// `(no) elseif (...)`.
+  final String? entryLabel;
   final List<ActivityNode> body;
 
   const IfBranch({
     required this.condition,
+    this.entryLabel,
     this.thenLabel,
     this.body = const [],
   });
@@ -992,7 +1095,11 @@ class WhileBlock extends ActivityNode {
   final String? endLabel;
   final List<ActivityNode> body;
 
+  /// Action on the way back to the condition.
+  final Action? backward;
+
   const WhileBlock({
+    this.backward,
     required this.condition,
     this.isLabel,
     this.endLabel,
@@ -1006,7 +1113,11 @@ class RepeatBlock extends ActivityNode {
   final String? isLabel;
   final String? notLabel;
 
+  /// Action on the way back to the start of the loop.
+  final Action? backward;
+
   const RepeatBlock({
+    this.backward,
     this.body = const [],
     this.whileCondition,
     this.isLabel,
@@ -1017,14 +1128,33 @@ class RepeatBlock extends ActivityNode {
 class ForkBlock extends ActivityNode {
   final List<List<ActivityNode>> branches;
 
-  const ForkBlock({this.branches = const []});
+  /// Closed with `end merge`: branches join in a diamond, not a bar.
+  final bool merge;
+
+  /// Join specification such as `{or}`.
+  final String? joinLabel;
+
+  const ForkBlock({
+    this.branches = const [],
+    this.merge = false,
+    this.joinLabel,
+  });
 }
+
+enum PartitionKind { partition, group, package, rectangle, card }
 
 class Partition extends ActivityNode {
   final String name;
+  final PartitionKind kind;
+  final Color? color;
   final List<ActivityNode> body;
 
-  const Partition({required this.name, this.body = const []});
+  const Partition({
+    required this.name,
+    this.kind = PartitionKind.partition,
+    this.color,
+    this.body = const [],
+  });
 }
 
 class Detach extends ActivityNode {
@@ -1447,22 +1577,68 @@ sealed class GanttItem {
 class GanttTask extends GanttItem {
   final String name;
   final DateTime start;
+
+  /// Calendar span of the bar, non-working days included.
   final Duration duration;
   final Color? color;
+  final Color? borderColor;
+
+  /// Completion percentage (0-100), when declared.
+  final int? completion;
+
+  /// Days inside the span on which this task is paused. Days closed for the
+  /// whole project are not repeated here.
+  final Set<DateTime> pauses;
+
+  /// Resource suffix shown after the name, e.g. `{Bob:50%}`.
+  final String? resources;
+  final String? note;
+  final String? url;
+
+  /// Declared `is deleted`: still drawn, but as an empty outline.
+  final bool deleted;
+
+  /// Item whose row this one shares.
+  final GanttItem? sameRowAs;
 
   const GanttTask({
     required this.name,
     required this.start,
     required this.duration,
     this.color,
+    this.borderColor,
+    this.completion,
+    this.pauses = const {},
+    this.resources,
+    this.note,
+    this.url,
+    this.deleted = false,
+    this.sameRowAs,
   });
 }
 
 class GanttMilestone extends GanttItem {
   final String name;
-  final DateTime date;
 
-  const GanttMilestone({required this.name, required this.date});
+  /// The day the milestone is drawn on.
+  final DateTime date;
+  final Color? color;
+  final Color? borderColor;
+  final String? note;
+  final String? url;
+  final bool deleted;
+  final GanttItem? sameRowAs;
+
+  const GanttMilestone({
+    required this.name,
+    required this.date,
+    this.color,
+    this.borderColor,
+    this.note,
+    this.url,
+    this.deleted = false,
+    this.sameRowAs,
+  });
 }
 
 class GanttSection extends GanttItem {
@@ -1503,12 +1679,127 @@ class NetworkDiagram extends Diagram {
 class GanttDiagram extends Diagram {
   final DateTime projectStart;
   final List<GanttItem> items;
+
+  /// False when the source has no `Project starts`: days are then numbered
+  /// from 1 instead of carrying calendar dates.
+  final bool hasCalendar;
+  final GanttScale scale;
+  final double zoom;
+
+  /// Number given to the first week, or null for ISO week numbers.
+  final int? firstWeekNumber;
+
+  /// Label weeks with their first day instead of a week number.
+  final bool weekCalendarDate;
+
+  /// First day of the week, as a [DateTime] weekday constant.
+  final int weekStart;
+
+  /// Fewest days the first week of a year must have.
+  final int minDaysInFirstWeek;
+  final GanttCalendar calendar;
+  final List<GanttDayRange> coloredDays;
+  final List<GanttDayRange> namedDays;
+  final List<GanttLink> links;
+
+  /// Days whose leading edge carries a vertical separator.
+  final List<DateTime> verticalSeparators;
+  final List<GanttResource> resources;
+  final bool showResourceNames;
+  final bool showResourceFootbox;
+  final bool showFootbox;
+  final String language;
+  final DateTime? printFrom;
+  final DateTime? printTo;
+  final StyleSheet? style;
   @override
   final DiagramDecorations decorations;
 
   const GanttDiagram({
     required this.projectStart,
     this.items = const [],
+    this.hasCalendar = true,
+    this.scale = GanttScale.daily,
+    this.zoom = 1,
+    this.firstWeekNumber,
+    this.weekCalendarDate = false,
+    this.weekStart = DateTime.monday,
+    this.minDaysInFirstWeek = 4,
+    this.calendar = const GanttCalendar(),
+    this.coloredDays = const [],
+    this.namedDays = const [],
+    this.links = const [],
+    this.verticalSeparators = const [],
+    this.resources = const [],
+    this.showResourceNames = true,
+    this.showResourceFootbox = true,
+    this.showFootbox = true,
+    this.language = 'en',
+    this.printFrom,
+    this.printTo,
+    this.style,
     this.decorations = const DiagramDecorations(),
   });
+}
+
+enum GanttScale { daily, weekly, monthly, quarterly, yearly }
+
+/// Working-day rules shared by the whole project.
+class GanttCalendar {
+  final Set<int> closedWeekdays;
+  final Set<DateTime> closedDates;
+  final Set<DateTime> openedDates;
+
+  const GanttCalendar({
+    this.closedWeekdays = const {},
+    this.closedDates = const {},
+    this.openedDates = const {},
+  });
+
+  bool isClosed(DateTime day) =>
+      !openedDates.contains(day) &&
+      (closedDates.contains(day) || closedWeekdays.contains(day.weekday));
+}
+
+/// Inclusive range of calendar days with a colour or a name.
+class GanttDayRange {
+  final DateTime from;
+  final DateTime to;
+  final Color? color;
+  final String? name;
+
+  const GanttDayRange({
+    required this.from,
+    required this.to,
+    this.color,
+    this.name,
+  });
+}
+
+enum GanttLinkStyle { solid, bold, dashed, dotted }
+
+class GanttLink {
+  final GanttItem from;
+  final bool fromEnd;
+  final GanttItem to;
+  final bool toEnd;
+  final Color? color;
+  final GanttLinkStyle style;
+
+  const GanttLink({
+    required this.from,
+    this.fromEnd = true,
+    required this.to,
+    this.toEnd = false,
+    this.color,
+    this.style = GanttLinkStyle.solid,
+  });
+}
+
+/// A resource and its load, in percent, per day.
+class GanttResource {
+  final String name;
+  final Map<DateTime, int> load;
+
+  const GanttResource({required this.name, required this.load});
 }

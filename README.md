@@ -423,21 +423,15 @@ header, a `repeat` / `fork` / `partition` keyword, or a `:Action;` line.
 | Fork                | `fork` … `fork again` … `end fork`                    |
 | Partition           | `partition Name { ... }`                              |
 
-Actions are rendered as rounded rectangles, decisions as diamonds, start as a
-filled circle and stop / end as a ringed circle, fork synchronization points
-as thick horizontal bars, and partitions as a labeled rectangle around their
-body.
+Also supported: `switch` / `case`, `backward`, `break`, `split`,
+`end merge`, swimlanes (`|Lane|`), connectors (`(A)`), arrow labels and
+styles (`-[#red,dashed]-> text;`), notes, `kill` / `detach`, action colours
+(`#pink:text;`), SDL shapes by stereotype (`:text; <<input>>`), and
+`<style> activityDiagram { ... }`. Branches run side by side; add
+`!pragma useVerticalIf on` to stack an `elseif` chain.
 
-The v1 layout is intentionally simple: every node is placed on a single
-vertical spine. `if` / `elseif` / `else` branches are stacked below the
-decision diamond and merged at a small diamond at the bottom rather than
-flowing side-by-side; `fork` branches stack vertically between two
-synchronization bars instead of running in parallel columns. Dense diagrams
-may therefore look taller than the reference PlantUML output. A future
-release may add side-by-side column routing for branches and forks.
-
-Connectors, floating notes, swim-lane styling, detached arrows, and the
-legacy `(*) -> A` syntax are not yet supported.
+`goto` ends its branch without drawing the jump. The legacy
+`(*) --> "A"` syntax is parsed as a use case diagram.
 
 ### State diagrams
 
@@ -764,25 +758,10 @@ Project starts 2026-01-01
 | Milestone            | `[Name] happens at [Other]'s end`                   |
 | Section divider      | `-- Title --`                                       |
 
-Durations in `weeks` are stored as `N * 7` days and `months` as
-`N * 30` days. Dates use `DateTime.parse`'s ISO format
-(`YYYY-MM-DD`). Cross-references are resolved in a two-pass walk:
-each task's absolute start is computed by following its
-`starts at [X]'s end|start` chain back to either an explicit date
-or the project start; milestones are resolved against the
-already-resolved task starts.
-
-Each task renders as a horizontal blue `SceneBox` bar; the bar's
-X position is the task's start date mapped linearly onto the
-time axis and its width is the duration scaled at 14 px per day.
-Milestones render as a small `SceneDiamond` at the milestone
-date. Section dividers render as a full-width `SceneLine` with
-the section title in bold above the line. A simple date axis
-runs across the top with ticks at every day / week / month
-depending on total span. Task / milestone / section names are
-printed in a left-hand label column. Color modifiers
-(`[Name] is colored in red`), dependency arrows between tasks,
-pauses, and weekend-off scheduling are not yet supported.
+Also supported: `requires`, `on {Resource:50%}`, `is N% completed`,
+`is colored in`, `[A] -> [B]`, `starts N days after`, pauses, closed days
+(`saturday are closed`), named dates, notes, `printscale` with zoom,
+`language`, and `<style> ganttDiagram { ... }`. An end date is inclusive.
 
 ### Network diagrams
 
@@ -896,15 +875,19 @@ through verbatim.
 | `!startsub id` / `!endsub`         | Capture content into a named bin reusable by `!includesub`. |
 | `!pragma key value`                | Reserved for engine settings; ignored.                  |
 
-Expressions inside `!if` / `!elseif` support identifier lookup (a macro
-name evaluates to its body, or to the empty string when undefined),
-integer and double-quoted string literals, the comparison operators
-`==`, `!=`, `<`, `>`, `<=`, `>=`, the logical operators `&&`, `||`,
-`!`, parenthesized sub-expressions, and the built-in `defined(NAME)`
-predicate. A bare expression is truthy when non-zero / non-empty.
+Further directives: `!$x = expr` (and `?=`, `!local`, `!global`),
+`!function` / `!return`, `!procedure`, `!unquoted`, `!while`, `!foreach`,
+`!ifdef` / `!ifndef`, `!definelong`, `!include_once`, `!assert`, `!exit`.
+Expressions cover integers, strings, JSON arrays and objects, `+ - * /`,
+comparisons, `&& || !`, function calls, `defined(NAME)` and most of
+PlantUML's `%builtin()` functions. `%date()` names months in English, and
+`%getenv()` / `%filename()` are always empty.
 
-Macro expansion is only applied to content lines, and skips text inside
-double-quoted strings so quoted labels are never munged.
+`$variables` and calls are expanded everywhere; `!define` macros are left
+alone inside double quotes.
+
+`!include <archimate/Archimate>` is built in. Other `<library/...>` includes
+are passed to the `FileLoader` with their angle brackets.
 
 `!include` resolves paths through a pluggable `FileLoader`:
 

@@ -8,7 +8,7 @@ import '../parser/parser.dart';
 import '../preprocessor/preprocessor.dart';
 import '../render/renderer.dart';
 
-class PumlView extends StatelessWidget {
+class PumlView extends StatefulWidget {
   final String source;
   final Widget Function(BuildContext, Object)? errorBuilder;
   final FileLoader? fileLoader;
@@ -17,50 +17,86 @@ class PumlView extends StatelessWidget {
   /// (default) keeps the existing [StateLayout] path so output is unchanged.
   final bool useSugiyamaForStates;
 
+  /// Font family for diagram text. Null uses the platform default.
+  final String? fontFamily;
+
   const PumlView({
     super.key,
     required this.source,
     this.errorBuilder,
     this.fileLoader,
     this.useSugiyamaForStates = false,
+    this.fontFamily,
   });
 
   @override
-  Widget build(BuildContext context) {
-    final Scene scene;
-    try {
-      final pre =
-          Preprocessor(fileLoader: fileLoader).preprocess(source);
-      final tokens = Lexer().tokenize(pre);
-      final diagram = Parser().parse(tokens);
-      scene = AutoLayout(useSugiyamaForStates: useSugiyamaForStates)
-          .layout(diagram, const FlutterTextMeasurer());
-    } catch (e) {
-      return errorBuilder?.call(context, e) ??
-          _DefaultError(error: e.toString());
+  State<PumlView> createState() => _PumlViewState();
+}
+
+class _PumlViewState extends State<PumlView> {
+  Scene? _scene;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _compute();
+  }
+
+  @override
+  void didUpdateWidget(PumlView old) {
+    super.didUpdateWidget(old);
+    if (old.source != widget.source ||
+        old.fileLoader != widget.fileLoader ||
+        old.useSugiyamaForStates != widget.useSugiyamaForStates ||
+        old.fontFamily != widget.fontFamily) {
+      _compute();
     }
+  }
 
+  /// Parses and lays the source out once; rebuilds reuse the result.
+  void _compute() {
+    _scene = null;
+    _error = null;
+    try {
+      final pre = Preprocessor(fileLoader: widget.fileLoader)
+          .preprocess(widget.source);
+      final diagram = Parser().parse(Lexer().tokenize(pre));
+      _scene = AutoLayout(useSugiyamaForStates: widget.useSugiyamaForStates)
+          .layout(diagram, FlutterTextMeasurer(fontFamily: widget.fontFamily));
+    } catch (e) {
+      _error = e;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scene = _scene;
+    if (scene == null) {
+      return widget.errorBuilder?.call(context, _error!) ??
+          _DefaultError(error: _error.toString());
+    }
     if (scene.size == Size.zero) return const SizedBox.shrink();
-
     return CustomPaint(
       size: scene.size,
-      painter: _PumlPainter(scene),
+      painter: _PumlPainter(scene, widget.fontFamily),
     );
   }
 }
 
 class _PumlPainter extends CustomPainter {
   final Scene scene;
-  const _PumlPainter(this.scene);
+  final String? fontFamily;
+  const _PumlPainter(this.scene, this.fontFamily);
 
   @override
   void paint(Canvas canvas, Size size) {
-    const Renderer().render(canvas, scene);
+    Renderer(fontFamily: fontFamily).render(canvas, scene);
   }
 
   @override
   bool shouldRepaint(covariant _PumlPainter old) =>
-      !identical(old.scene, scene);
+      !identical(old.scene, scene) || old.fontFamily != fontFamily;
 }
 
 class _DefaultError extends StatelessWidget {

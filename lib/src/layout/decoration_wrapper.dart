@@ -16,7 +16,7 @@ const double _legendPaddingX = 8.0;
 const double _legendPaddingY = 6.0;
 
 const TextStyle _titleStyle = TextStyle(
-    color: Color(0xFF000000), fontSize: 16, fontWeight: FontWeight.bold);
+    color: Color(0xFF000000), fontSize: 14, fontWeight: FontWeight.bold);
 const TextStyle _headerFooterStyle =
     TextStyle(color: Color(0xFF808080), fontSize: 10);
 const TextStyle _captionStyle = TextStyle(
@@ -132,7 +132,7 @@ Scene wrapWithDecorations(
   }
 
   for (final shape in innerScene.shapes) {
-    shapes.add(_translate(shape, innerOffsetX, shiftY));
+    shapes.add(translateShape(shape, innerOffsetX, shiftY));
   }
 
   if (dec.legend != null) {
@@ -218,9 +218,17 @@ Size _measureMultiline(String text, TextStyle style, TextMeasurer measurer) {
   return Size(maxWidth, totalHeight);
 }
 
-SceneShape _translate(SceneShape shape, double dx, double dy) {
+SceneShape translateShape(SceneShape shape, double dx, double dy) {
   if (dx == 0 && dy == 0) return shape;
   switch (shape) {
+    case ScenePolygon():
+      return ScenePolygon(
+        points: [for (final p in shape.points) p.translate(dx, dy)],
+        closed: shape.closed,
+        fill: shape.fill,
+        stroke: shape.stroke,
+        strokeWidth: shape.strokeWidth,
+      );
     case SceneBox():
       return SceneBox(
         rect: shape.rect.shift(Offset(dx, dy)),
@@ -229,6 +237,8 @@ SceneShape _translate(SceneShape shape, double dx, double dy) {
         fill: shape.fill,
         stroke: shape.stroke,
         strokeWidth: shape.strokeWidth,
+        cornerRadius: shape.cornerRadius,
+        notch: shape.notch,
       );
     case SceneNote():
       return SceneNote(
@@ -256,6 +266,7 @@ SceneShape _translate(SceneShape shape, double dx, double dy) {
         fill: shape.fill,
         stroke: shape.stroke,
         strokeWidth: shape.strokeWidth,
+        style: shape.style,
       );
     case SceneEllipse():
       return SceneEllipse(
@@ -269,6 +280,7 @@ SceneShape _translate(SceneShape shape, double dx, double dy) {
     case SceneDiamond():
       return SceneDiamond(
         rect: shape.rect.shift(Offset(dx, dy)),
+        cornerDepth: shape.cornerDepth,
         label: shape.label,
         textStyle: shape.textStyle,
         fill: shape.fill,
@@ -320,6 +332,8 @@ SceneShape _translate(SceneShape shape, double dx, double dy) {
         labelStyle: shape.labelStyle,
         stroke: shape.stroke,
         strokeWidth: shape.strokeWidth,
+        dash: shape.dash,
+        labelInset: shape.labelInset,
       );
   }
 }

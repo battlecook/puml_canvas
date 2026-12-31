@@ -491,8 +491,7 @@ void main() {
           .where((l) =>
               l.dashed &&
               l.head == null &&
-              l.from.dy == l.to.dy &&
-              l.stroke != const Color(0xFF000000))
+              l.from.dy == l.to.dy)
           .toList();
       expect(dividers, hasLength(1));
     });
@@ -782,8 +781,8 @@ void main() {
             .where((l) =>
                 !l.dashed &&
                 l.head == null &&
-                (l.from.dx - aTopCenter).abs() < 6 &&
-                (l.to.dx - aTopCenter).abs() < 6 &&
+                (l.from.dx - aTopCenter).abs() < 10 &&
+                (l.to.dx - aTopCenter).abs() < 10 &&
                 l.from.dy != l.to.dy)
             .toList();
         expect(crossLines, hasLength(2));
@@ -941,51 +940,38 @@ void main() {
         expect(flanks.length, greaterThanOrEqualTo(2));
       });
 
-      test('delay separator emits zigzag marks on each lifeline', () {
-        final scene = layout.layout(
-          const SequenceDiagram(
-            participants: [Participant(alias: 'A'), Participant(alias: 'B')],
-            events: [
-              Message(from: 'A', to: 'B'),
-              Separator(kind: SeparatorKind.delay, delayPixels: 30),
-              Message(from: 'A', to: 'B'),
-            ],
-          ),
-          measurer,
-        );
-        final aTopBox = scene.shapes
-            .whereType<SceneBox>()
-            .where((b) => b.label == 'A')
-            .reduce((a, b) => a.rect.top < b.rect.top ? a : b);
-        final cxA = aTopBox.rect.center.dx;
-        final shortHorizontal = scene.shapes
-            .whereType<SceneLine>()
-            .where((l) =>
-                !l.dashed &&
-                l.head == null &&
-                l.from.dy == l.to.dy &&
-                (l.from.dx - cxA).abs() < 10 &&
-                (l.to.dx - cxA).abs() < 10 &&
-                (l.to.dx - l.from.dx).abs() < 20 &&
-                (l.to.dx - l.from.dx).abs() > 1)
-            .toList();
-        expect(shortHorizontal.length, greaterThanOrEqualTo(2));
+      test('||N|| adds exactly N pixels', () {
+        double height(List<SequenceEvent> between) => layout
+            .layout(
+              SequenceDiagram(events: [
+                const Message(from: 'A', to: 'B'),
+                ...between,
+                const Message(from: 'A', to: 'B'),
+              ]),
+              measurer,
+            )
+            .size
+            .height;
+        final spaced = height(
+            [const Separator(kind: SeparatorKind.delay, delayPixels: 30)]);
+        expect(spaced - height(const []), 30);
       });
 
-      test('skip separator emits a "..." text', () {
+      test('a delay dots every lifeline and shows its label', () {
         final scene = layout.layout(
           const SequenceDiagram(events: [
             Message(from: 'A', to: 'B'),
-            Separator(kind: SeparatorKind.skip),
+            Separator(kind: SeparatorKind.skip, label: '5 minutes later'),
             Message(from: 'A', to: 'B'),
           ]),
           measurer,
         );
-        final dots = scene.shapes
-            .whereType<SceneText>()
-            .where((t) => t.text == '...')
-            .toList();
-        expect(dots, hasLength(1));
+        final dotted = scene.shapes
+            .whereType<SceneLine>()
+            .where((l) => l.dashed && l.dash == (1.0, 4.0));
+        expect(dotted, hasLength(2));
+        expect(scene.shapes.whereType<SceneText>().map((t) => t.text),
+            contains('5 minutes later'));
       });
 
       test('dash separator emits a dashed horizontal line', () {

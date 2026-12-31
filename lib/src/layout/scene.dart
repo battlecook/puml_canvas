@@ -22,8 +22,14 @@ class SceneBox extends SceneShape {
   final Color fill;
   final Color stroke;
   final double strokeWidth;
+  final double cornerRadius;
+
+  /// Cuts the bottom-right corner by this much, as on frame title tabs.
+  final double notch;
 
   const SceneBox({
+    this.cornerRadius = 0,
+    this.notch = 0,
     required this.rect,
     this.label,
     required this.textStyle,
@@ -113,6 +119,10 @@ class SceneEllipse extends SceneShape {
 
 class SceneDiamond extends SceneShape {
   final Rect rect;
+
+  /// When set, the left and right corners are only this deep, which turns
+  /// the diamond into the flat hexagon used for conditions.
+  final double? cornerDepth;
   final String? label;
   final TextStyle textStyle;
   final Color fill;
@@ -121,6 +131,7 @@ class SceneDiamond extends SceneShape {
 
   const SceneDiamond({
     required this.rect,
+    this.cornerDepth,
     this.label,
     required this.textStyle,
     this.fill = const Color(0xFFFFFFFF),
@@ -211,7 +222,15 @@ class SceneLine extends SceneShape {
   final Color stroke;
   final double strokeWidth;
 
+  /// Lengths of dashes and of the gaps between them when [dashed].
+  final (double, double) dash;
+
+  /// Distance of the label from the left end; null centres it.
+  final double? labelInset;
+
   const SceneLine({
+    this.dash = (6, 4),
+    this.labelInset,
     required this.from,
     required this.to,
     this.dashed = false,
@@ -219,6 +238,23 @@ class SceneLine extends SceneShape {
     this.headAtFrom = false,
     this.label,
     this.labelStyle,
+    this.stroke = const Color(0xFF000000),
+    this.strokeWidth = 1.0,
+  });
+}
+
+/// Closed or open run of straight segments.
+class ScenePolygon extends SceneShape {
+  final List<Offset> points;
+  final bool closed;
+  final Color fill;
+  final Color stroke;
+  final double strokeWidth;
+
+  const ScenePolygon({
+    required this.points,
+    this.closed = true,
+    this.fill = const Color(0x00000000),
     this.stroke = const Color(0xFF000000),
     this.strokeWidth = 1.0,
   });

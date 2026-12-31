@@ -5,7 +5,10 @@ import 'package:flutter/painting.dart';
 import '../ast/diagram.dart';
 import '../lexer/token.dart';
 import '../text/colors.dart' as text_colors;
+import 'activity_parser.dart';
 import 'ebnf_parser.dart';
+import 'gantt_parser.dart';
+import 'line_body.dart';
 
 class ParserException implements Exception {
   final String message;
@@ -75,9 +78,8 @@ class Parser {
   // corner tab in the top-left. Inline markup (e.g. `**bold**`) is honoured
   // at render time via `parseInlineMarkup`.
   String? _mainframeLabel;
-  // Stack of (caller, callee, callColor) frames used by `autoactivate on` to
-  // lower `return label` into a reverse dashed message + Deactivate. Only
-  // forward, non-self, non-destroy calls push a frame.
+  // Open activations as (caller, callee, callColor). `return` answers the
+  // latest one, going back to whoever caused it.
   final List<(String, String, Color?)> _callStack = [];
   // Insertion-ordered set of participant aliases seen so far during the
   // current sequence-diagram parse. Populated by explicit participant
@@ -154,18 +156,16 @@ class Parser {
       return _parseEbnfDiagram();
     }
     _expect(TokenType.startUml);
+    if (_check(TokenType.activityBody)) {
+      final body = _advance();
+      final diagram = ActivityParser().parse(body.lexeme, body.line);
+      _expect(TokenType.endUml);
+      return diagram;
+    }
     _skipNewlines();
 
     if (_looksLikeTimingDiagram()) {
       return _parseTimingDiagram();
-    }
-    // Sequence indicators (`participant`/`actor`/etc. at a line start) win
-    // over activity's `partition` so a sequence diagram that uses partition
-    // as a group block doesn't get misrouted.
-    if (_hasSequenceParticipantMarker() && _looksLikeActivityDiagram()) {
-      // Fall through to sequence below.
-    } else if (_looksLikeActivityDiagram()) {
-      return _parseActivityDiagram();
     }
     // An unambiguous class marker (`class`, `enum`, `abstract`, etc.) at line
     // start wins over the use-case heuristic — use-case detection can fire on
@@ -778,11 +778,7 @@ class Parser {
     if (_isKeyword('return')) {
       _advance();
       final label = _collectInlineText();
-      // PlantUML semantics: `return` is a reply from the current callee back
-      // to its caller. Whenever the call stack has a frame (because
-      // `autoactivate on` was active OR the caller used an explicit `++`/`**`
-      // suffix) we pop it so chained returns unwind to the original caller.
-      // Otherwise fall back to the last forward message (legacy behaviour).
+      // Without an open activation, answer the last message.
       String? callee;
       String? caller;
       if (_callStack.isNotEmpty) {
@@ -802,8 +798,6 @@ class Parser {
           to: caller,
           label: label == null ? null : _expandText(label),
           lineStyle: LineStyle.dashed,
-          head: ArrowHead.open,
-          direction: MessageDirection.backward,
           activation: ActivationSuffix.deactivateSource,
         ));
         out.add(Deactivate(callee));
@@ -831,6 +825,10 @@ class Parser {
         actColor = text_colors.tryParseColor(raw);
       }
       out.add(Activate(name, color: actColor));
+      final last = _lastForwardMessage;
+      if (last != null && last.to == name) {
+        _callStack.add((last.from, name, actColor));
+      }
       return;
     }
     if (_isKeyword('deactivate')) {
@@ -840,6 +838,7 @@ class Parser {
         _advance();
       }
       out.add(Deactivate(name));
+      _popCall(name);
       return;
     }
     if (_check(TokenType.doubleEquals)) {
@@ -2078,16 +2077,7 @@ class Parser {
     // sufficient — there is no AST-level "two suffixes on one message" type.
     if (deactivateSource) {
       out.add(Deactivate(from));
-      // Pop the matching call-stack frame so a later `return` (or chained
-      // `--`) still unwinds to the correct earlier caller. We pop the
-      // topmost frame whose callee is `from`; if there is no match (e.g. a
-      // stray `--`), the stack is left untouched.
-      for (var k = _callStack.length - 1; k >= 0; k--) {
-        if (_callStack[k].$2 == from) {
-          _callStack.removeAt(k);
-          break;
-        }
-      }
+      _popCall(from);
     }
     switch (targetEffect) {
       case ActivationSuffix.activateTarget:
@@ -2103,41 +2093,22 @@ class Parser {
       case null:
         break;
     }
-    // Maintain a call stack of (caller, callee, color) frames so a later
-    // `return` can unwind to the correct earlier caller. Two cases push:
-    //
-    //  1. `autoactivate on` is active — every forward, non-self, non-destroy,
-    //     non-deactivate call pushes (and gets an implicit Activate(to) if
-    //     not already activated by an explicit `++`).
-    //  2. The call has an explicit `++` or `**` target-side suffix — the
-    //     user opted into activation/creation, so a `return` should be able
-    //     to unwind it regardless of the autoactivate setting. Self-calls
-    //     only push when the explicit suffix is present (matching the
-    //     existing `autoactivate skips push for self calls` test).
-    //
-    // `!!` (destroyTarget) never pushes, and a backward / hidden message
-    // never pushes. A standalone `--` (deactivate-only) doesn't push either;
-    // a chained `--++` / `--**` DOES push because the target side opens a
-    // new frame.
-    final isForward = message.direction == MessageDirection.forward;
-    final pushable = !message.hidden &&
-        targetEffect != ActivationSuffix.destroyTarget;
-    final explicitOpenSuffix = targetEffect == ActivationSuffix.activateTarget ||
-        targetEffect == ActivationSuffix.createTarget;
-    final autoactivateAppliesHere = _autoactivate && from != to;
-    if (isForward && pushable && (autoactivateAppliesHere || explicitOpenSuffix)) {
-      final implicitColor = message.color;
-      // Under `autoactivate on`, emit an implicit Activate(to) unless the
-      // explicit `++` already did so. Explicit-only pushes do NOT add an
-      // implicit Activate — `++` already emitted one and `**` deliberately
-      // creates without activating.
-      if (autoactivateAppliesHere &&
-          targetEffect != ActivationSuffix.activateTarget &&
-          targetEffect != ActivationSuffix.createTarget) {
-        out.add(Activate(to, color: implicitColor));
-      }
-      _callStack.add((from, to, implicitColor));
+    // Under `autoactivate on` every forward call activates its target, except
+    // those that create or destroy it.
+    final implicit = _autoactivate &&
+        targetEffect == null &&
+        !message.hidden &&
+        message.direction == MessageDirection.forward;
+    if (implicit) out.add(Activate(to, color: message.color));
+    if (implicit || targetEffect == ActivationSuffix.activateTarget) {
+      _callStack.add((from, to, message.color));
     }
+  }
+
+  /// Closes the latest open activation of [participant].
+  void _popCall(String participant) {
+    final i = _callStack.lastIndexWhere((frame) => frame.$2 == participant);
+    if (i >= 0) _callStack.removeAt(i);
   }
 
   _DecodedArrow _decodeArrow(Token token) {
@@ -2457,528 +2428,6 @@ class Parser {
 
   void _skipNewlines() {
     while (_check(TokenType.newline)) {
-      _advance();
-    }
-  }
-
-  bool _hasSequenceParticipantMarker() {
-    var atLineStart = true;
-    for (var k = _pos; k < _tokens.length; k++) {
-      final t = _tokens[k];
-      if (t.type == TokenType.endUml || t.type == TokenType.eof) break;
-      if (t.type == TokenType.newline) {
-        atLineStart = true;
-        continue;
-      }
-      if (atLineStart &&
-          t.type == TokenType.identifier &&
-          _participantKinds.containsKey(t.lexeme)) {
-        return true;
-      }
-      atLineStart = false;
-    }
-    return false;
-  }
-
-  bool _looksLikeActivityDiagram() {
-    var atLineStart = true;
-    for (var k = _pos; k < _tokens.length - 1; k++) {
-      final t = _tokens[k];
-      if (t.type == TokenType.endUml || t.type == TokenType.eof) break;
-      if (t.type == TokenType.newline) {
-        atLineStart = true;
-        continue;
-      }
-      final next = _tokens[k + 1];
-      if (atLineStart && t.type == TokenType.colon) {
-        if (next.type == TokenType.text && next.lexeme.endsWith(';')) {
-          return true;
-        }
-      }
-      // Bullet shortcut: `- text` at the start of a line is an action node
-      // (equivalent to `:text;`). The lexer emits `minusMinus` with lexeme
-      // `-` for a single dash followed by whitespace.
-      if (atLineStart &&
-          t.type == TokenType.minusMinus &&
-          t.lexeme == '-' &&
-          next.type != TokenType.newline &&
-          next.type != TokenType.endUml &&
-          next.type != TokenType.eof) {
-        return true;
-      }
-      if (atLineStart && t.type == TokenType.identifier) {
-        final nextIsNewlineOrEnd = next.type == TokenType.newline ||
-            next.type == TokenType.endUml ||
-            next.type == TokenType.eof;
-        if ((t.lexeme == 'start' || t.lexeme == 'stop') && nextIsNewlineOrEnd) {
-          return true;
-        }
-        if (t.lexeme == 'if' || t.lexeme == 'while') {
-          if (next.type == TokenType.leftParen) return true;
-        }
-        if (t.lexeme == 'repeat' &&
-            (nextIsNewlineOrEnd ||
-                (next.type == TokenType.identifier &&
-                    next.lexeme == 'while'))) {
-          return true;
-        }
-        if (t.lexeme == 'repeatwhile') {
-          return true;
-        }
-        if (t.lexeme == 'fork' && nextIsNewlineOrEnd) {
-          return true;
-        }
-        if (t.lexeme == 'partition') {
-          return true;
-        }
-      }
-      atLineStart = false;
-    }
-    return false;
-  }
-
-  ActivityDiagram _parseActivityDiagram() {
-    final nodes = <ActivityNode>[];
-    while (!_check(TokenType.endUml) && !_check(TokenType.eof)) {
-      _skipNewlines();
-      if (_check(TokenType.endUml) || _check(TokenType.eof)) break;
-      if (_tryParseDecoration()) {
-        _skipNewlines();
-        continue;
-      }
-      if (_check(TokenType.stereotype)) {
-        _attachPendingStereotype(nodes);
-        _skipNewlines();
-        continue;
-      }
-      final node = _parseActivityNode();
-      if (node != null) nodes.add(node);
-      _skipNewlines();
-    }
-    _expect(TokenType.endUml);
-    return ActivityDiagram(
-      nodes: List.unmodifiable(nodes),
-      decorations: _decorations.build(),
-    );
-  }
-
-  /// Consume a stand-alone `<<stereotype>>` token and attach the stereotype
-  /// name to the most recently parsed [Action] in [nodes], when there is one.
-  /// PlantUML lets SDL/UML stereotypes appear on the line after `:action;`
-  /// to select an alternative node shape (`<<input>>`, `<<sendSignal>>`,
-  /// ...). When no preceding action is available the token is silently
-  /// consumed for parser robustness.
-  void _attachPendingStereotype(List<ActivityNode> nodes) {
-    final stereo = _advance().lexeme;
-    if (nodes.isEmpty) return;
-    final last = nodes.last;
-    if (last is Action && last.stereotype == null) {
-      nodes[nodes.length - 1] =
-          Action(text: last.text, note: last.note, stereotype: stereo);
-    }
-  }
-
-  ActivityNode? _parseActivityNode() {
-    if (_check(TokenType.colon)) {
-      return _parseAction();
-    }
-    if (_check(TokenType.minusMinus) && _peek().lexeme == '-') {
-      return _parseBulletAction();
-    }
-    // PlantUML activity diagrams allow a stand-alone arrow label between two
-    // nodes: `-> some text;`. The label has no source identifier — it
-    // annotates the implicit transition from the previously parsed node to
-    // the next one. We currently consume the line for parser robustness; the
-    // label text is not yet rendered.
-    if (_check(TokenType.arrow)) {
-      _skipUntilNewline();
-      return null;
-    }
-    if (_isKeyword('start')) {
-      _advance();
-      return const StartNode();
-    }
-    if (_isKeyword('stop')) {
-      _advance();
-      return const StopNode();
-    }
-    if (_isKeyword('end')) {
-      _advance();
-      return const EndNode();
-    }
-    if (_isKeyword('if')) {
-      return _parseIfBlock();
-    }
-    if (_isKeyword('while')) {
-      return _parseWhileBlock();
-    }
-    if (_isKeyword('repeat')) {
-      return _parseRepeatBlock();
-    }
-    if (_isKeyword('fork')) {
-      return _parseForkBlock();
-    }
-    if (_isKeyword('split')) {
-      return _parseSplitBlock();
-    }
-    if (_isKeyword('partition')) {
-      return _parsePartition();
-    }
-    if (_isKeyword('detach')) {
-      _advance();
-      return const Detach();
-    }
-    if (_isKeyword('break')) {
-      _advance();
-      return const Break();
-    }
-    if (_isKeyword('kill')) {
-      _advance();
-      return const Kill();
-    }
-    if (_isKeyword('note')) {
-      // Skip standalone activity notes for now (parser robustness).
-      _skipUntilNewline();
-      return null;
-    }
-    final t = _peek();
-    throw ParserException(
-        "Unexpected token '${t.lexeme}' in activity diagram", t.line, t.column);
-  }
-
-  Action _parseAction() {
-    _advance();
-    String text = '';
-    if (_check(TokenType.text)) {
-      text = _advance().lexeme;
-    }
-    if (text.endsWith(';')) {
-      text = text.substring(0, text.length - 1).trimRight();
-    }
-    return Action(text: text);
-  }
-
-  /// Parses a bullet shortcut action: `- text` at the start of a line.
-  /// Equivalent to `:text;` in standard activity syntax. The leading `-` was
-  /// lexed as a single-character `minusMinus` token. A leading
-  /// `<<stereotype>>` token (e.g. `-<<icon>>...`) is lifted onto the
-  /// resulting [Action.stereotype] field rather than concatenated into the
-  /// label.
-  Action _parseBulletAction() {
-    _advance(); // consume the leading `-`
-    String? stereotype;
-    if (_check(TokenType.stereotype)) {
-      stereotype = _advance().lexeme;
-    }
-    final parts = <String>[];
-    while (!_check(TokenType.newline) &&
-        !_check(TokenType.endUml) &&
-        !_check(TokenType.eof)) {
-      // A trailing stereotype on the same bullet line also rides as
-      // metadata on the action rather than as text.
-      if (_check(TokenType.stereotype)) {
-        stereotype ??= _advance().lexeme;
-        continue;
-      }
-      parts.add(_advance().lexeme);
-    }
-    return Action(text: parts.join(' ').trim(), stereotype: stereotype);
-  }
-
-  IfBlock _parseIfBlock() {
-    final branches = <IfBranch>[];
-    final first = _readIfHeader('if');
-    branches.add(IfBranch(
-      condition: first.condition,
-      thenLabel: first.thenLabel,
-      body: _parseActivityBlock(_ifBlockTerminator),
-    ));
-    while (_isKeyword('elseif')) {
-      final more = _readIfHeader('elseif');
-      branches.add(IfBranch(
-        condition: more.condition,
-        thenLabel: more.thenLabel,
-        body: _parseActivityBlock(_ifBlockTerminator),
-      ));
-    }
-    String? elseLabel;
-    var elseBody = const <ActivityNode>[];
-    if (_isKeyword('else')) {
-      _advance();
-      if (_check(TokenType.leftParen)) {
-        _advance();
-        if (_check(TokenType.text)) {
-          elseLabel = _advance().lexeme;
-        }
-        if (_check(TokenType.rightParen)) _advance();
-      }
-      elseBody = _parseActivityBlock(_ifBlockTerminator);
-    }
-    if (!_isKeyword('endif')) {
-      final t = _peek();
-      throw ParserException(
-          "Expected 'endif' to close if block, got '${t.lexeme}'",
-          t.line,
-          t.column);
-    }
-    _advance();
-    return IfBlock(
-      branches: List.unmodifiable(branches),
-      elseLabel: elseLabel,
-      elseBody: List.unmodifiable(elseBody),
-    );
-  }
-
-  bool _ifBlockTerminator() =>
-      _isKeyword('elseif') || _isKeyword('else') || _isKeyword('endif');
-
-  _IfHeader _readIfHeader(String kw) {
-    _advance();
-    String condition = '';
-    if (_check(TokenType.leftParen)) {
-      _advance();
-      if (_check(TokenType.text)) {
-        condition = _advance().lexeme;
-      }
-      if (_check(TokenType.rightParen)) _advance();
-    }
-    // Optional `is (value)` clause that labels the THEN branch with the
-    // matched value: `if (color?) is (red) then`. The value text may contain
-    // inline color markup such as `<color:red>red`, which the lexer captures
-    // verbatim as the parenthesized text token. We currently consume but do
-    // not retain the value — the label is informational and not yet
-    // surfaced in the activity AST.
-    if (_isKeyword('is')) {
-      _advance();
-      if (_check(TokenType.leftParen)) {
-        _advance();
-        if (_check(TokenType.text)) {
-          _advance();
-        }
-        if (_check(TokenType.rightParen)) _advance();
-      }
-    }
-    String? thenLabel;
-    if (_isKeyword('then')) {
-      _advance();
-      if (_check(TokenType.leftParen)) {
-        _advance();
-        if (_check(TokenType.text)) {
-          thenLabel = _advance().lexeme;
-        }
-        if (_check(TokenType.rightParen)) _advance();
-      }
-    }
-    return _IfHeader(condition: condition, thenLabel: thenLabel);
-  }
-
-  WhileBlock _parseWhileBlock() {
-    _advance();
-    String condition = '';
-    if (_check(TokenType.leftParen)) {
-      _advance();
-      if (_check(TokenType.text)) {
-        condition = _advance().lexeme;
-      }
-      if (_check(TokenType.rightParen)) _advance();
-    }
-    String? isLabel;
-    if (_isKeyword('is')) {
-      _advance();
-      if (_check(TokenType.leftParen)) {
-        _advance();
-        if (_check(TokenType.text)) {
-          isLabel = _advance().lexeme;
-        }
-        if (_check(TokenType.rightParen)) _advance();
-      }
-    }
-    final body = _parseActivityBlock(() => _isKeyword('endwhile'));
-    if (!_isKeyword('endwhile')) {
-      final t = _peek();
-      throw ParserException(
-          "Expected 'endwhile' to close while block, got '${t.lexeme}'",
-          t.line,
-          t.column);
-    }
-    _advance();
-    String? endLabel;
-    if (_check(TokenType.leftParen)) {
-      _advance();
-      if (_check(TokenType.text)) {
-        endLabel = _advance().lexeme;
-      }
-      if (_check(TokenType.rightParen)) _advance();
-    }
-    return WhileBlock(
-      condition: condition,
-      isLabel: isLabel,
-      endLabel: endLabel,
-      body: List.unmodifiable(body),
-    );
-  }
-
-  RepeatBlock _parseRepeatBlock() {
-    _advance();
-    final body = _parseActivityBlock(() =>
-        (_isKeyword('repeat') && _peekAhead(1, 'while')) ||
-        _isKeyword('repeatwhile'));
-    String? whileCondition;
-    String? isLabel;
-    String? notLabel;
-    // Accept both the two-token form `repeat while ( ... )` and the single
-    // compound identifier `repeatwhile ( ... )` that PlantUML also permits.
-    if ((_isKeyword('repeat') && _peekAhead(1, 'while')) ||
-        _isKeyword('repeatwhile')) {
-      final isCompound = _isKeyword('repeatwhile');
-      _advance();
-      if (!isCompound) _advance();
-      if (_check(TokenType.leftParen)) {
-        _advance();
-        if (_check(TokenType.text)) {
-          whileCondition = _advance().lexeme;
-        }
-        if (_check(TokenType.rightParen)) _advance();
-      }
-      for (var i = 0; i < 2; i++) {
-        if (_isKeyword('is') && isLabel == null) {
-          _advance();
-          if (_check(TokenType.leftParen)) {
-            _advance();
-            if (_check(TokenType.text)) {
-              isLabel = _advance().lexeme;
-            }
-            if (_check(TokenType.rightParen)) _advance();
-          }
-        } else if (_isKeyword('not') && notLabel == null) {
-          _advance();
-          if (_check(TokenType.leftParen)) {
-            _advance();
-            if (_check(TokenType.text)) {
-              notLabel = _advance().lexeme;
-            }
-            if (_check(TokenType.rightParen)) _advance();
-          }
-        } else {
-          break;
-        }
-      }
-    }
-    return RepeatBlock(
-      body: List.unmodifiable(body),
-      whileCondition: whileCondition,
-      isLabel: isLabel,
-      notLabel: notLabel,
-    );
-  }
-
-  ForkBlock _parseForkBlock() {
-    _advance();
-    final branches = <List<ActivityNode>>[];
-    branches.add(_parseActivityBlock(
-        () => (_isKeyword('fork') && _peekAhead(1, 'again')) || _isEndFork()));
-    while (_isKeyword('fork') && _peekAhead(1, 'again')) {
-      _advance();
-      _advance();
-      branches.add(_parseActivityBlock(() =>
-          (_isKeyword('fork') && _peekAhead(1, 'again')) || _isEndFork()));
-    }
-    if (!_isEndFork()) {
-      final t = _peek();
-      throw ParserException(
-          "Expected 'end fork' to close fork block, got '${t.lexeme}'",
-          t.line,
-          t.column);
-    }
-    _advance();
-    _advance();
-    return ForkBlock(branches: List.unmodifiable(branches));
-  }
-
-  bool _isEndFork() => _isKeyword('end') && _peekAhead(1, 'fork');
-
-  /// Parses a `split` / `split again` / `end split` multi-way branch block.
-  /// Mirrors [_parseForkBlock] but uses the split-specific terminators and
-  /// returns a [SplitBlock]. Each branch is a sub-flow whose nodes may be
-  /// followed by stand-alone `<<stereotype>>` tokens; those are attached by
-  /// the shared [_parseActivityBlock] path.
-  SplitBlock _parseSplitBlock() {
-    _advance();
-    final branches = <List<ActivityNode>>[];
-    branches.add(_parseActivityBlock(() =>
-        (_isKeyword('split') && _peekAhead(1, 'again')) || _isEndSplit()));
-    while (_isKeyword('split') && _peekAhead(1, 'again')) {
-      _advance();
-      _advance();
-      branches.add(_parseActivityBlock(() =>
-          (_isKeyword('split') && _peekAhead(1, 'again')) || _isEndSplit()));
-    }
-    if (!_isEndSplit()) {
-      final t = _peek();
-      throw ParserException(
-          "Expected 'end split' to close split block, got '${t.lexeme}'",
-          t.line,
-          t.column);
-    }
-    _advance();
-    _advance();
-    return SplitBlock(branches: List.unmodifiable(branches));
-  }
-
-  bool _isEndSplit() => _isKeyword('end') && _peekAhead(1, 'split');
-
-  Partition _parsePartition() {
-    _advance();
-    String name = '';
-    if (_check(TokenType.stringLiteral)) {
-      name = _advance().lexeme;
-    } else if (_check(TokenType.identifier)) {
-      name = _advance().lexeme;
-    }
-    if (!_check(TokenType.leftBrace)) {
-      final t = _peek();
-      throw ParserException(
-          "Expected '{' after partition name, got ${t.type}", t.line, t.column);
-    }
-    _advance();
-    final body = _parseActivityBlock(() => _check(TokenType.rightBrace));
-    if (!_check(TokenType.rightBrace)) {
-      final t = _peek();
-      throw ParserException(
-          "Expected '}' to close partition", t.line, t.column);
-    }
-    _advance();
-    return Partition(name: name, body: List.unmodifiable(body));
-  }
-
-  List<ActivityNode> _parseActivityBlock(bool Function() terminator) {
-    final body = <ActivityNode>[];
-    _skipNewlines();
-    while (
-        !_check(TokenType.endUml) && !_check(TokenType.eof) && !terminator()) {
-      if (_check(TokenType.stereotype)) {
-        _attachPendingStereotype(body);
-        _skipNewlines();
-        continue;
-      }
-      final node = _parseActivityNode();
-      if (node != null) body.add(node);
-      _skipNewlines();
-    }
-    return body;
-  }
-
-  bool _peekAhead(int offset, String word) {
-    final k = _pos + offset;
-    if (k >= _tokens.length) return false;
-    final t = _tokens[k];
-    return t.type == TokenType.identifier && t.lexeme == word;
-  }
-
-  void _skipUntilNewline() {
-    while (!_check(TokenType.newline) &&
-        !_check(TokenType.eof) &&
-        !_check(TokenType.endUml)) {
       _advance();
     }
   }
@@ -5409,6 +4858,10 @@ class Parser {
     const useCaseOnlyKeywords = {'usecase', 'actor'};
     var atLineStart = true;
     var sawComponentMarker = false;
+    // `rectangle` is a system boundary next to use cases and an ordinary
+    // element without them.
+    var sawRectangle = false;
+    var sawUseCaseShorthand = false;
     for (var k = _pos; k < _tokens.length; k++) {
       final t = _tokens[k];
       if (t.type == TokenType.endUml || t.type == TokenType.eof) break;
@@ -5425,10 +4878,18 @@ class Parser {
         if (componentOnlyKeywords.contains(t.lexeme)) {
           sawComponentMarker = true;
         }
+        if (t.lexeme == 'rectangle') sawRectangle = true;
+        // Only the use-case parser knows these two.
+        if (t.lexeme == 'circle' || t.lexeme == 'archimate') {
+          sawUseCaseShorthand = true;
+        }
+      }
+      if (t.type == TokenType.leftParen || t.type == TokenType.colon) {
+        sawUseCaseShorthand = true;
       }
       atLineStart = false;
     }
-    return sawComponentMarker;
+    return sawComponentMarker || sawRectangle && !sawUseCaseShorthand;
   }
 
   bool _looksLikeComponentDiagram() {
@@ -8400,13 +7861,7 @@ class Parser {
     required TokenType endType,
     required String diagramName,
   }) {
-    final lines = <_MindmapLine>[];
-    // Tracks whether we are inside a PlantUML `<style> ... </style>` block
-    // that the WBS-body lexer captured as raw text lines (style blocks
-    // appearing inside indented-tree bodies are not consumed by the global
-    // `<style>` block handler — we consume-and-ignore them here so the
-    // surrounding diagram still parses without error).
-    var inStyleBlock = false;
+    final body = <SourceLine>[];
     while (!_check(endType) && !_check(TokenType.eof)) {
       if (_check(TokenType.newline)) {
         _advance();
@@ -8418,22 +7873,12 @@ class Parser {
             'Expected $diagramName line, got ${t.type}', t.line, t.column);
       }
       final t = _advance();
-      final lower = t.lexeme.trim().toLowerCase();
-      if (inStyleBlock) {
-        if (lower.contains('</style>')) {
-          inStyleBlock = false;
-        }
-        _skipNewlines();
-        continue;
-      }
-      if (lower.startsWith('<style>')) {
-        // Single-line `<style>...</style>` or multi-line opening tag.
-        if (!lower.contains('</style>')) {
-          inStyleBlock = true;
-        }
-        _skipNewlines();
-        continue;
-      }
+      body.add((text: t.lexeme, line: t.line, column: t.column));
+    }
+    final common = CommonStatements();
+    final lines = <_MindmapLine>[];
+    for (final t in common.strip(body)) {
+      final lower = t.text.trim().toLowerCase();
       // PlantUML mindmap/wbs layout directives: `left to right direction`,
       // `right to left direction`, `top to bottom direction`,
       // `bottom to top direction`, each optionally followed by a
@@ -8442,22 +7887,25 @@ class Parser {
       // assign sides for subsequent `**:..;` bodies) are also accepted.
       // All are consumed-and-ignored — visual layout is deferred.
       if (_isMindmapDirectionOrSideDirective(lower)) {
-        _skipNewlines();
         continue;
       }
       // Cross-edges between aliased nodes (e.g. `t2 -> c1 <<foo>>` or
       // `t2 ..> c2 #blue`). PlantUML allows these as additional relations
       // inside WBS/mindmap bodies. We currently consume-and-ignore them.
-      if (_isIndentedTreeEdgeLine(t.lexeme)) {
-        _skipNewlines();
+      if (_isIndentedTreeEdgeLine(t.text)) {
         continue;
       }
-      final parsed = _parseMindmapLine(t.lexeme, t.line, t.column);
+      final parsed = _parseMindmapLine(t.text, t.line, t.column);
       if (parsed != null) {
         lines.add(parsed);
       }
-      _skipNewlines();
     }
+    _decorations
+      ..title ??= common.title
+      ..caption ??= common.caption
+      ..header ??= common.header
+      ..footer ??= common.footer
+      ..legend ??= common.legend;
     if (_check(endType)) {
       _advance();
     }
@@ -8581,7 +8029,8 @@ class Parser {
       s = s.substring(1);
     }
     var depth = 0;
-    while (depth < s.length && s[depth] == '*') {
+    // `*` for org-mode trees, `#` for markdown ones.
+    while (depth < s.length && (s[depth] == '*' || s[depth] == '#')) {
       depth++;
     }
     if (depth == 0) {
@@ -9216,515 +8665,18 @@ class Parser {
   }
 
   GanttDiagram _parseGanttDiagram() {
-    final rawLines = <_GanttSourceLine>[];
+    final lines = <SourceLine>[];
     while (!_check(TokenType.endGantt) && !_check(TokenType.eof)) {
-      if (_check(TokenType.newline)) {
-        _advance();
-        continue;
-      }
-      if (!_check(TokenType.text)) {
-        final t = _peek();
+      final t = _advance();
+      if (t.type == TokenType.newline) continue;
+      if (t.type != TokenType.text) {
         throw ParserException(
             'Expected gantt body line, got ${t.type}', t.line, t.column);
       }
-      final t = _advance();
-      rawLines
-          .add(_GanttSourceLine(raw: t.lexeme, line: t.line, column: t.column));
+      lines.add((text: t.lexeme, line: t.line, column: t.column));
     }
-    if (_check(TokenType.endGantt)) {
-      _advance();
-    }
-    return _buildGanttDiagram(rawLines);
-  }
-
-  GanttDiagram _buildGanttDiagram(List<_GanttSourceLine> rawLines) {
-    DateTime? projectStart;
-    final builders = <_GanttItemBuilder>[];
-    final tasks = <String, _GanttTaskBuilder>{};
-    // Alias resolution: `[D]` -> `Prototype design`. Aliases declared via
-    // `[Task] as [Alias] requires N days` (and friends) let later lines
-    // reference the task by either name or alias.
-    final aliasFor = <String, String>{};
-    _GanttTaskBuilder taskFor(String key) {
-      final resolved = aliasFor[key] ?? key;
-      return tasks.putIfAbsent(
-          resolved, () => _GanttTaskBuilder(name: resolved));
-    }
-
-    final projectRe =
-        RegExp(r'^[Pp]roject\s+starts?\s+(\d{4}-\d{2}-\d{2})\s*$');
-    // `Project starts the Nth of MonthName YYYY` — natural-language project
-    // start. Consumes ordinal suffixes (`1st`, `2nd`, `3rd`, `Nth`) and
-    // month names; parses to a real `DateTime` so downstream task placement
-    // works as if the ISO form had been written.
-    final projectNaturalRe = RegExp(
-        r'^[Pp]roject\s+starts?\s+(?:on\s+)?the\s+(\d{1,2})(?:st|nd|rd|th)?\s+of\s+([A-Za-z]+)\s+(\d{4})\s*$');
-    // `projectscale daily|weekly|monthly|yearly[ N]` / `printscale ...` /
-    // `zoom N` — diagram-wide scale directives. Consumed-and-ignored at
-    // build time since layout uses an implicit day-based scale.
-    final scaleDirectiveRe = RegExp(
-        r'^(?:project|print)scale\b.*$',
-        caseSensitive: false);
-    final zoomRe = RegExp(r'^zoom\s+\S+\s*$', caseSensitive: false);
-    final sectionRe = RegExp(r'^--\s*(.*?)\s*--\s*$');
-    final lastsRe = RegExp(
-        r'^\[(.+?)\](?:\s+as\s+\[(.+?)\])?\s+lasts?\s+(\d+)\s+(day|days|week|weeks|month|months)\s*$');
-    final lastsAndStartsRe = RegExp(
-        r"^\[(.+?)\]\s+lasts?\s+(\d+)\s+(day|days|week|weeks|month|months)\s+and\s+starts?\s+at\s+\[(.+?)\]'s\s+(end|start)\s*$");
-    final startsDateRe = RegExp(
-        r'^\[(.+?)\]\s+starts?\s+(?:on\s+|at\s+)?(\d{4}-\d{2}-\d{2})\s*$');
-    // `[Task] starts D+N` or `[Task] starts D-N` — relative day offset from
-    // the project start.
-    final startsRelativeRe = RegExp(
-        r'^\[(.+?)\]\s+starts?\s+(?:on\s+|at\s+)?D\s*([+-])\s*(\d+)\s*$',
-        caseSensitive: false);
-    // `[Task] ends YYYY-MM-DD` — absolute end date.
-    final endsDateRe = RegExp(
-        r'^\[(.+?)\]\s+ends?\s+(?:on\s+|at\s+)?(\d{4}-\d{2}-\d{2})\s*$');
-    // `[Task] ends D+N` — relative day offset from the project start.
-    final endsRelativeRe = RegExp(
-        r'^\[(.+?)\]\s+ends?\s+(?:on\s+|at\s+)?D\s*([+-])\s*(\d+)\s*$',
-        caseSensitive: false);
-    final startsAtRe =
-        RegExp(r"^\[(.+?)\]\s+starts?\s+at\s+\[(.+?)\]'s\s+(end|start)\s*$");
-    final happensRe = RegExp(
-        r"^\[(.+?)\]\s+happens?\s+(?:on\s+|at\s+)?(?:\[(.+?)\]'s\s+(end|start)|(\d{4}-\d{2}-\d{2}))\s*$");
-    final coloredRe = RegExp(r'^\[(.+?)\]\s+is\s+colored?\s+in\s+(\S+)\s*$');
-    // `YYYY-MM-DD to YYYY-MM-DD are colored in Color` — date-range coloring
-    // (consumed and tolerated; visual coloring of calendar ranges deferred).
-    final dateRangeColoredRe = RegExp(
-        r'^\d{4}-\d{2}-\d{2}\s+to\s+\d{4}-\d{2}-\d{2}\s+(?:are|is)\s+colored?\s+in\s+\S+\s*$',
-        caseSensitive: false);
-    // `[FROM]->[TO]` raw dependency arrow — equivalent to `[TO] starts at
-    // [FROM]'s end` but written as a graph edge. The arrow body tolerates
-    // any mix of dashes / dots; head must be `>`.
-    final depArrowRe =
-        RegExp(r'^\[(.+?)\]\s*[-.]+>\s*\[(.+?)\]\s*$');
-    final closedDayRe = RegExp(
-        r'^(monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?\s+(?:are|is)\s+(closed|open)\s*$',
-        caseSensitive: false);
-    // `[Task] requires N days [on {Resource[:N%]}]` and the
-    // `[Task] as [Alias] requires N days` alias-bind variant. Optional
-    // `on {Resource}` / `on {Resource:N%}` resource assignment may appear
-    // either BEFORE or AFTER the `requires` clause; both are consumed
-    // (resource modelling is deferred). A trailing `then [Task2] requires
-    // ... [on {R2}]` clause chains a follow-on task that starts at the
-    // current task's end.
-    final requiresRe = RegExp(
-        r'^\[(.+?)\](?:\s+as\s+\[(.+?)\])?(?:\s+on\s+\{(.+?)\})?\s+requires?\s+(\d+)\s+(day|days|week|weeks|month|months)(?:\s+and\s+(\d+)\s+(day|days|week|weeks|month|months))?(?:\s+on\s+\{(.+?)\})?(?:\s+then\s+\[(.+?)\](?:\s+on\s+\{(.+?)\})?\s+requires?\s+(\d+)\s+(day|days|week|weeks|month|months)(?:\s+on\s+\{(.+?)\})?)?\s*$',
-        caseSensitive: false);
-    final thenLastsRe = RegExp(
-        r'^then\s+\[(.+?)\]\s+lasts?\s+(\d+)\s+(day|days|week|weeks|month|months)\s*$',
-        caseSensitive: false);
-
-    // Expand compound `[Task] <clause> and <clause> [and <clause> ...]` lines
-    // into multiple single-clause source lines so the per-clause dispatch
-    // below can handle them uniformly. The first clause is left intact; each
-    // follow-up clause is prefixed with the bracketed task ref (using the
-    // alias when the first clause introduces one via `as [Alias]`) so it
-    // matches the existing per-clause regexes. Forms already supported as
-    // single combined patterns — `lasts N <unit> and starts at [X]'s end`
-    // and `requires N <unit> and M <unit2>` — are left untouched.
-    final taskHeadRe = RegExp(
-        r'^\s*(\[(?:.+?)\])(?:\s+as\s+(\[(?:.+?)\]))?\s+');
-    final expandedLines = <_GanttSourceLine>[];
-    for (final src in rawLines) {
-      final s0 = src.raw.trim();
-      if (s0.isEmpty || !s0.toLowerCase().contains(' and ')) {
-        expandedLines.add(src);
-        continue;
-      }
-      // Skip lines already matched by combined-form regexes.
-      if (lastsAndStartsRe.hasMatch(s0) || requiresRe.hasMatch(s0)) {
-        expandedLines.add(src);
-        continue;
-      }
-      final head = taskHeadRe.firstMatch(s0);
-      if (head == null) {
-        expandedLines.add(src);
-        continue;
-      }
-      // Prefer the alias (if present) as the prefix for follow-up clauses
-      // since color/duration/start lines may target the alias form.
-      final refPrefix = (head.group(2) ?? head.group(1))!;
-      // Case-insensitive split on whitespace-delimited `and`.
-      final parts = s0.split(RegExp(r'\s+and\s+', caseSensitive: false));
-      if (parts.length < 2) {
-        expandedLines.add(src);
-        continue;
-      }
-      expandedLines.add(_GanttSourceLine(
-          raw: parts.first, line: src.line, column: src.column));
-      for (var i = 1; i < parts.length; i++) {
-        final clause = parts[i].trim();
-        if (clause.isEmpty) continue;
-        final synthesized =
-            clause.startsWith('[') ? clause : '$refPrefix $clause';
-        expandedLines.add(_GanttSourceLine(
-            raw: synthesized, line: src.line, column: src.column));
-      }
-    }
-
-    _GanttTaskBuilder? previousTask;
-    for (final src in expandedLines) {
-      final s = src.raw.trim();
-      if (s.isEmpty) continue;
-      if (s.toLowerCase().startsWith('title ') ||
-          s.toLowerCase() == 'title') {
-        continue;
-      }
-      if (closedDayRe.hasMatch(s)) {
-        continue;
-      }
-      // `projectscale ...` / `printscale ...` / `zoom N` — purely visual
-      // scale directives consumed as no-ops.
-      if (scaleDirectiveRe.hasMatch(s) || zoomRe.hasMatch(s)) {
-        continue;
-      }
-      // `YYYY-MM-DD to YYYY-MM-DD are colored in Color` — calendar-range
-      // background coloring. Visual coloring deferred; line consumed.
-      if (dateRangeColoredRe.hasMatch(s)) {
-        continue;
-      }
-      final rqm = requiresRe.firstMatch(s);
-      if (rqm != null) {
-        final name = rqm.group(1)!.trim();
-        final alias = rqm.group(2)?.trim();
-        int unitToDays(int n, String unit) {
-          final u = unit.toLowerCase();
-          if (u.startsWith('week')) return n * 7;
-          if (u.startsWith('month')) return n * 30;
-          return n;
-        }
-        var days = unitToDays(int.parse(rqm.group(4)!), rqm.group(5)!);
-        if (rqm.group(6) != null) {
-          days += unitToDays(int.parse(rqm.group(6)!), rqm.group(7)!);
-        }
-        final builder = taskFor(name);
-        builder.duration = Duration(days: days);
-        if (alias != null && alias.isNotEmpty) {
-          aliasFor[alias] = builder.name;
-        }
-        if (!builders.contains(builder)) builders.add(builder);
-        previousTask = builder;
-        // Optional `then [Task2] requires N <unit>` follow-on clause —
-        // the chained task starts at the current task's end.
-        final thenName = rqm.group(9);
-        if (thenName != null) {
-          final n2 = int.parse(rqm.group(11)!);
-          final unit2 = rqm.group(12)!;
-          final days2 = unitToDays(n2, unit2);
-          final thenBuilder = taskFor(thenName.trim());
-          thenBuilder.duration = Duration(days: days2);
-          thenBuilder.startsAtRef = builder.name;
-          thenBuilder.startsAtEnd = true;
-          if (!builders.contains(thenBuilder)) builders.add(thenBuilder);
-          previousTask = thenBuilder;
-        }
-        continue;
-      }
-      // `[FROM]->[TO]` raw dependency edge — model as `[TO] starts at
-      // [FROM]'s end`.
-      final dam = depArrowRe.firstMatch(s);
-      if (dam != null) {
-        final from = dam.group(1)!.trim();
-        final to = dam.group(2)!.trim();
-        final builder = taskFor(to);
-        builder.startsAtRef = aliasFor[from] ?? from;
-        builder.startsAtEnd = true;
-        if (!builders.contains(builder)) builders.add(builder);
-        previousTask = builder;
-        continue;
-      }
-      final tlm = thenLastsRe.firstMatch(s);
-      if (tlm != null) {
-        final name = tlm.group(1)!.trim();
-        final n = int.parse(tlm.group(2)!);
-        final unit = tlm.group(3)!.toLowerCase();
-        final days = unit.startsWith('week')
-            ? n * 7
-            : unit.startsWith('month')
-                ? n * 30
-                : n;
-        final builder =
-            tasks.putIfAbsent(name, () => _GanttTaskBuilder(name: name));
-        builder.duration = Duration(days: days);
-        if (previousTask != null) {
-          builder.startsAtRef = previousTask.name;
-          builder.startsAtEnd = true;
-        }
-        if (!builders.contains(builder)) builders.add(builder);
-        previousTask = builder;
-        continue;
-      }
-      final pm = projectRe.firstMatch(s);
-      if (pm != null) {
-        projectStart = DateTime.parse(pm.group(1)!);
-        continue;
-      }
-      final pnm = projectNaturalRe.firstMatch(s);
-      if (pnm != null) {
-        const monthNames = {
-          'january': 1, 'february': 2, 'march': 3, 'april': 4,
-          'may': 5, 'june': 6, 'july': 7, 'august': 8,
-          'september': 9, 'october': 10, 'november': 11, 'december': 12,
-          'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4,
-          'jun': 6, 'jul': 7, 'aug': 8, 'sep': 9, 'sept': 9,
-          'oct': 10, 'nov': 11, 'dec': 12,
-        };
-        final day = int.parse(pnm.group(1)!);
-        final monthKey = pnm.group(2)!.toLowerCase();
-        final year = int.parse(pnm.group(3)!);
-        final month = monthNames[monthKey];
-        if (month != null) {
-          projectStart = DateTime(year, month, day);
-        }
-        continue;
-      }
-      final lasm = lastsAndStartsRe.firstMatch(s);
-      if (lasm != null) {
-        final name = lasm.group(1)!.trim();
-        final n = int.parse(lasm.group(2)!);
-        final unit = lasm.group(3)!.toLowerCase();
-        final ref = lasm.group(4)!.trim();
-        final endpoint = lasm.group(5)!.toLowerCase();
-        final days = unit.startsWith('week')
-            ? n * 7
-            : unit.startsWith('month')
-                ? n * 30
-                : n;
-        final builder = taskFor(name);
-        builder.duration = Duration(days: days);
-        builder.startsAtRef = aliasFor[ref] ?? ref;
-        builder.startsAtEnd = endpoint == 'end';
-        if (!builders.contains(builder)) builders.add(builder);
-        previousTask = builder;
-        continue;
-      }
-      final sm = sectionRe.firstMatch(s);
-      if (sm != null) {
-        builders.add(_GanttSectionBuilder(sm.group(1)!.trim()));
-        continue;
-      }
-      final lm = lastsRe.firstMatch(s);
-      if (lm != null) {
-        final name = lm.group(1)!.trim();
-        final alias = lm.group(2)?.trim();
-        final n = int.parse(lm.group(3)!);
-        final unit = lm.group(4)!.toLowerCase();
-        final days = unit.startsWith('week')
-            ? n * 7
-            : unit.startsWith('month')
-                ? n * 30
-                : n;
-        final builder = taskFor(name);
-        builder.duration = Duration(days: days);
-        if (alias != null && alias.isNotEmpty) {
-          aliasFor[alias] = builder.name;
-        }
-        if (!builders.contains(builder)) builders.add(builder);
-        previousTask = builder;
-        continue;
-      }
-      final sdm = startsDateRe.firstMatch(s);
-      if (sdm != null) {
-        final name = sdm.group(1)!.trim();
-        final date = DateTime.parse(sdm.group(2)!);
-        final builder = taskFor(name);
-        builder.explicitStart = date;
-        if (!builders.contains(builder)) builders.add(builder);
-        previousTask = builder;
-        continue;
-      }
-      final srm = startsRelativeRe.firstMatch(s);
-      if (srm != null) {
-        final name = srm.group(1)!.trim();
-        final sign = srm.group(2)!;
-        final n = int.parse(srm.group(3)!);
-        final offset = sign == '-' ? -n : n;
-        final builder = taskFor(name);
-        builder.relativeStartDays = offset;
-        if (!builders.contains(builder)) builders.add(builder);
-        previousTask = builder;
-        continue;
-      }
-      final edm = endsDateRe.firstMatch(s);
-      if (edm != null) {
-        final name = edm.group(1)!.trim();
-        final date = DateTime.parse(edm.group(2)!);
-        final builder = taskFor(name);
-        builder.explicitEnd = date;
-        if (!builders.contains(builder)) builders.add(builder);
-        previousTask = builder;
-        continue;
-      }
-      final erm = endsRelativeRe.firstMatch(s);
-      if (erm != null) {
-        final name = erm.group(1)!.trim();
-        final sign = erm.group(2)!;
-        final n = int.parse(erm.group(3)!);
-        final offset = sign == '-' ? -n : n;
-        final builder = taskFor(name);
-        builder.relativeEndDays = offset;
-        if (!builders.contains(builder)) builders.add(builder);
-        previousTask = builder;
-        continue;
-      }
-      final sam = startsAtRe.firstMatch(s);
-      if (sam != null) {
-        final name = sam.group(1)!.trim();
-        final ref = sam.group(2)!.trim();
-        final endpoint = sam.group(3)!.toLowerCase();
-        final builder = taskFor(name);
-        builder.startsAtRef = aliasFor[ref] ?? ref;
-        builder.startsAtEnd = endpoint == 'end';
-        if (!builders.contains(builder)) builders.add(builder);
-        previousTask = builder;
-        continue;
-      }
-      final hm = happensRe.firstMatch(s);
-      if (hm != null) {
-        final name = hm.group(1)!.trim();
-        final ref = hm.group(2);
-        final endpoint = hm.group(3);
-        final date = hm.group(4);
-        final resolvedRef =
-            ref == null ? null : (aliasFor[ref.trim()] ?? ref.trim());
-        builders.add(_GanttMilestoneBuilder(
-          name: name,
-          ref: resolvedRef,
-          atEnd: endpoint?.toLowerCase() == 'end',
-          explicitDate: date != null ? DateTime.parse(date) : null,
-        ));
-        continue;
-      }
-      final cm = coloredRe.firstMatch(s);
-      if (cm != null) {
-        final name = cm.group(1)!.trim();
-        final color = text_colors.tryParseColor(cm.group(2)!);
-        final builder = tasks[aliasFor[name] ?? name];
-        if (builder != null) builder.color = color;
-        continue;
-      }
-      throw ParserException(
-          'Unrecognized gantt line: "$s"', src.line, src.column);
-    }
-
-    projectStart ??=
-        DateTime.fromMillisecondsSinceEpoch(0, isUtc: true).toLocal();
-
-    for (final b in builders) {
-      if (b is _GanttTaskBuilder) {
-        _resolveTaskStart(b, tasks, projectStart, <String>{});
-      }
-    }
-    for (final b in builders) {
-      if (b is _GanttMilestoneBuilder) {
-        _resolveMilestoneDate(b, tasks, projectStart);
-      }
-    }
-
-    final items = <GanttItem>[];
-    for (final b in builders) {
-      if (b is _GanttSectionBuilder) {
-        items.add(GanttSection(b.title));
-      } else if (b is _GanttTaskBuilder) {
-        items.add(GanttTask(
-          name: b.name,
-          start: b.resolvedStart!,
-          duration: b.duration ?? const Duration(days: 1),
-          color: b.color,
-        ));
-      } else if (b is _GanttMilestoneBuilder) {
-        items.add(GanttMilestone(name: b.name, date: b.resolvedDate!));
-      }
-    }
-    return GanttDiagram(
-      projectStart: projectStart,
-      items: List.unmodifiable(items),
-      decorations: _decorations.build(),
-    );
-  }
-
-  DateTime _resolveTaskStart(
-    _GanttTaskBuilder task,
-    Map<String, _GanttTaskBuilder> tasks,
-    DateTime projectStart,
-    Set<String> visiting,
-  ) {
-    if (task.resolvedStart != null) return task.resolvedStart!;
-    if (!visiting.add(task.name)) {
-      throw ParserException(
-          'Circular gantt reference involving "${task.name}"', 0, 0);
-    }
-    DateTime start;
-    if (task.explicitStart != null) {
-      start = task.explicitStart!;
-    } else if (task.relativeStartDays != null) {
-      start = projectStart.add(Duration(days: task.relativeStartDays!));
-    } else if (task.startsAtRef != null) {
-      final ref = tasks[task.startsAtRef!];
-      if (ref == null) {
-        throw ParserException(
-            'Unknown gantt task reference "${task.startsAtRef}"', 0, 0);
-      }
-      final refStart = _resolveTaskStart(ref, tasks, projectStart, visiting);
-      start = task.startsAtEnd
-          ? refStart.add(ref.duration ?? const Duration(days: 1))
-          : refStart;
-    } else if (task.explicitEnd != null && task.duration != null) {
-      // Derive start from the explicit end minus the duration.
-      start = task.explicitEnd!.subtract(task.duration!);
-    } else if (task.relativeEndDays != null && task.duration != null) {
-      // Derive start from the relative end minus the duration.
-      final end = projectStart.add(Duration(days: task.relativeEndDays!));
-      start = end.subtract(task.duration!);
-    } else if (task.explicitEnd != null) {
-      // End-only spec: 1-day-long task ending on the given date.
-      start = task.explicitEnd!;
-    } else if (task.relativeEndDays != null) {
-      start = projectStart.add(Duration(days: task.relativeEndDays!));
-    } else {
-      start = projectStart;
-    }
-    // When both end and duration are missing but only `ends D+N` was given
-    // alongside `starts D+M`, derive the duration so the task has a length.
-    if (task.duration == null) {
-      if (task.explicitEnd != null) {
-        final diff = task.explicitEnd!.difference(start).inDays;
-        if (diff > 0) task.duration = Duration(days: diff);
-      } else if (task.relativeEndDays != null) {
-        final end = projectStart.add(Duration(days: task.relativeEndDays!));
-        final diff = end.difference(start).inDays;
-        if (diff > 0) task.duration = Duration(days: diff);
-      }
-    }
-    visiting.remove(task.name);
-    task.resolvedStart = start;
-    return start;
-  }
-
-  void _resolveMilestoneDate(
-    _GanttMilestoneBuilder m,
-    Map<String, _GanttTaskBuilder> tasks,
-    DateTime projectStart,
-  ) {
-    if (m.explicitDate != null) {
-      m.resolvedDate = m.explicitDate;
-      return;
-    }
-    if (m.ref != null) {
-      final ref = tasks[m.ref!];
-      if (ref == null) {
-        throw ParserException('Unknown gantt task reference "${m.ref}"', 0, 0);
-      }
-      final refStart = _resolveTaskStart(ref, tasks, projectStart, <String>{});
-      m.resolvedDate = m.atEnd
-          ? refStart.add(ref.duration ?? const Duration(days: 1))
-          : refStart;
-      return;
-    }
-    m.resolvedDate = projectStart;
+    if (_check(TokenType.endGantt)) _advance();
+    return GanttParser().parse(lines);
   }
 
   EbnfDiagram _parseEbnfDiagram() {
@@ -9993,17 +8945,6 @@ class _YamlSourceLine {
   const _YamlSourceLine({required this.raw, required this.line});
 }
 
-class _GanttSourceLine {
-  final String raw;
-  final int line;
-  final int column;
-  const _GanttSourceLine({
-    required this.raw,
-    required this.line,
-    required this.column,
-  });
-}
-
 class _NwdiagSourceLine {
   final String raw;
   final int line;
@@ -10013,45 +8954,6 @@ class _NwdiagSourceLine {
     required this.line,
     required this.column,
   });
-}
-
-sealed class _GanttItemBuilder {
-  const _GanttItemBuilder();
-}
-
-class _GanttTaskBuilder extends _GanttItemBuilder {
-  final String name;
-  DateTime? explicitStart;
-  DateTime? explicitEnd;
-  int? relativeStartDays;
-  int? relativeEndDays;
-  String? startsAtRef;
-  bool startsAtEnd = false;
-  Duration? duration;
-  Color? color;
-  DateTime? resolvedStart;
-
-  _GanttTaskBuilder({required this.name});
-}
-
-class _GanttMilestoneBuilder extends _GanttItemBuilder {
-  final String name;
-  final String? ref;
-  final bool atEnd;
-  final DateTime? explicitDate;
-  DateTime? resolvedDate;
-
-  _GanttMilestoneBuilder({
-    required this.name,
-    this.ref,
-    this.atEnd = true,
-    this.explicitDate,
-  });
-}
-
-class _GanttSectionBuilder extends _GanttItemBuilder {
-  final String title;
-  const _GanttSectionBuilder(this.title);
 }
 
 class _MindmapLine {
@@ -10155,12 +9057,6 @@ class _ComponentRelEnd {
   final String alias;
   final bool declared;
   const _ComponentRelEnd(this.alias, {required this.declared});
-}
-
-class _IfHeader {
-  final String condition;
-  final String? thenLabel;
-  const _IfHeader({required this.condition, this.thenLabel});
 }
 
 class _AutonumberState {

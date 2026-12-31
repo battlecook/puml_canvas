@@ -1,0 +1,142 @@
+// Renders every example sample with puml_canvas and dumps, per sample, the
+// source (.puml), a PNG and a JSON summary for tool/fidelity/compare.py.
+//
+//   FIDELITY_OUT=/some/dir flutter test tool/fidelity/render_corpus.dart
+//
+// Optional: FIDELITY_FONT=/path/to/font.ttf (default: macOS Arial).
+// ignore_for_file: avoid_relative_lib_imports
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/painting.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:puml_canvas/puml_canvas.dart';
+
+import '../../example/lib/samples/activity_samples.dart';
+import '../../example/lib/samples/archimate_samples.dart';
+import '../../example/lib/samples/class_samples.dart';
+import '../../example/lib/samples/component_samples.dart';
+import '../../example/lib/samples/deployment_samples.dart';
+import '../../example/lib/samples/ebnf_samples.dart';
+import '../../example/lib/samples/gantt_samples.dart';
+import '../../example/lib/samples/json_samples.dart';
+import '../../example/lib/samples/mindmap_samples.dart';
+import '../../example/lib/samples/network_samples.dart';
+import '../../example/lib/samples/object_samples.dart';
+import '../../example/lib/samples/regex_samples.dart';
+import '../../example/lib/samples/sample_models.dart';
+import '../../example/lib/samples/sequence_samples.dart';
+import '../../example/lib/samples/state_samples.dart';
+import '../../example/lib/samples/timing_samples.dart';
+import '../../example/lib/samples/use_case_samples.dart';
+import '../../example/lib/samples/wbs_samples.dart';
+import '../../example/lib/samples/wireframe_samples.dart';
+import '../../example/lib/samples/yaml_samples.dart';
+
+// A real font: the test default draws every glyph as a filled square.
+const _family = 'FidelitySans';
+
+const _corpus = <String, List<SubSample>>{
+  'sequence': sequenceSubSamples,
+  'usecase': useCaseSubSamples,
+  'class': classSubSamples,
+  'activity': activitySubSamples,
+  'component': componentSubSamples,
+  'state': stateSubSamples,
+  'object': objectSubSamples,
+  'deployment': deploymentSubSamples,
+  'timing': timingSubSamples,
+  'regex': regexSubSamples,
+  'network': networkSubSamples,
+  'salt': wireframeSubSamples,
+  'archimate': archimateSubSamples,
+  'gantt': ganttSubSamples,
+  'mindmap': mindMapSubSamples,
+  'wbs': wbsSubSamples,
+  'ebnf': ebnfSubSamples,
+  'json': jsonSubSamples,
+  'yaml': yamlSubSamples,
+};
+
+String _plain(String s) => parseInlineMarkup(s, const TextStyle())
+    .toPlainText(includePlaceholders: false);
+
+List<String> _texts(Scene scene) => [
+      for (final s in scene.shapes)
+        ...switch (s) {
+          SceneBox(:final label) => [label],
+          SceneNote(:final text) => [text],
+          SceneText(:final text) => [text],
+          SceneSymbol(:final label) => [label],
+          SceneEllipse(:final label) => [label],
+          SceneDiamond(:final label) => [label],
+          SceneRoundedBox(:final label) => [label],
+          SceneLine(:final label) => [label],
+          _ => const <String?>[],
+        }
+            .whereType<String>()
+            .map(_plain),
+    ];
+
+void main() {
+  final outPath = Platform.environment['FIDELITY_OUT'];
+  testWidgets('render corpus', (tester) async {
+    final out = Directory(outPath!)..createSync(recursive: true);
+    final font = File(Platform.environment['FIDELITY_FONT'] ??
+        '/System/Library/Fonts/Supplemental/Arial.ttf');
+    final bytes = font.readAsBytesSync();
+    await tester.runAsync(() async {
+      final styles = [
+        for (final suffix in const [' Bold', ' Italic', ' Bold Italic'])
+          File(font.path.replaceFirst(RegExp(r'\.ttf$'), '$suffix.ttf')),
+      ].where((f) => f.existsSync());
+      // Samples that name a font get the same one.
+      for (final family in const [_family, 'arial', 'Arial', 'monospace']) {
+        final loader = FontLoader(family)
+          ..addFont(Future.value(ByteData.sublistView(bytes)));
+        for (final f in styles) {
+          loader.addFont(
+              Future.value(ByteData.sublistView(f.readAsBytesSync())));
+        }
+        await loader.load();
+      }
+    });
+    for (final MapEntry(key: kind, value: samples) in _corpus.entries) {
+      for (var i = 0; i < samples.length; i++) {
+        final id = '$kind-${i.toString().padLeft(3, '0')}';
+        final source = samples[i].source;
+        File('${out.path}/$id.puml').writeAsStringSync(source);
+        final info = <String, Object?>{'name': samples[i].name};
+        try {
+          final diagram = Parser()
+              .parse(Lexer().tokenize(Preprocessor().preprocess(source)));
+          final scene = const AutoLayout(useSugiyamaForStates: true)
+              .layout(diagram, const FlutterTextMeasurer(fontFamily: _family));
+          info['type'] = '${diagram.runtimeType}';
+          info['w'] = scene.size.width;
+          info['h'] = scene.size.height;
+          info['texts'] = _texts(scene);
+          await tester.runAsync(() async {
+            final rec = ui.PictureRecorder();
+            final canvas = Canvas(rec)
+              ..drawColor(const Color(0xFFFFFFFF), BlendMode.src);
+            const Renderer(fontFamily: _family).render(canvas, scene);
+            final image = await rec.endRecording().toImage(
+                scene.size.width.ceil().clamp(1, 6000),
+                scene.size.height.ceil().clamp(1, 6000));
+            final png = await image.toByteData(format: ui.ImageByteFormat.png);
+            File('${out.path}/$id.png')
+                .writeAsBytesSync(png!.buffer.asUint8List());
+          });
+        } catch (e) {
+          info['error'] = '$e';
+        }
+        File('${out.path}/$id.json').writeAsStringSync(jsonEncode(info));
+      }
+    }
+  },
+      skip: outPath == null,
+      timeout: const Timeout(Duration(minutes: 10)));
+}

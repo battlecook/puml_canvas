@@ -7,14 +7,22 @@ abstract class TextMeasurer {
 }
 
 class FlutterTextMeasurer implements TextMeasurer {
-  const FlutterTextMeasurer();
+  /// Family used for text that does not name one itself.
+  final String? fontFamily;
+
+  const FlutterTextMeasurer({this.fontFamily});
 
   @override
   Size measure(String text, TextStyle style) {
     final painter = TextPainter(
-      text: parseInlineMarkup(text, style),
+      text: parseInlineMarkup(text, withDefaultFont(style, fontFamily)),
       textDirection: TextDirection.ltr,
     )..layout();
     return painter.size;
   }
 }
+
+TextStyle withDefaultFont(TextStyle style, String? fontFamily) =>
+    fontFamily == null || style.fontFamily != null
+        ? style
+        : style.copyWith(fontFamily: fontFamily);

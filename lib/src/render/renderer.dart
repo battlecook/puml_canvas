@@ -4,6 +4,7 @@ import 'package:flutter/painting.dart';
 
 import '../ast/diagram.dart';
 import '../layout/scene.dart';
+import '../layout/text_measurer.dart';
 import '../text/inline_markup.dart';
 
 class Renderer {
@@ -12,7 +13,14 @@ class Renderer {
   static const _dashOn = 6.0;
   static const _dashOff = 4.0;
 
-  const Renderer();
+  /// Family used for text that does not name one itself. Null keeps the
+  /// platform default. Pass the same family to [FlutterTextMeasurer].
+  final String? fontFamily;
+
+  const Renderer({this.fontFamily});
+
+  TextSpan _span(String text, TextStyle style) =>
+      parseInlineMarkup(text, withDefaultFont(style, fontFamily));
 
   void render(Canvas canvas, Scene scene) {
     final bg = scene.background;
@@ -26,6 +34,8 @@ class Renderer {
     }
     for (final shape in scene.shapes) {
       switch (shape) {
+        case ScenePolygon():
+          _drawPolygon(canvas, shape);
         case SceneBox():
           _drawBox(canvas, shape);
         case SceneLine():
@@ -50,6 +60,19 @@ class Renderer {
           _drawCrowFoot(canvas, shape);
       }
     }
+  }
+
+  void _drawPolygon(Canvas canvas, ScenePolygon p) {
+    if (p.points.isEmpty) return;
+    final path = Path()..addPolygon(p.points, p.closed);
+    if (p.fill.a > 0) canvas.drawPath(path, Paint()..color = p.fill);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = p.stroke
+        ..strokeWidth = p.strokeWidth
+        ..style = PaintingStyle.stroke,
+    );
   }
 
   void _drawCrowFoot(Canvas canvas, SceneCrowFoot c) {
@@ -119,10 +142,13 @@ class Renderer {
 
   void _drawDiamond(Canvas canvas, SceneDiamond d) {
     final r = d.rect;
+    final depth = math.min(d.cornerDepth ?? r.width / 2, r.width / 2);
     final path = Path()
-      ..moveTo(r.center.dx, r.top)
+      ..moveTo(r.left + depth, r.top)
+      ..lineTo(r.right - depth, r.top)
       ..lineTo(r.right, r.center.dy)
-      ..lineTo(r.center.dx, r.bottom)
+      ..lineTo(r.right - depth, r.bottom)
+      ..lineTo(r.left + depth, r.bottom)
       ..lineTo(r.left, r.center.dy)
       ..close();
     if (d.fill.a > 0) {
@@ -143,7 +169,7 @@ class Renderer {
     final label = d.label;
     if (label != null && label.isNotEmpty) {
       final painter = TextPainter(
-        text: parseInlineMarkup(label, d.textStyle),
+        text: _span(label, d.textStyle),
         textDirection: TextDirection.ltr,
         textAlign: TextAlign.center,
       )..layout(maxWidth: r.width);
@@ -244,7 +270,7 @@ class Renderer {
     final label = b.label;
     if (label != null && label.isNotEmpty) {
       final painter = TextPainter(
-        text: parseInlineMarkup(label, b.textStyle),
+        text: _span(label, b.textStyle),
         textDirection: TextDirection.ltr,
         textAlign: TextAlign.center,
       )..layout(maxWidth: b.rect.width);
@@ -291,7 +317,7 @@ class Renderer {
   void _paintLabel(Canvas canvas, SceneSymbol s, Rect labelRect,
       {double maxWidth = double.infinity}) {
     final painter = TextPainter(
-      text: parseInlineMarkup(s.label, s.labelStyle),
+      text: _span(s.label, s.labelStyle),
       textDirection: TextDirection.ltr,
     )..layout(maxWidth: maxWidth);
     painter.paint(
@@ -548,7 +574,7 @@ class Renderer {
 
   double _measureLabelHeight(SceneSymbol s) {
     final painter = TextPainter(
-      text: parseInlineMarkup(s.label, s.labelStyle),
+      text: _span(s.label, s.labelStyle),
       textDirection: TextDirection.ltr,
     )..layout(maxWidth: s.rect.width);
     return painter.height;
@@ -556,7 +582,7 @@ class Renderer {
 
   void _drawText(Canvas canvas, SceneText text) {
     final painter = TextPainter(
-      text: parseInlineMarkup(text.text, text.textStyle),
+      text: _span(text.text, text.textStyle),
       textDirection: TextDirection.ltr,
     )..layout(maxWidth: text.maxWidth);
     painter.paint(canvas, text.offset);
@@ -601,7 +627,7 @@ class Renderer {
     );
 
     final painter = TextPainter(
-      text: parseInlineMarkup(note.text, note.textStyle),
+      text: _span(note.text, note.textStyle),
       textDirection: TextDirection.ltr,
     )..layout(maxWidth: r.width);
     painter.paint(
@@ -614,23 +640,38 @@ class Renderer {
   }
 
   void _drawBox(Canvas canvas, SceneBox box) {
+    final r = box.rect;
+    final outline = Path();
+    if (box.notch > 0) {
+      outline.addPolygon([
+        r.topLeft,
+        r.topRight,
+        r.bottomRight.translate(0, -box.notch),
+        r.bottomRight.translate(-box.notch, 0),
+        r.bottomLeft,
+      ], true);
+    } else {
+      outline.addRRect(
+          RRect.fromRectAndRadius(r, Radius.circular(box.cornerRadius)));
+    }
     if (box.fill.a > 0) {
       final fillPaint = Paint()
         ..color = box.fill
         ..style = PaintingStyle.fill;
-      canvas.drawRect(box.rect, fillPaint);
+      canvas.drawPath(outline, fillPaint);
     }
     final strokePaint = Paint()
       ..color = box.stroke
       ..strokeWidth = box.strokeWidth
       ..style = PaintingStyle.stroke;
-    canvas.drawRect(box.rect, strokePaint);
+    canvas.drawPath(outline, strokePaint);
 
     final label = box.label;
     if (label != null && label.isNotEmpty) {
       final painter = TextPainter(
-        text: parseInlineMarkup(label, box.textStyle),
+        text: _span(label, box.textStyle),
         textDirection: TextDirection.ltr,
+        textAlign: TextAlign.center,
       )..layout();
       final offset = Offset(
         box.rect.center.dx - painter.width / 2,
@@ -655,7 +696,7 @@ class Renderer {
 
     if (ellipse.label.isNotEmpty) {
       final painter = TextPainter(
-        text: parseInlineMarkup(ellipse.label, ellipse.textStyle),
+        text: _span(ellipse.label, ellipse.textStyle),
         textDirection: TextDirection.ltr,
         textAlign: TextAlign.center,
       )..layout(maxWidth: ellipse.rect.width);
@@ -676,7 +717,7 @@ class Renderer {
       ..style = PaintingStyle.stroke;
 
     if (line.dashed) {
-      _drawDashedLine(canvas, line.from, line.to, paint);
+      _drawDashedLine(canvas, line.from, line.to, paint, line.dash);
     } else {
       canvas.drawLine(line.from, line.to, paint);
     }
@@ -692,16 +733,20 @@ class Renderer {
     final style = line.labelStyle;
     if (label != null && label.isNotEmpty && style != null) {
       final painter = TextPainter(
-        text: parseInlineMarkup(label, style),
+        text: _span(label, style),
         textDirection: TextDirection.ltr,
       )..layout();
-      final midX = (line.from.dx + line.to.dx) / 2;
+      final inset = line.labelInset;
+      final x = inset == null
+          ? (line.from.dx + line.to.dx - painter.width) / 2
+          : math.min(line.from.dx, line.to.dx) + inset;
       final y = math.min(line.from.dy, line.to.dy) - painter.height - 2;
-      painter.paint(canvas, Offset(midX - painter.width / 2, y));
+      painter.paint(canvas, Offset(x, y));
     }
   }
 
-  void _drawDashedLine(Canvas canvas, Offset a, Offset b, Paint paint) {
+  void _drawDashedLine(Canvas canvas, Offset a, Offset b, Paint paint,
+      [(double, double) dash = (_dashOn, _dashOff)]) {
     final dx = b.dx - a.dx;
     final dy = b.dy - a.dy;
     final dist = math.sqrt(dx * dx + dy * dy);
@@ -711,7 +756,7 @@ class Renderer {
     var traveled = 0.0;
     var on = true;
     while (traveled < dist) {
-      final segLen = on ? _dashOn : _dashOff;
+      final segLen = on ? dash.$1 : dash.$2;
       final next = math.min(traveled + segLen, dist);
       if (on) {
         canvas.drawLine(
@@ -932,26 +977,26 @@ class Renderer {
     canvas.drawLine(to, p2, paint);
   }
 
+  /// PlantUML's standard head: a triangle with a notched back.
   void _drawFilledTriangleHead(
       Canvas canvas, Offset from, Offset to, Paint paint) {
     final angle = math.atan2(to.dy - from.dy, to.dx - from.dx);
-    final p1 = Offset(
-      to.dx - _arrowHeadLength * math.cos(angle - _arrowHeadAngle),
-      to.dy - _arrowHeadLength * math.sin(angle - _arrowHeadAngle),
-    );
-    final p2 = Offset(
-      to.dx - _arrowHeadLength * math.cos(angle + _arrowHeadAngle),
-      to.dy - _arrowHeadLength * math.sin(angle + _arrowHeadAngle),
-    );
+    final along = Offset(math.cos(angle), math.sin(angle));
+    final across = Offset(-along.dy, along.dx);
     final path = Path()
-      ..moveTo(to.dx, to.dy)
-      ..lineTo(p1.dx, p1.dy)
-      ..lineTo(p2.dx, p2.dy)
-      ..close();
-    final fill = Paint()
-      ..color = paint.color
-      ..style = PaintingStyle.fill;
-    canvas.drawPath(path, fill);
+      ..addPolygon([
+        to,
+        to - along * _arrowHeadLength + across * 4,
+        to - along * 6,
+        to - along * _arrowHeadLength - across * 4,
+      ], true);
+    canvas.drawPath(path, Paint()..color = paint.color);
+    canvas.drawPath(
+        path,
+        Paint()
+          ..color = paint.color
+          ..strokeWidth = 1
+          ..style = PaintingStyle.stroke);
   }
 
   void _drawOpenCircleHead(Canvas canvas, Offset to, Paint paint) {

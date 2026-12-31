@@ -9,85 +9,68 @@ import 'scene.dart';
 import 'text_measurer.dart';
 
 class SequenceLayout implements DiagramLayout {
-  static const _padding = 16.0;
-  static const _actorBoxPaddingX = 12.0;
-  static const _actorBoxPaddingY = 8.0;
-  static const _actorMinWidth = 80.0;
-  static const _actorGap = 32.0;
-  static const _messageGap = 40.0;
+  static const _padding = 10.0;
+  static const _actorBoxPaddingX = 7.0;
+  static const _actorBoxPaddingY = 7.0;
+  static const _actorIconWidth = 28.0;
+  static const _actorGap = 10.0;
+  // Vertical rhythm: every event starts at the cursor and leaves the cursor
+  // where the next one starts.
+  static const _firstEventGap = 13.0;
+  static const _lastEventGap = 6.0;
+  static const _messageTextGap = 2.0; // label to arrow
+  static const _messageGapAfter = 12.0; // arrow to next event
+  // Room an arrow needs besides its label.
+  static const _messageLabelMargin = 24.0;
   // PlantUML "transmission duration" annotation (`->(N)` / `(N)<-`): each
   // unit of N translates to this many vertical pixels between the message's
   // tail Y and its head Y. The exact ratio doesn't have to match PlantUML's
   // server output — small constant keeps the diagonal visible without
   // ballooning the diagram height.
   static const _durationPixelsPerUnit = 0.5;
-  static const _selfMessageWidth = 30.0;
-  static const _selfMessageHeight = 25.0;
+  static const _selfMessageWidth = 42.0;
+  static const _selfMessageHeight = 13.0;
   // Horizontal stub length for "found" / "lost" short-form messages
   // (`?->` / `->?`). The arrow extends this distance from the participant
   // lifeline to a notional anonymous endpoint.
   static const _externalShortOffset = 30.0;
-  // Padding from the diagram edge for full edge-form arrows (`[->` / `->]`).
-  static const _externalEdgePadding = 8.0;
-  static const _notePaddingX = 8.0;
-  static const _notePaddingY = 6.0;
-  static const _noteHorizontalGap = 8.0;
-  static const _noteVerticalGap = 8.0;
-  static const _noteMaxWidth = 200.0;
+  static const _notePaddingX = 6.0;
+  static const _notePaddingY = 5.0;
+  static const _noteHorizontalGap = 5.0;
+  static const _noteVerticalGap = 10.0;
   static const _activationBarWidth = 10.0;
   static const _activationNestingOffset = 5.0;
-  static const _groupPaddingTop = 6.0;
-  static const _groupPaddingBottom = 8.0;
   static const _groupHorizontalPadding = 16.0;
-  static const _groupLabelTabHeight = 18.0;
-  static const _groupLabelTabPaddingX = 6.0;
-  static const _groupBranchTopPadding = 22.0;
-  static const _groupGapAfter = 8.0;
-  static const _groupElseDividerGap = 16.0;
-  static const _labelStyle = TextStyle(color: Color(0xFF000000), fontSize: 12);
-  static const _noteStyle = TextStyle(color: Color(0xFF000000), fontSize: 11);
-  static const _groupKindStyle =
-      TextStyle(color: Color(0xFF000000), fontSize: 10, fontWeight: FontWeight.w600);
-  static const _groupBranchStyle =
-      TextStyle(color: Color(0xFF000000), fontSize: 11, fontStyle: FontStyle.italic);
-  static const _groupBorder = Color(0xFF7E7E7E);
-  static const _groupLabelTabFill = Color(0xFFE5E5E5);
-  static const _refBoxPaddingX = 12.0;
-  static const _refBoxPaddingY = 8.0;
-  static const _refBoxVerticalGap = 8.0;
-  static const _refBoxHorizontalPadding = 16.0;
-  static const _refBoxTabHeight = 16.0;
-  static const _refBoxTabPaddingX = 6.0;
-  static const _refBoxBorder = Color(0xFF5C5C5C);
-  static const _refBoxFill = Color(0xFFF5F5F5);
-  static const _refBoxTabFill = Color(0xFFD9D9D9);
-  static const _refBoxTabStyle =
-      TextStyle(color: Color(0xFF000000), fontSize: 10, fontWeight: FontWeight.w600);
-  static const _refBoxBodyStyle =
-      TextStyle(color: Color(0xFF000000), fontSize: 11);
-  // Title separator total advancement = topGap + boxHeight + bottomGap.
-  // The box is positioned so its top is at startY + topGap; the trailing
-  // bottomGap guarantees clear vertical space before the next event/arrow,
-  // preventing the previous overlap with the next message text.
-  static const _separatorTitlePaddingX = 8.0;
-  static const _separatorTitlePaddingY = 3.0;
-  static const _separatorTitleTopGap = 8.0;
-  static const _separatorTitleBottomGap = 20.0;
-  static const _separatorTitleBoxHeight = 18.0; // fontSize 12 + padY*2
-  static const _separatorTitleHeight = _separatorTitleTopGap +
-      _separatorTitleBoxHeight +
-      _separatorTitleBottomGap;
-  static const _separatorTitleDoubleLineOffset = 3.0;
-  static const _separatorSkipHeight = 24.0;
+  static const _groupNestingPadding = 19.0;
+  static const _groupTabPaddingX = 15.0;
+  static const _groupTabNotch = 10.0;
+  static const _groupContentGap = 14.0;
+  static const _groupGapAfter = 18.0;
+  static const _ink = Color(0xFF181818);
+  static const _participantStyle =
+      TextStyle(color: Color(0xFF000000), fontSize: 14);
+  static const _labelStyle = TextStyle(color: Color(0xFF000000), fontSize: 13);
+  static const _noteStyle = TextStyle(color: Color(0xFF000000), fontSize: 13);
+  static const _groupKindStyle = TextStyle(
+      color: Color(0xFF000000), fontSize: 13, fontWeight: FontWeight.bold);
+  static const _groupBranchStyle = TextStyle(
+      color: Color(0xFF000000), fontSize: 11, fontWeight: FontWeight.bold);
+  static const _frameBorder = Color(0xFF000000);
+  static const _frameTabFill = Color(0xFFEEEEEE);
+  static const _refTabPaddingX = 13.0;
+  static const _refTabWidthExtra = 44.0;
+  static const _refGapAfter = 9.0;
+  static const _refBodyStyle =
+      TextStyle(color: Color(0xFF000000), fontSize: 12);
+  static const _separatorTitlePaddingX = 6.0;
+  static const _separatorTitlePaddingY = 4.0;
+  static const _separatorTitleTopGap = 6.0;
+  static const _separatorTitleBottomGap = 14.0;
   static const _separatorDashHeight = 12.0;
-  static const _separatorDelayMin = 20.0;
-  static const _separatorDelayMax = 200.0;
-  static const _separatorDelayDefault = 30.0;
-  static const _separatorTitleStyle =
-      TextStyle(color: Color(0xFF000000), fontSize: 12, fontWeight: FontWeight.w600);
-  static const _separatorSkipStyle =
-      TextStyle(color: Color(0xFF000000), fontSize: 14, fontWeight: FontWeight.w600);
-  static const _separatorTitleFill = Color(0xFFE5E5E5);
+  static const _separatorDelayDefault = 28.0;
+  static const _separatorTitleStyle = TextStyle(
+      color: Color(0xFF000000), fontSize: 13, fontWeight: FontWeight.bold);
+  static const _delayStyle = TextStyle(color: Color(0xFF000000), fontSize: 11);
   static const _separatorStroke = Color(0xFF000000);
   static const _newPageStrokeWidth = 2.5;
   static const _newPageTopPadding = 10.0;
@@ -95,7 +78,7 @@ class SequenceLayout implements DiagramLayout {
   static const _newPageTitleGap = 4.0;
   static const _newPageTitleStyle =
       TextStyle(color: Color(0xFF000000), fontSize: 11, fontWeight: FontWeight.w600);
-  static const _participantBoxPaddingX = 8.0;
+  static const _participantBoxPaddingX = 4.0;
   static const _participantBoxLabelGap = 4.0;
   static const _participantBoxPaddingBottom = 6.0;
   static const _participantBoxDefaultFill = Color(0x33C0C0C0);
@@ -110,7 +93,7 @@ class SequenceLayout implements DiagramLayout {
       color: Color(0xFF000000), fontSize: 11, fontFamily: 'monospace');
   static const _richLabelLineGap = 2.0;
   static const _richLabelSectionGap = 4.0;
-  static const _actorIconHeight = 36.0;
+  static const _actorIconHeight = 60.0;
   static const _smallIconHeight = 22.0;
   static const _databaseCapHeight = 6.0;
   static const _collectionsOffset = 6.0;
@@ -166,19 +149,22 @@ class SequenceLayout implements DiagramLayout {
     final labelStyle = skin.defaultFontSize == null
         ? _labelStyle
         : _labelStyle.copyWith(fontSize: skin.defaultFontSize);
+    final participantStyle = skin.defaultFontSize == null
+        ? _participantStyle
+        : _participantStyle.copyWith(fontSize: skin.defaultFontSize);
     final noteStyle = skin.defaultFontSize == null
         ? _noteStyle
         : _noteStyle.copyWith(fontSize: skin.defaultFontSize);
     final defaultArrowColor =
-        skin.sequenceArrowColor ?? const Color(0xFF000000);
+        skin.sequenceArrowColor ?? _ink;
     final lifelineStroke =
-        skin.sequenceLifeLineBackgroundColor ?? const Color(0xFF000000);
+        skin.sequenceLifeLineBackgroundColor ?? _ink;
     final actorFill =
-        skin.participantBackgroundColor ?? const Color(0xFFFFFFFF);
+        skin.participantBackgroundColor ?? const Color(0xFFE2E2F0);
     final actorStroke =
-        skin.participantBorderColor ?? const Color(0xFF000000);
-    final noteFill = skin.noteBackgroundColor ?? const Color(0xFFFEF9C3);
-    final noteStroke = skin.noteBorderColor ?? const Color(0xFF000000);
+        skin.participantBorderColor ?? _ink;
+    final noteFill = skin.noteBackgroundColor ?? const Color(0xFFFEFFDD);
+    final noteStroke = skin.noteBorderColor ?? _ink;
 
     final actorWidths = <String, double>{};
     final actorHeights = <String, double>{};
@@ -192,7 +178,7 @@ class SequenceLayout implements DiagramLayout {
         richSectionSizes[p.alias] = sizes;
         size = _richLabelTotalSize(sizes);
       } else {
-        size = measurer.measure(p.label, labelStyle);
+        size = measurer.measure(_participantText(p), participantStyle);
       }
       final (w, h) = _symbolSize(p.kind, size);
       actorWidths[p.alias] = w;
@@ -200,14 +186,10 @@ class SequenceLayout implements DiagramLayout {
       if (h > actorBoxHeight) actorBoxHeight = h;
     }
 
-    final actorCenters = <String, double>{};
-    var x = _padding;
-    for (final p in participants) {
-      final w = actorWidths[p.alias]!;
-      actorCenters[p.alias] = x + w / 2;
-      x += w + _actorGap;
-    }
-    var totalWidth = x - _actorGap + _padding;
+    final (actorCenters, fromEdge, toEdge) =
+        _placeColumns(participants, actorWidths, diagram.events, measurer, labelStyle);
+    final last = participants.last.alias;
+    var totalWidth = actorCenters[last]! + actorWidths[last]! / 2 + _padding;
 
     // Use min/max of actual assigned centers (not declaration order) so groups
     // span the rendered leftmost..rightmost lifeline regardless of ordering.
@@ -228,9 +210,6 @@ class SequenceLayout implements DiagramLayout {
       diagramLeftX = minCx - _groupHorizontalPadding;
       diagramRightX = maxCx + _groupHorizontalPadding;
     }
-
-    final totalEventsHeight =
-        _planHeight(diagram.events, measurer, noteStyle);
 
     final shapes = <SceneShape>[];
     final eventShapes = <SceneShape>[];
@@ -259,8 +238,7 @@ class SequenceLayout implements DiagramLayout {
             boxDepth
         : 0.0;
     final topActorY = _padding + boxLabelReserve;
-    final messagesStartY = topActorY + actorBoxHeight + _messageGap;
-    final bottomActorY = messagesStartY + totalEventsHeight;
+    final messagesStartY = topActorY + actorBoxHeight + _firstEventGap;
 
     final ctx = _Ctx(
       shapes: eventShapes,
@@ -269,7 +247,12 @@ class SequenceLayout implements DiagramLayout {
       measurer: measurer,
       diagramLeftX: diagramLeftX,
       diagramRightX: diagramRightX,
-      diagramBottomY: bottomActorY,
+      halfWidths: {
+        for (final e in actorWidths.entries) e.key: e.value / 2,
+      },
+      fromEdge: fromEdge,
+      toEdge: toEdge,
+      background: skin.backgroundColor ?? const Color(0xFFFFFFFF),
       labelStyle: labelStyle,
       noteStyle: noteStyle,
       defaultArrowColor: defaultArrowColor,
@@ -277,7 +260,9 @@ class SequenceLayout implements DiagramLayout {
       noteStroke: noteStroke,
     );
 
-    _emitEvents(diagram.events, messagesStartY, ctx);
+    final bottomActorY = messagesStartY +
+        _emitEvents(diagram.events, messagesStartY, ctx) +
+        _lastEventGap;
 
     for (final entry in ctx.activationStacks.entries) {
       final cx = actorCenters[entry.key];
@@ -286,7 +271,7 @@ class SequenceLayout implements DiagramLayout {
         final tuple = entry.value.removeLast();
         final endY = ctx.destroyY[entry.key] ?? bottomActorY;
         _emitActivationBar(
-            eventShapes, cx, tuple.$1, endY, entry.value.length,
+            ctx.bars, cx, tuple.$1, endY, entry.value.length,
             color: tuple.$2);
       }
     }
@@ -328,7 +313,9 @@ class SequenceLayout implements DiagramLayout {
       final boxRight = maxRight + _participantBoxPaddingX - inset;
       final boxTop = _padding + labelInsetTop;
       final boxBottom =
-          topActorY + actorBoxHeight + _participantBoxPaddingBottom - inset;
+          (diagram.hideFootbox ? bottomActorY : bottomActorY + actorBoxHeight) +
+              _participantBoxPaddingBottom -
+              inset;
       final fill = box.color ?? _participantBoxDefaultFill;
       final stroke = box.color ?? _participantBoxDefaultStroke;
       shapes.add(SceneBox(
@@ -367,7 +354,9 @@ class SequenceLayout implements DiagramLayout {
       final cx = actorCenters[p.alias]!;
       final createY = ctx.createY[p.alias];
       final destroyY = ctx.destroyY[p.alias];
-      final topY = createY ?? topActorY;
+      final topY = createY != null
+          ? createY - h / 2
+          : topActorY + actorBoxHeight - h;
       final topRect = Rect.fromLTWH(cx - w / 2, topY, w, h);
       final pFill = p.color ?? actorFill;
       // Render the foot row only when neither destroyed nor suppressed via
@@ -378,7 +367,7 @@ class SequenceLayout implements DiagramLayout {
         final sectionSizes = richSectionSizes[p.alias];
         if (sectionSizes != null && p.labelSections != null) {
           _emitRichParticipant(shapes, topRect, p.labelSections!,
-              sectionSizes, pFill, actorStroke, labelStyle, measurer);
+              sectionSizes, pFill, actorStroke, participantStyle, measurer);
           if (emitFoot) {
             _emitRichParticipant(
                 shapes,
@@ -387,45 +376,51 @@ class SequenceLayout implements DiagramLayout {
                 sectionSizes,
                 pFill,
                 actorStroke,
-                labelStyle,
+                participantStyle,
                 measurer);
           }
         } else {
           shapes.add(SceneBox(
             rect: topRect,
-            label: p.label,
-            textStyle: labelStyle,
+            label: _participantText(p),
+            textStyle: participantStyle,
             fill: pFill,
             stroke: actorStroke,
+            strokeWidth: 0.5,
+            cornerRadius: 2.5,
           ));
           if (emitFoot) {
             shapes.add(SceneBox(
               rect: Rect.fromLTWH(cx - w / 2, bottomActorY, w, h),
-              label: p.label,
-              textStyle: labelStyle,
+              label: _participantText(p),
+              textStyle: participantStyle,
               fill: pFill,
               stroke: actorStroke,
+              strokeWidth: 0.5,
+              cornerRadius: 2.5,
             ));
           }
         }
       } else {
         shapes.add(SceneSymbol(
           rect: topRect,
-          label: p.label,
-          labelStyle: labelStyle,
+          label: _participantText(p),
+          labelStyle: participantStyle,
           kind: p.kind,
           fill: pFill,
           stroke: actorStroke,
+          strokeWidth: 0.5,
           style: actorStyle,
         ));
         if (emitFoot) {
           shapes.add(SceneSymbol(
             rect: Rect.fromLTWH(cx - w / 2, bottomActorY, w, h),
-            label: p.label,
-            labelStyle: labelStyle,
+            label: _participantText(p),
+            labelStyle: participantStyle,
             kind: p.kind,
             fill: pFill,
             stroke: actorStroke,
+            strokeWidth: 0.5,
             style: actorStyle,
           ));
         }
@@ -439,6 +434,7 @@ class SequenceLayout implements DiagramLayout {
           dashed: true,
           head: null,
           strokeWidth: 0.5,
+          dash: (5, 5),
           stroke: lifelineStroke,
         ));
       }
@@ -447,6 +443,9 @@ class SequenceLayout implements DiagramLayout {
       }
     }
 
+    // Inner bars overlap the ones they are nested in.
+    ctx.bars.sort((a, b) => a.$1.compareTo(b.$1));
+    shapes.addAll(ctx.bars.map((b) => b.$2));
     shapes.addAll(eventShapes);
 
     // Shift everything right when notes / labels extend past the left margin
@@ -454,13 +453,15 @@ class SequenceLayout implements DiagramLayout {
     final leftShift = ctx.leftmost < _padding ? _padding - ctx.leftmost : 0.0;
     if (leftShift > 0) {
       for (var i = 0; i < shapes.length; i++) {
-        shapes[i] = _translateShape(shapes[i], leftShift, 0);
+        shapes[i] = translateShape(shapes[i], leftShift, 0);
       }
     }
 
     totalWidth = math.max(totalWidth, ctx.rightmost + _padding) + leftShift;
     final diagramBottomY = bottomActorY + actorBoxHeight;
-    var totalHeight = diagramBottomY + _padding;
+    var totalHeight = diagramBottomY +
+        _padding +
+        (hasBoxes ? _participantBoxPaddingBottom : 0);
 
     final mainframeLabel = diagram.mainframeLabel;
     if (mainframeLabel != null) {
@@ -477,9 +478,10 @@ class SequenceLayout implements DiagramLayout {
       final dx = _mainframeOuterPadding;
       final dy = _mainframeOuterPadding + tabHeight + _mainframeTabGap;
       for (var i = 0; i < shapes.length; i++) {
-        shapes[i] = _translateShape(shapes[i], dx, dy);
+        shapes[i] = translateShape(shapes[i], dx, dy);
       }
-      totalWidth += dx + _mainframeOuterPadding;
+      totalWidth = math.max(totalWidth + dx + _mainframeOuterPadding,
+          tabWidth + _mainframeOuterPadding * 2);
       totalHeight += dy + _mainframeOuterPadding;
 
       final frameRect = Rect.fromLTWH(
@@ -575,70 +577,16 @@ class SequenceLayout implements DiagramLayout {
     return out;
   }
 
-  SceneShape _translateShape(SceneShape s, double dx, double dy) {
-    if (s is SceneBox) {
-      return SceneBox(
-        rect: s.rect.shift(Offset(dx, dy)),
-        fill: s.fill,
-        stroke: s.stroke,
-        strokeWidth: s.strokeWidth,
-        label: s.label,
-        textStyle: s.textStyle,
-      );
-    }
-    if (s is SceneLine) {
-      return SceneLine(
-        from: s.from + Offset(dx, dy),
-        to: s.to + Offset(dx, dy),
-        dashed: s.dashed,
-        head: s.head,
-        headAtFrom: s.headAtFrom,
-        stroke: s.stroke,
-        strokeWidth: s.strokeWidth,
-        label: s.label,
-        labelStyle: s.labelStyle,
-      );
-    }
-    if (s is SceneText) {
-      return SceneText(
-        offset: s.offset + Offset(dx, dy),
-        text: s.text,
-        textStyle: s.textStyle,
-        maxWidth: s.maxWidth,
-      );
-    }
-    if (s is SceneNote) {
-      return SceneNote(
-        rect: s.rect.shift(Offset(dx, dy)),
-        text: s.text,
-        textStyle: s.textStyle,
-        fill: s.fill,
-        stroke: s.stroke,
-      );
-    }
-    if (s is SceneSymbol) {
-      return SceneSymbol(
-        rect: s.rect.shift(Offset(dx, dy)),
-        label: s.label,
-        labelStyle: s.labelStyle,
-        kind: s.kind,
-        fill: s.fill,
-        stroke: s.stroke,
-      );
-    }
-    return s;
-  }
-
   void _emitDestroyMark(List<SceneShape> shapes, double cx, double y) {
-    const half = 5.0;
-    final stroke = const Color(0xFF000000);
+    const half = 9.0;
+    const stroke = Color(0xFFA80036);
     shapes.add(SceneLine(
       from: Offset(cx - half, y - half),
       to: Offset(cx + half, y + half),
       dashed: false,
       head: null,
       stroke: stroke,
-      strokeWidth: 1.5,
+      strokeWidth: 2,
     ));
     shapes.add(SceneLine(
       from: Offset(cx - half, y + half),
@@ -698,70 +646,107 @@ class SequenceLayout implements DiagramLayout {
     }
   }
 
-  double _planHeight(List<SequenceEvent> events, TextMeasurer measurer,
-      TextStyle noteStyle) {
-    var total = 0.0;
-    for (final e in events) {
-      total += _planEventHeight(e, measurer, noteStyle);
-    }
-    return total;
+  /// Header text of a participant, with its stereotype above.
+  String _participantText(Participant p) {
+    final stereotype = p.stereotype
+        ?.replaceAll(RegExp(r'^<<|>>$'), '')
+        .replaceFirst(RegExp(r'^\s*\(\s*.\s*,[^)]*\)'), '')
+        .trim();
+    return stereotype == null || stereotype.isEmpty
+        ? p.label
+        : '//«$stereotype»//\n${p.label}';
   }
 
-  double _planEventHeight(
-      SequenceEvent event, TextMeasurer measurer, TextStyle noteStyle) {
-    switch (event) {
-      case Message():
-        if (event.from == event.to) {
-          final labelH = event.label == null || event.label!.isEmpty
-              ? 0.0
-              : _measureMultilineText(event.label!, measurer, _labelStyle)
-                  .height;
-          return _messageGap + _selfMessageHeight + labelH;
+  /// Spreads the participants so that every label fits between the lifelines
+  /// it joins. Also returns the ends of arrows that touch the borders.
+  (Map<String, double>, double, double) _placeColumns(
+      List<Participant> participants,
+      Map<String, double> widths,
+      List<SequenceEvent> events,
+      TextMeasurer measurer,
+      TextStyle labelStyle) {
+    final index = {
+      for (final (i, p) in participants.indexed) p.alias: i,
+    };
+    final needs = <(int, int, double)>[];
+    final leftNeeds = <(int, double)>[];
+    final rightNeeds = <(int, double)>[];
+    void collect(List<SequenceEvent> events) {
+      for (final e in events) {
+        if (e is Group) {
+          for (final b in e.branches) {
+            collect(b.events);
+          }
         }
-        // Synchronized messages (`& A -> B`) share their start Y with the
-        // previous event, so their nominal vertical contribution is the
-        // INCREMENT over the previous message's advance. The actual layout
-        // pass handles the rewind precisely; for planning purposes we model
-        // a sync'd message as consuming only its duration delta so the
-        // overall height estimate stays conservative.
-        final durationPx = event.duration == null
-            ? 0.0
-            : event.duration! * _durationPixelsPerUnit;
-        if (event.synchronized) {
-          return durationPx;
+        if (e is! Message) continue;
+        final label = e.label ?? '';
+        final width = (label.isEmpty
+                ? 0.0
+                : _measureMultilineText(label, measurer, labelStyle).width) +
+            _messageLabelMargin;
+        final from = index[e.from];
+        final to = index[e.to];
+        if (e.fromExternal == MessageExternal.fromEdge && to != null) {
+          leftNeeds.add((to, width));
+        } else if (e.toExternal == MessageExternal.toEdge && from != null) {
+          rightNeeds.add((from, width));
+        } else if (e.fromExternal != null || e.toExternal != null) {
+          continue;
+        } else if (from != null && to != null) {
+          if (from == to) {
+            final room = math.max(width, _selfMessageWidth + 14);
+            if (e.direction == MessageDirection.backward) {
+              if (from > 0) needs.add((from - 1, from, room));
+            } else if (from + 1 < participants.length) {
+              needs.add((from, from + 1, room));
+            }
+          } else {
+            needs.add((math.min(from, to), math.max(from, to), width));
+          }
         }
-        return _messageGap + durationPx;
-      case Note():
-        final size = _measureNoteText(event.text, measurer, noteStyle);
-        return size.height + _notePaddingY * 2 + _noteVerticalGap * 2;
-      case RefBox():
-        final size = measurer.measure(event.text, _refBoxBodyStyle);
-        return _refBoxTabHeight +
-            size.height +
-            _refBoxPaddingY * 2 +
-            _refBoxVerticalGap * 2;
-      case Activate():
-      case Deactivate():
-      case Create():
-      case Destroy():
-        return 0;
-      case Group():
-        var inner = 0.0;
-        for (var i = 0; i < event.branches.length; i++) {
-          if (i > 0) inner += _groupElseDividerGap * 2;
-          inner += _planHeight(event.branches[i].events, measurer, noteStyle);
-        }
-        return _groupPaddingTop +
-            _groupLabelTabHeight +
-            _groupBranchTopPadding +
-            inner +
-            _groupPaddingBottom +
-            _groupGapAfter;
-      case Separator():
-        return _separatorHeight(event);
-      case NewPage():
-        return _newPageHeight(event, measurer);
+      }
     }
+
+    collect(events);
+    final centers = <double>[];
+    for (final (i, p) in participants.indexed) {
+      final half = widths[p.alias]! / 2;
+      var x = i == 0
+          ? _padding + half
+          : centers[i - 1] +
+              widths[participants[i - 1].alias]! / 2 +
+              _actorGap +
+              half;
+      for (final (from, to, width) in needs) {
+        if (to == i) x = math.max(x, centers[from] + width);
+      }
+      centers.add(x);
+    }
+    var left = centers.first - widths[participants.first.alias]! / 2;
+    for (final (i, width) in leftNeeds) {
+      left = math.min(left, centers[i] - width);
+    }
+    var right = centers.last + widths[participants.last.alias]! / 2;
+    for (final (i, width) in rightNeeds) {
+      right = math.max(right, centers[i] + width);
+    }
+    return (
+      {for (final (i, p) in participants.indexed) p.alias: centers[i]},
+      left,
+      right,
+    );
+  }
+
+  /// Where an arrow meets [alias]'s lifeline, or the edge of its topmost
+  /// activation bar when there is one. [pending] counts bars about to open.
+  double _attach(String alias, _Ctx ctx,
+      {required bool onRight, int pending = 0}) {
+    final depth = (ctx.activationStacks[alias]?.length ?? 0) + pending;
+    final cx = ctx.centers[alias]!;
+    if (depth == 0) return cx;
+    const half = _activationBarWidth / 2;
+    final bar = cx + (depth - 1) * _activationNestingOffset;
+    return onRight ? bar + half : bar - half;
   }
 
   double _newPageHeight(NewPage event, TextMeasurer measurer) {
@@ -772,24 +757,10 @@ class SequenceLayout implements DiagramLayout {
     return _newPageTopPadding + titleHeight + _newPageBottomPadding;
   }
 
-  double _separatorHeight(Separator s) {
-    switch (s.kind) {
-      case SeparatorKind.title:
-        return _separatorTitleHeight;
-      case SeparatorKind.delay:
-        final px = (s.delayPixels ?? _separatorDelayDefault.toInt()).toDouble();
-        return px.clamp(_separatorDelayMin, _separatorDelayMax);
-      case SeparatorKind.skip:
-        return _separatorSkipHeight;
-      case SeparatorKind.dash:
-        return _separatorDashHeight;
-    }
-  }
-
   double _emitEvents(
       List<SequenceEvent> events, double startY, _Ctx ctx) {
     var y = startY;
-    for (final event in events) {
+    for (final (index, event) in events.indexed) {
       switch (event) {
         case Message():
           // `&` parallel/sync marker: rewind to the previous message's tail Y
@@ -802,21 +773,32 @@ class SequenceLayout implements DiagramLayout {
             y = ctx.previousMessageStartY!;
           }
           final messageStartY = y;
+          final labelHeight = event.label == null || event.label!.isEmpty
+              ? 0.0
+              : _measureMultilineText(event.label!, ctx.measurer, ctx.labelStyle)
+                  .height;
+          final arrowY = y + labelHeight + _messageTextGap;
+          var lastY = arrowY;
           if (event.fromExternal == null &&
               event.toExternal == null &&
               event.from == event.to) {
-            final labelH = event.label == null || event.label!.isEmpty
-                ? 0.0
-                : _measureMultilineText(event.label!, ctx.measurer,
-                        ctx.labelStyle)
-                    .height;
             if (!event.hidden) {
               _emitSelfMessage(event, ctx.centers[event.from]!, y, ctx);
               final cx = ctx.centers[event.from]!;
-              final loopRight = cx + _selfMessageWidth;
-              if (loopRight > ctx.rightmost) ctx.rightmost = loopRight;
+              final mirrored = event.direction == MessageDirection.backward;
+              final reach = math.max(
+                  _selfMessageWidth,
+                  7 +
+                      _measureMultilineText(
+                              event.label ?? '', ctx.measurer, ctx.labelStyle)
+                          .width);
+              final far = mirrored ? cx - reach : cx + reach;
+              ctx.rightmost = math.max(ctx.rightmost, far);
+              ctx.leftmost = math.min(ctx.leftmost, far);
+              ctx.includeInGroup(math.min(cx, far), math.max(cx, far));
             }
-            final advance = _messageGap + _selfMessageHeight + labelH;
+            lastY = arrowY + _selfMessageHeight;
+            final advance = lastY + _messageGapAfter - y;
             y += advance;
             ctx.previousMessageAdvance = advance;
           } else {
@@ -830,30 +812,61 @@ class SequenceLayout implements DiagramLayout {
                 // Source is anonymous; target must be a real participant.
                 final targetX = ctx.centers[event.to]!;
                 fx = event.fromExternal == MessageExternal.fromEdge
-                    ? ctx.diagramLeftX - _externalEdgePadding
+                    ? ctx.fromEdge
                     : targetX - _externalShortOffset;
-                tx = targetX;
+                tx = _attach(event.to, ctx, onRight: false);
               } else if (event.toExternal != null) {
                 // Target is anonymous; source must be a real participant.
                 final sourceX = ctx.centers[event.from]!;
-                fx = sourceX;
+                fx = _attach(event.from, ctx, onRight: true);
                 tx = event.toExternal == MessageExternal.toEdge
-                    ? ctx.diagramRightX + _externalEdgePadding
+                    ? ctx.toEdge
                     : sourceX + _externalShortOffset;
               } else {
-                fx = ctx.centers[event.from]!;
-                tx = ctx.centers[event.to]!;
+                final rightward =
+                    ctx.centers[event.from]! < ctx.centers[event.to]!;
+                // An activation written after the message starts at its arrow.
+                var opening = 0;
+                for (final next in events.skip(index + 1)) {
+                  if (next is! Activate) break;
+                  if (next.participant == event.to) opening++;
+                }
+                fx = _attach(event.from, ctx, onRight: rightward);
+                // The message that creates a participant ends at its header.
+                bool creates(int i) =>
+                    i >= 0 &&
+                    i < events.length &&
+                    switch (events[i]) {
+                      Create(:final participant) => participant == event.to,
+                      _ => false,
+                    };
+                if (creates(index - 1) || creates(index + 1)) {
+                  final half = ctx.halfWidths[event.to]!;
+                  tx = ctx.centers[event.to]! + (rightward ? -half : half);
+                  ctx.createY[event.to] = arrowY;
+                } else {
+                  tx = _attach(event.to, ctx,
+                      onRight: !rightward, pending: opening);
+                }
               }
-              _emitStraightMessage(event, fx, tx, y, ctx);
-              if (fx < ctx.leftmost) ctx.leftmost = fx;
-              if (tx > ctx.rightmost) ctx.rightmost = tx;
+              _emitStraightMessage(event, fx, tx, arrowY, ctx);
+              ctx.leftmost = math.min(ctx.leftmost, math.min(fx, tx));
+              ctx.rightmost = math.max(ctx.rightmost, math.max(fx, tx));
+              if (event.fromExternal == null && event.toExternal == null) {
+                final a = ctx.centers[event.from]!;
+                final b = ctx.centers[event.to]!;
+                ctx.includeInGroup(math.min(a, b), math.max(a, b));
+              } else {
+                ctx.includeInGroup(math.min(fx, tx), math.max(fx, tx));
+              }
             }
             // Per-message duration adds extra vertical space so the slanted
             // head endpoint doesn't overlap the next event.
             final durationPx = event.duration == null
                 ? 0.0
                 : event.duration! * _durationPixelsPerUnit;
-            final advance = _messageGap + durationPx;
+            final advance =
+                arrowY + durationPx + _messageGapAfter - y;
             y += advance;
             ctx.previousMessageAdvance = advance;
           }
@@ -868,18 +881,10 @@ class SequenceLayout implements DiagramLayout {
           } else {
             ctx.previousMessageStartY = messageStartY;
           }
-          ctx.lastMessageY = y - _messageGap;
+          ctx.lastMessageY = lastY;
         case Note():
           final size = _measureNoteText(event.text, ctx.measurer, ctx.noteStyle);
-          final double innerWidth;
-          if (event.text.contains('\n')) {
-            innerWidth = size.width;
-          } else {
-            innerWidth = math
-                .min(size.width, _noteMaxWidth - _notePaddingX * 2)
-                .clamp(0.0, _noteMaxWidth - _notePaddingX * 2);
-          }
-          final boxSize = Size(innerWidth + _notePaddingX * 2,
+          final boxSize = Size(size.width + _notePaddingX * 2 + 9,
               size.height + _notePaddingY * 2);
           // PlantUML convention: an inline `note right` / `note left` without
           // `of <participant>` immediately following a message attaches at
@@ -889,9 +894,11 @@ class SequenceLayout implements DiagramLayout {
               event.participants.isEmpty && ctx.previousMessageStartY != null;
           final double noteY;
           if (inlineAfterMessage) {
-            noteY = ctx.previousMessageStartY! + _noteVerticalGap;
+            // Centred on the arrow, but never above the event's start.
+            noteY = math.max(ctx.previousMessageStartY!,
+                (ctx.lastMessageY ?? y) - boxSize.height / 2);
           } else {
-            noteY = y + _noteVerticalGap;
+            noteY = y;
           }
           final rect = _resolveNoteRect(event, boxSize, noteY, ctx.centers);
           ctx.shapes.add(SceneNote(
@@ -900,7 +907,10 @@ class SequenceLayout implements DiagramLayout {
             textStyle: ctx.noteStyle,
             fill: event.color ?? ctx.noteFill,
             stroke: ctx.noteStroke,
+            strokeWidth: 0.5,
+            foldSize: 10,
           ));
+          ctx.includeInGroup(rect.left, rect.right);
           if (rect.right > ctx.rightmost) ctx.rightmost = rect.right;
           if (rect.left < ctx.leftmost) ctx.leftmost = rect.left;
           if (inlineAfterMessage) {
@@ -910,7 +920,7 @@ class SequenceLayout implements DiagramLayout {
             final noteBottomY = rect.bottom + _noteVerticalGap;
             if (noteBottomY > y) y = noteBottomY;
           } else {
-            y += boxSize.height + _noteVerticalGap * 2;
+            y += boxSize.height + _noteVerticalGap;
           }
         case RefBox():
           y = _emitRefBox(event, y, ctx);
@@ -923,13 +933,14 @@ class SequenceLayout implements DiagramLayout {
           if (stack != null && stack.isNotEmpty) {
             final entry = stack.removeLast();
             final endY = ctx.lastMessageY ?? y;
-            _emitActivationBar(ctx.shapes,
+            _emitActivationBar(ctx.bars,
                 ctx.centers[event.participant]!,
                 entry.$1, endY, stack.length,
                 color: entry.$2);
           }
         case Create():
-          ctx.createY[event.participant] = ctx.lastMessageY ?? y;
+          ctx.createY.putIfAbsent(
+              event.participant, () => ctx.lastMessageY ?? y);
         case Destroy():
           ctx.destroyY[event.participant] = ctx.lastMessageY ?? y;
         case Group():
@@ -969,257 +980,252 @@ class SequenceLayout implements DiagramLayout {
   }
 
   double _emitSeparator(Separator sep, double startY, _Ctx ctx) {
-    final height = _separatorHeight(sep);
-    final centerY = startY + height / 2;
+    final left = ctx.centers.entries
+        .map((e) => e.value - ctx.halfWidths[e.key]!)
+        .reduce(math.min);
+    final right = ctx.centers.entries
+        .map((e) => e.value + ctx.halfWidths[e.key]!)
+        .reduce(math.max);
+    final label = sep.label ?? '';
+    SceneLine rule(double x1, double x2, double y, {bool dashed = false}) =>
+        SceneLine(
+          from: Offset(x1, y),
+          to: Offset(x2, y),
+          dashed: dashed,
+      dash: (2, 2),
+          head: null,
+          stroke: _separatorStroke,
+        );
     switch (sep.kind) {
       case SeparatorKind.title:
-        final label = sep.label ?? '';
-        final textSize = label.isEmpty
-            ? const Size(0, 0)
-            : ctx.measurer.measure(label, _separatorTitleStyle);
-        final boxWidth =
-            textSize.width + _separatorTitlePaddingX * 2;
-        final boxHeight =
-            textSize.height + _separatorTitlePaddingY * 2;
-        // Position the box near the top of the separator's allotted span so
-        // the bottom gap (_separatorTitleBottomGap) is preserved before the
-        // next event. The horizontal divider lines pass through the box's
-        // vertical centre.
-        final boxTop = startY + _separatorTitleTopGap;
-        final lineY = boxTop + boxHeight / 2;
-        final midX = (ctx.diagramLeftX + ctx.diagramRightX) / 2;
-        final boxLeft = midX - boxWidth / 2;
-        final boxRight = midX + boxWidth / 2;
-        // Double-line divider (PlantUML convention): one line just above and
-        // one just below the box centre, both flanking the label box.
-        final upperY = lineY - _separatorTitleDoubleLineOffset / 2;
-        final lowerY = lineY + _separatorTitleDoubleLineOffset / 2;
-        ctx.shapes.add(SceneLine(
-          from: Offset(ctx.diagramLeftX, upperY),
-          to: Offset(boxLeft, upperY),
-          dashed: false,
-          head: null,
-          stroke: _separatorStroke,
-        ));
-        ctx.shapes.add(SceneLine(
-          from: Offset(ctx.diagramLeftX, lowerY),
-          to: Offset(boxLeft, lowerY),
-          dashed: false,
-          head: null,
-          stroke: _separatorStroke,
-        ));
-        ctx.shapes.add(SceneLine(
-          from: Offset(boxRight, upperY),
-          to: Offset(ctx.diagramRightX, upperY),
-          dashed: false,
-          head: null,
-          stroke: _separatorStroke,
-        ));
-        ctx.shapes.add(SceneLine(
-          from: Offset(boxRight, lowerY),
-          to: Offset(ctx.diagramRightX, lowerY),
-          dashed: false,
-          head: null,
-          stroke: _separatorStroke,
-        ));
+        final text = ctx.measurer
+            .measure(label.isEmpty ? ' ' : label, _separatorTitleStyle);
+        final box = Rect.fromLTWH(
+          (left + right - text.width) / 2 - _separatorTitlePaddingX,
+          startY + _separatorTitleTopGap,
+          text.width + _separatorTitlePaddingX * 2,
+          text.height + _separatorTitlePaddingY * 2,
+        );
+        for (final y in [box.center.dy - 1.5, box.center.dy + 1.5]) {
+          ctx.shapes.add(rule(math.min(left, box.left - 10), box.left, y));
+          ctx.shapes.add(rule(box.right, math.max(right, box.right + 10), y));
+        }
         ctx.shapes.add(SceneBox(
-          rect: Rect.fromLTWH(boxLeft, boxTop, boxWidth, boxHeight),
-          fill: _separatorTitleFill,
+          rect: box,
+          fill: _frameTabFill,
           stroke: _separatorStroke,
+          strokeWidth: 2,
           label: label.isEmpty ? null : label,
           textStyle: _separatorTitleStyle,
         ));
+        ctx.leftmost = math.min(ctx.leftmost, box.left - 10);
+        ctx.rightmost = math.max(ctx.rightmost, box.right + 10);
+        return box.bottom + _separatorTitleBottomGap;
       case SeparatorKind.delay:
-        for (final entry in ctx.centers.entries) {
-          final cx = entry.value;
-          const w = 6.0;
-          ctx.shapes.add(SceneLine(
-            from: Offset(cx - w, centerY - 2),
-            to: Offset(cx + w, centerY - 2),
-            dashed: false,
-            head: null,
-            stroke: _separatorStroke,
-          ));
-          ctx.shapes.add(SceneLine(
-            from: Offset(cx - w, centerY + 2),
-            to: Offset(cx + w, centerY + 2),
-            dashed: false,
-            head: null,
-            stroke: _separatorStroke,
-          ));
+        if (sep.delayPixels != null) {
+          // `||45||`: plain extra space.
+          return startY + sep.delayPixels!;
         }
+        return _emitDelay('', startY, ctx);
       case SeparatorKind.skip:
-        final textSize = ctx.measurer.measure('...', _separatorSkipStyle);
-        final midX = (ctx.diagramLeftX + ctx.diagramRightX) / 2;
-        ctx.shapes.add(SceneText(
-          offset: Offset(
-            midX - textSize.width / 2,
-            centerY - textSize.height / 2,
-          ),
-          text: '...',
-          textStyle: _separatorSkipStyle,
-        ));
+        return _emitDelay(label, startY, ctx);
       case SeparatorKind.dash:
-        ctx.shapes.add(SceneLine(
-          from: Offset(ctx.diagramLeftX, centerY),
-          to: Offset(ctx.diagramRightX, centerY),
-          dashed: true,
-          head: null,
-          stroke: _separatorStroke,
-        ));
+        final y = startY + _separatorDashHeight / 2;
+        ctx.shapes.add(rule(left, right, y, dashed: true));
+        return startY + _separatorDashHeight;
     }
-    if (ctx.diagramRightX > ctx.rightmost) ctx.rightmost = ctx.diagramRightX;
+  }
+
+  /// `...` and `...5 minutes later...`: the lifelines turn into dots.
+  double _emitDelay(String label, double startY, _Ctx ctx) {
+    final text = label.isEmpty
+        ? Size.zero
+        : ctx.measurer.measure(label, _delayStyle);
+    final height = _separatorDelayDefault + text.height;
+    for (final cx in ctx.centers.values) {
+      ctx.shapes.add(SceneLine(
+        from: Offset(cx, startY),
+        to: Offset(cx, startY + height),
+        head: null,
+        stroke: ctx.background,
+        strokeWidth: 2,
+      ));
+      ctx.shapes.add(SceneLine(
+        from: Offset(cx, startY),
+        to: Offset(cx, startY + height),
+        dashed: true,
+        dash: (1, 4),
+        head: null,
+        stroke: _ink,
+      ));
+    }
+    if (label.isNotEmpty) {
+      final xs = ctx.centers.values;
+      final middle = (xs.reduce(math.min) + xs.reduce(math.max)) / 2;
+      ctx.shapes.add(SceneText(
+        offset: Offset(
+            middle - text.width / 2, startY + (height - text.height) / 2),
+        text: label,
+        textStyle: _delayStyle,
+      ));
+      ctx.leftmost = math.min(ctx.leftmost, middle - text.width / 2);
+      ctx.rightmost = math.max(ctx.rightmost, middle + text.width / 2);
+    }
     return startY + height;
   }
 
-  double _emitGroup(Group group, double startY, _Ctx ctx) {
-    final groupTopY = startY + _groupPaddingTop;
-    var contentY = groupTopY + _groupLabelTabHeight + _groupBranchTopPadding;
+  /// Title of a group's tab and the condition shown next to it. A plain
+  /// `group` shows its own label in the tab.
+  (String, String?) _groupTitles(Group group) {
+    final label = group.branches.first.label;
+    if (group.kind != GroupKind.group || label == null || label.isEmpty) {
+      return (_kindLabel(group.kind), label);
+    }
+    final m = RegExp(r'^(.*?)\s*\[(.*)\]$').firstMatch(label);
+    return m == null ? (label, null) : (m[1]!, m[2]);
+  }
 
-    // Track each branch's vertical span so coloured fills can be emitted into
-    // `ctx.backgrounds` after layout completes. Spans extend from the bottom
-    // of the previous separator (or the group's top border for branch 0) to
-    // the top of the next separator (or the group's bottom border for the
-    // last branch).
-    final branchSpans = <(double, double, Color?)>[];
-    var branchSpanStart = groupTopY;
-    for (var i = 0; i < group.branches.length; i++) {
-      final branch = group.branches[i];
+  double _emitGroup(Group group, double startY, _Ctx ctx) {
+    final top = startY;
+    final (title, condition) = _groupTitles(group);
+    final titleSize = ctx.measurer.measure(title, _groupKindStyle);
+    final tabSize = Size(titleSize.width + _groupTabPaddingX * 3,
+        titleSize.height + 2);
+
+    final outerSpan = ctx.groupSpan;
+    ctx.groupSpan = null;
+    // The frame goes under its content but its extent is only known later.
+    final slot = ctx.shapes.length;
+    final dividers = <(double, String?)>[];
+    var y = top + tabSize.height + _groupContentGap;
+    for (final (i, branch) in group.branches.indexed) {
       if (i > 0) {
-        final dividerY = contentY + _groupElseDividerGap;
-        // Close out the previous branch's span at the divider.
-        branchSpans
-            .add((branchSpanStart, dividerY, group.branches[i - 1].bodyColor));
-        ctx.shapes.add(SceneLine(
-          from: Offset(ctx.diagramLeftX, dividerY),
-          to: Offset(ctx.diagramRightX, dividerY),
-          dashed: true,
-          head: null,
-          stroke: _groupBorder,
-        ));
-        final elseLabel = branch.label == null
-            ? '[else]'
-            : '[${branch.label}]';
-        ctx.shapes.add(SceneText(
-          offset:
-              Offset(ctx.diagramLeftX + 4, dividerY - _groupBranchStyle.fontSize! - 1),
-          text: elseLabel,
-          textStyle: _groupBranchStyle,
-        ));
-        contentY = dividerY + _groupElseDividerGap;
-        branchSpanStart = dividerY;
+        dividers.add((y - 3, branch.label));
+        y += 6 +
+            (branch.label == null
+                ? 4
+                : ctx.measurer.measure(branch.label!, _groupBranchStyle).height);
       }
-      contentY += _emitEvents(branch.events, contentY, ctx);
+      y += _emitEvents(branch.events, y, ctx);
+    }
+    final bottom = y - 4;
+
+    final hasNested =
+        group.branches.any((b) => b.events.any((e) => e is Group));
+    final pad = hasNested ? _groupNestingPadding : _groupHorizontalPadding;
+    final span = ctx.groupSpan ?? (ctx.diagramLeftX + pad, ctx.diagramRightX - pad);
+    final left = span.$1 - pad;
+    final conditionWidth = condition == null || condition.isEmpty
+        ? 0.0
+        : ctx.measurer.measure('[$condition]', _groupBranchStyle).width +
+            _groupTabPaddingX;
+    var right =
+        math.max(span.$2 + pad, left + tabSize.width + conditionWidth + 5);
+    for (final (_, label) in dividers) {
+      if (label == null) continue;
+      right = math.max(right,
+          left + 10 + ctx.measurer.measure('[$label]', _groupBranchStyle).width);
     }
 
-    final groupBottomY = contentY + _groupPaddingBottom;
-    // Close out the last branch's span at the group's bottom border.
-    branchSpans
-        .add((branchSpanStart, groupBottomY, group.branches.last.bodyColor));
-
-    // Emit per-branch background fills behind lifelines. Skipping branches
-    // without a colour preserves the previous transparent default.
-    for (final span in branchSpans) {
-      final colour = span.$3;
-      if (colour == null) continue;
+    // Coloured branches are filled behind the lifelines.
+    final edges = [top, for (final d in dividers) d.$1, bottom];
+    for (final (i, branch) in group.branches.indexed) {
+      if (branch.bodyColor == null) continue;
       ctx.backgrounds.add(SceneBox(
-        rect: Rect.fromLTRB(
-          ctx.diagramLeftX,
-          span.$1,
-          ctx.diagramRightX,
-          span.$2,
-        ),
-        fill: colour,
+        rect: Rect.fromLTRB(left, edges[i], right, edges[i + 1]),
+        fill: branch.bodyColor!,
         stroke: const Color(0x00000000),
         strokeWidth: 0,
         textStyle: ctx.labelStyle,
       ));
     }
-
-    ctx.shapes.add(SceneBox(
-      rect: Rect.fromLTRB(
-        ctx.diagramLeftX,
-        groupTopY,
-        ctx.diagramRightX,
-        groupBottomY,
+    ctx.shapes.insertAll(slot, [
+      SceneBox(
+        rect: Rect.fromLTRB(left, top, right, bottom),
+        fill: const Color(0x00000000),
+        stroke: _frameBorder,
+        strokeWidth: 1.5,
+        textStyle: ctx.labelStyle,
       ),
-      fill: const Color(0x00000000),
-      stroke: _groupBorder,
-      textStyle: ctx.labelStyle,
-    ));
+      SceneBox(
+        rect: Offset(left, top) & tabSize,
+        fill: group.tabColor ?? _frameTabFill,
+        stroke: _frameBorder,
+        strokeWidth: 1.5,
+        notch: _groupTabNotch,
+        label: title,
+        textStyle: _groupKindStyle,
+      ),
+      if (conditionWidth > 0)
+        SceneText(
+          offset: Offset(left + tabSize.width + _groupTabPaddingX, top + 2),
+          text: '[$condition]',
+          textStyle: _groupBranchStyle,
+        ),
+      for (final (dividerY, label) in dividers) ...[
+        SceneLine(
+          from: Offset(left, dividerY),
+          to: Offset(right, dividerY),
+          dashed: true,
+          dash: (2, 2),
+          head: null,
+          stroke: _frameBorder,
+        ),
+        SceneText(
+          offset: Offset(left + 5, dividerY + 2),
+          text: '[${label ?? 'else'}]',
+          textStyle: _groupBranchStyle,
+        ),
+      ],
+    ]);
 
-    final kindText = _kindLabel(group.kind);
-    final kindSize = ctx.measurer.measure(kindText, _groupKindStyle);
-    final tabWidth = kindSize.width + _groupLabelTabPaddingX * 2;
-    ctx.shapes.add(SceneBox(
-      rect: Rect.fromLTWH(
-          ctx.diagramLeftX, groupTopY, tabWidth, _groupLabelTabHeight),
-      fill: group.tabColor ?? _groupLabelTabFill,
-      stroke: _groupBorder,
-      label: kindText,
-      textStyle: _groupKindStyle,
-    ));
-
-    final firstLabel = group.branches.first.label;
-    if (firstLabel != null && firstLabel.isNotEmpty) {
-      ctx.shapes.add(SceneText(
-        offset: Offset(ctx.diagramLeftX + tabWidth + 6,
-            groupTopY + (_groupLabelTabHeight - _groupBranchStyle.fontSize!) / 2 - 1),
-        text: '[$firstLabel]',
-        textStyle: _groupBranchStyle,
-      ));
-    }
-
-    if (ctx.diagramRightX > ctx.rightmost) ctx.rightmost = ctx.diagramRightX;
-    return groupBottomY + _groupGapAfter;
+    ctx.leftmost = math.min(ctx.leftmost, left);
+    ctx.rightmost = math.max(ctx.rightmost, right);
+    ctx.groupSpan = outerSpan;
+    ctx.includeInGroup(left, right);
+    return bottom + _groupGapAfter;
   }
 
   double _emitRefBox(RefBox ref, double startY, _Ctx ctx) {
-    final xs = ref.participants
-        .map((a) => ctx.centers[a]!)
-        .toList(growable: false);
-    final minX = xs.reduce(math.min);
-    final maxX = xs.reduce(math.max);
-    final bodySize = ctx.measurer.measure(ref.text, _refBoxBodyStyle);
-    final bodyInnerHeight = bodySize.height + _refBoxPaddingY * 2;
-    final spanWidth = (maxX - minX) + _refBoxHorizontalPadding * 2;
-    final contentWidth = bodySize.width + _refBoxPaddingX * 2;
-    final width = math.max(spanWidth, contentWidth);
-    final spanCenter = (minX + maxX) / 2;
-    final left = spanCenter - width / 2;
-    final top = startY + _refBoxVerticalGap;
-    final height = _refBoxTabHeight + bodyInnerHeight;
-    final rect = Rect.fromLTWH(left, top, width, height);
+    final left = ref.participants
+            .map((a) => ctx.centers[a]! - ctx.halfWidths[a]!)
+            .reduce(math.min) +
+        2;
+    final end = ref.participants
+        .map((a) => ctx.centers[a]! + ctx.halfWidths[a]!)
+        .reduce(math.max);
+    final body = ctx.measurer.measure(ref.text, _refBodyStyle);
+    final title = ctx.measurer.measure('ref', _groupKindStyle);
+    final tab = Size(title.width + _refTabWidthExtra, title.height + 2);
+    final width = math.max(end - left, math.max(body.width + 8, tab.width + 10));
+    final top = startY - 4;
+    final rect = Rect.fromLTWH(left, top, width, tab.height + body.height + 8);
 
     ctx.shapes.add(SceneBox(
       rect: rect,
-      fill: _refBoxFill,
-      stroke: _refBoxBorder,
-      textStyle: _refBoxBodyStyle,
+      fill: ctx.background,
+      stroke: _frameBorder,
+      strokeWidth: 1.5,
+      textStyle: _refBodyStyle,
     ));
-
-    final tabText = 'ref';
-    final tabSize = ctx.measurer.measure(tabText, _refBoxTabStyle);
-    final tabWidth = tabSize.width + _refBoxTabPaddingX * 2;
     ctx.shapes.add(SceneBox(
-      rect: Rect.fromLTWH(left, top, tabWidth, _refBoxTabHeight),
-      fill: _refBoxTabFill,
-      stroke: _refBoxBorder,
-      label: tabText,
-      textStyle: _refBoxTabStyle,
+      rect: rect.topLeft & Size(title.width + _refTabPaddingX * 2, tab.height),
+      fill: _frameTabFill,
+      stroke: _frameBorder,
+      strokeWidth: 2,
+      notch: _groupTabNotch,
+      label: 'ref',
+      textStyle: _groupKindStyle,
     ));
-
     ctx.shapes.add(SceneText(
       offset: Offset(
-        rect.center.dx - bodySize.width / 2,
-        top + _refBoxTabHeight + (bodyInnerHeight - bodySize.height) / 2,
-      ),
+          rect.center.dx - body.width / 2, top + tab.height + 3),
       text: ref.text,
-      textStyle: _refBoxBodyStyle,
+      textStyle: _refBodyStyle,
     ));
-
-    if (rect.right > ctx.rightmost) ctx.rightmost = rect.right;
-    return top + height + _refBoxVerticalGap;
+    ctx.rightmost = math.max(ctx.rightmost, rect.right);
+    ctx.includeInGroup(rect.left, rect.right);
+    return rect.bottom + _refGapAfter;
   }
 
   TextStyle _richLabelStyle(ParticipantLabelStyle style) {
@@ -1270,36 +1276,36 @@ class SequenceLayout implements DiagramLayout {
     switch (kind) {
       case ParticipantKind.participant:
         final w = (labelSize.width + _actorBoxPaddingX * 2)
-            .clamp(_actorMinWidth, double.infinity);
+;
         final h = labelSize.height + _actorBoxPaddingY * 2;
         return (w, h);
       case ParticipantKind.actor:
         final w = math.max(labelSize.width + _actorBoxPaddingX * 2,
-            _actorMinWidth);
-        final h = _actorIconHeight + labelSize.height + _actorBoxPaddingY;
+            _actorIconWidth);
+        final h = _actorIconHeight + labelSize.height + 2;
         return (w, h);
       case ParticipantKind.boundary:
       case ParticipantKind.control:
       case ParticipantKind.entity:
         final w = math.max(labelSize.width + _actorBoxPaddingX * 2,
-            _actorMinWidth);
+            _actorIconWidth);
         final h = _smallIconHeight + labelSize.height + _actorBoxPaddingY;
         return (w, h);
       case ParticipantKind.database:
         final w = (labelSize.width + _actorBoxPaddingX * 2)
-            .clamp(_actorMinWidth, double.infinity);
+;
         final h =
             labelSize.height + _actorBoxPaddingY * 2 + _databaseCapHeight * 2;
         return (w, h);
       case ParticipantKind.collections:
         final w = (labelSize.width + _actorBoxPaddingX * 2 + _collectionsOffset)
-            .clamp(_actorMinWidth + _collectionsOffset, double.infinity);
+;
         final h =
             labelSize.height + _actorBoxPaddingY * 2 + _collectionsOffset;
         return (w, h);
       case ParticipantKind.queue:
         final w = (labelSize.width + _actorBoxPaddingX * 2 + _queueCapWidth * 2)
-            .clamp(_actorMinWidth, double.infinity);
+;
         final h = labelSize.height + _actorBoxPaddingY * 2;
         return (w, h);
     }
@@ -1404,9 +1410,11 @@ class SequenceLayout implements DiagramLayout {
       from: Offset(fx, fromY),
       to: Offset(tx, toY),
       dashed: m.lineStyle == LineStyle.dashed,
+      dash: (2, 2),
       head: m.head,
       headAtFrom: isBackward,
       label: m.label,
+      labelInset: ((isBackward ? fx < tx : tx < fx) || bidirectional) ? 16 : 7,
       labelStyle: ctx.labelStyle,
       stroke: stroke,
     ));
@@ -1468,7 +1476,7 @@ class SequenceLayout implements DiagramLayout {
     final labelSize = label == null || label.isEmpty
         ? Size.zero
         : _measureMultilineText(label, ctx.measurer, ctx.labelStyle);
-    final loopTop = y + labelSize.height;
+    final loopTop = y + labelSize.height + _messageTextGap;
     final mirrored = m.direction == MessageDirection.backward;
     final loopFar = mirrored ? cx - _selfMessageWidth : cx + _selfMessageWidth;
     final loopBottomY = loopTop + _selfMessageHeight;
@@ -1476,8 +1484,8 @@ class SequenceLayout implements DiagramLayout {
 
     if (label != null && label.isNotEmpty) {
       final lx = mirrored
-          ? loopFar - 6 - labelSize.width
-          : loopFar + 6;
+          ? cx - 7 - labelSize.width
+          : cx + 7;
       ctx.shapes.add(SceneText(
         offset: Offset(lx, y),
         text: label,
@@ -1488,6 +1496,7 @@ class SequenceLayout implements DiagramLayout {
       from: Offset(cx, loopTop),
       to: Offset(loopFar, loopTop),
       dashed: dashed,
+      dash: (2, 2),
       head: null,
       stroke: stroke,
     ));
@@ -1495,6 +1504,7 @@ class SequenceLayout implements DiagramLayout {
       from: Offset(loopFar, loopTop),
       to: Offset(loopFar, loopBottomY),
       dashed: dashed,
+      dash: (2, 2),
       head: null,
       stroke: stroke,
     ));
@@ -1502,6 +1512,7 @@ class SequenceLayout implements DiagramLayout {
       from: Offset(loopFar, loopBottomY),
       to: Offset(cx, loopBottomY),
       dashed: dashed,
+      dash: (2, 2),
       head: m.head,
       stroke: stroke,
     ));
@@ -1518,12 +1529,12 @@ class SequenceLayout implements DiagramLayout {
     return Size(width, height);
   }
 
-  void _emitActivationBar(List<SceneShape> shapes, double cx, double startY,
+  void _emitActivationBar(List<(int, SceneShape)> bars, double cx, double startY,
       double endY, int nestingDepth,
       {Color? color}) {
     if (endY <= startY) return;
     final offset = nestingDepth * _activationNestingOffset;
-    shapes.add(SceneBox(
+    bars.add((nestingDepth, SceneBox(
       rect: Rect.fromLTWH(
         cx - _activationBarWidth / 2 + offset,
         startY,
@@ -1532,8 +1543,8 @@ class SequenceLayout implements DiagramLayout {
       ),
       textStyle: _labelStyle,
       fill: color ?? const Color(0xFFFFFFFF),
-      stroke: const Color(0xFF000000),
-    ));
+      stroke: _ink,
+    )));
   }
 }
 
@@ -1547,16 +1558,34 @@ class _Ctx {
   final TextMeasurer measurer;
   final double diagramLeftX;
   final double diagramRightX;
-  final double diagramBottomY;
+  /// Half the width of each participant's header.
+  final Map<String, double> halfWidths;
+
+  /// Where arrows from and to the diagram's borders start and end.
+  final double fromEdge;
+  final double toEdge;
+  final Color background;
   final TextStyle labelStyle;
   final TextStyle noteStyle;
   final Color defaultArrowColor;
   final Color noteFill;
   final Color noteStroke;
   final Map<String, List<(double, Color?)>> activationStacks = {};
+  /// Activation bars with their nesting depth.
+  final List<(int, SceneShape)> bars = [];
   final Map<String, double> createY = {};
   final Map<String, double> destroyY = {};
   double? lastMessageY;
+
+  /// Extent of the innermost open group's content.
+  (double, double)? groupSpan;
+
+  void includeInGroup(double left, double right) {
+    final span = groupSpan;
+    groupSpan = span == null
+        ? (left, right)
+        : (math.min(span.$1, left), math.max(span.$2, right));
+  }
   // Y coordinate of the most-recently-emitted message's TAIL endpoint. Used
   // by the `&` parallel/sync marker so a `synchronized` message rewinds its
   // start to share the same tail Y as the immediately preceding message.
@@ -1576,7 +1605,10 @@ class _Ctx {
     required this.measurer,
     required this.diagramLeftX,
     required this.diagramRightX,
-    required this.diagramBottomY,
+    required this.halfWidths,
+    required this.fromEdge,
+    required this.toEdge,
+    required this.background,
     required this.labelStyle,
     required this.noteStyle,
     required this.defaultArrowColor,

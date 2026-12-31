@@ -28,7 +28,8 @@ void main() {
 
       final proto = tasks.firstWhere((t) => t.name == 'Prototype design');
       expect(proto.start, DateTime(2020, 7, 1));
-      expect(proto.duration, const Duration(days: 14));
+      // The end date is inclusive, as in PlantUML.
+      expect(proto.duration, const Duration(days: 15));
 
       final test = tasks.firstWhere((t) => t.name == 'Test prototype');
       expect(test.start, DateTime(2020, 7, 16));

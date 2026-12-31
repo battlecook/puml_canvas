@@ -1,3 +1,4 @@
+import '../parser/activity_parser.dart' show looksLikeActivity;
 import 'token.dart';
 
 class LexerException implements Exception {
@@ -8,6 +9,8 @@ class LexerException implements Exception {
   @override
   String toString() => 'LexerException($line:$column): $message';
 }
+
+final _endUmlRe = RegExp(r'^[ \t]*@enduml', caseSensitive: false, multiLine: true);
 
 class Lexer {
   List<Token> tokenize(String source) {
@@ -394,6 +397,17 @@ class Lexer {
         continue;
       }
 
+      // `a @--> b`: an arrow with a ball at its tail, not a directive.
+      if (source.startsWith(RegExp(r'@(--|\.\.)'), i)) {
+        final arrow = _scanArrow(source, i + 1);
+        if (arrow != null) {
+          emit(TokenType.arrow, '@$arrow', col);
+          i += arrow.length + 1;
+          col += arrow.length + 1;
+          continue;
+        }
+      }
+
       if (c == '@') {
         final startCol = col;
         // Timing-diagram anchor forms (captured as a single `atTime` lexeme so
@@ -443,6 +457,21 @@ class Lexer {
         final word = source.substring(start, i).toLowerCase();
         if (word == '@startuml') {
           emit(TokenType.startUml, word, startCol);
+          // Activity diagrams are free-form text between delimiters, so the
+          // body is handed to their line parser untouched.
+          final eol = source.indexOf('\n', i);
+          if (eol >= 0) {
+            final close = _endUmlRe.firstMatch(source.substring(eol + 1));
+            final end = close == null ? source.length : eol + 1 + close.start;
+            final body = source.substring(eol + 1, end);
+            if (looksLikeActivity(body.split('\n'))) {
+              line++;
+              emit(TokenType.activityBody, body, 1);
+              line += '\n'.allMatches(body).length;
+              i = end;
+              col = 1;
+            }
+          }
         } else if (word == '@enduml') {
           emit(TokenType.endUml, word, startCol);
         } else if (word == '@startmindmap') {
@@ -3055,6 +3084,8 @@ class Lexer {
         j = after;
         if (j < n && (source[j] == '*' || source[j] == 'o')) {
           j++;
+        } else if (j < n && source[j] == '>') {
+          j++; // `<..>`
         }
         // Reverse arrow (`<-`) may terminate at a lost-endpoint marker `]`
         // or `?`. Without this, sources like `Bob <-]`, `Bob x<-]` (the `x`

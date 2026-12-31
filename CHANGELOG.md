@@ -1,5 +1,53 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Activity diagrams: swimlanes (with colours and aliases), `switch`,
+  `elseif` chains (also stacked, with `!pragma useVerticalIf on`),
+  `backward`, `break`, `split`, `end merge` and join specs, connectors,
+  arrow styles and labels, nested bullets, floating / multi-line /
+  container notes, `package` / `group` / `rectangle` / `card` frames,
+  action colours, SDL and UML shapes by stereotype, and
+  `<style> activityDiagram`.
+- Gantt diagrams: closed and open days, resources, pauses, split tasks,
+  offsets and multiple constraints, links, notes, separators, colours and
+  completion, every `printscale`, localised calendars and
+  `<style> ganttDiagram`.
+- Preprocessor: expressions, `!function` / `!return`, `!unquoted`,
+  default and keyword arguments, `!while`, `!foreach`, `!ifdef` /
+  `!ifndef`, `!definelong`, `!include_once`, `!assert`, `!local` /
+  `!global`, JSON values and most of the `%builtin()` functions.
+  The macros of `<archimate/Archimate>` are built in, drawn as plain
+  boxes; other standard libraries go through `FileLoader`.
+- Inline markup: `[[url label]]` links (drawn, not clickable),
+  `<U+221E>`, `&#8734;`, common `<:emoji:>` names and `~` escapes.
+- Sequence diagrams: participant stereotypes and labels on `...delays...`.
+- Mindmap: `#` markdown headers; title, caption, header, footer and legend
+  inside the body.
+- `PumlView`, `Renderer` and `FlutterTextMeasurer` take a `fontFamily`.
+- `tool/fidelity`: renders every example sample and compares it with the
+  output of the official PlantUML jar.
+
+### Changed
+
+- Sequence, activity and Gantt diagrams follow the official proportions,
+  colours and fonts, so existing diagrams look different and have other
+  sizes. Lifelines now spread to fit the messages between them.
+- The standard filled arrow head has PlantUML's notched shape.
+- A Gantt task that ends on a given date includes that day.
+- `||N||` in sequence diagrams adds N pixels without drawing a mark, and
+  `...` dots the lifelines instead of printing an ellipsis.
+- `return` answers the latest open activation: `activate X` and self calls
+  count, creating a participant does not. The resulting `Message` now runs
+  forward from the callee to the caller.
+- Participant boxes span the whole sequence diagram, and the message that
+  creates a participant ends at its header.
+- Unterminated blocks and unknown lines in activity and Gantt diagrams are
+  reported as `ParserException`.
+- `PumlView` keeps its layout between rebuilds.
+
 ## 0.13.0
 
 ### Added

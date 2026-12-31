@@ -1,5 +1,12 @@
 import 'dart:convert' as convert;
 
+import 'builtins.dart';
+import 'expression.dart';
+import 'stdlib.dart';
+
+/// Returns the content of an included file. Library includes are passed with
+/// their angle brackets (`<office/Servers/server>`) when the library is not
+/// bundled.
 typedef FileLoader = String Function(String path);
 
 class PreprocessorException implements Exception {
@@ -10,43 +17,140 @@ class PreprocessorException implements Exception {
   String toString() => 'PreprocessorException($line): $message';
 }
 
+// --- Statements --------------------------------------------------------------
+
+sealed class _Stmt {
+  final int line;
+  const _Stmt(this.line);
+}
+
+class _Text extends _Stmt {
+  final String text;
+  const _Text(this.text, super.line);
+}
+
+class _Directive extends _Stmt {
+  final String name;
+  final String rest;
+  final String raw;
+  const _Directive(this.name, this.rest, this.raw, super.line);
+}
+
+class _Branch {
+  /// `if`, `ifdef`, `ifndef` or null for `!else`.
+  final String? test;
+  final String condition;
+  final int line;
+  final List<_Stmt> body = [];
+  _Branch(this.test, this.condition, this.line);
+}
+
+class _If extends _Stmt {
+  final List<_Branch> branches = [];
+  _If(super.line);
+}
+
+class _Loop extends _Stmt {
+  final bool isWhile;
+  final String header;
+  final List<_Stmt> body = [];
+  _Loop(this.isWhile, this.header, super.line);
+}
+
+class _Sub extends _Stmt {
+  final String id;
+  final List<_Stmt> body = [];
+  _Sub(this.id, super.line);
+}
+
+class _Definition extends _Stmt {
+  final _Callable callable;
+  const _Definition(this.callable, super.line);
+}
+
+class _LongDefine extends _Stmt {
+  final String header;
+  final List<String> body = [];
+  _LongDefine(this.header, super.line);
+}
+
+class _Param {
+  final String name;
+  final String? defaultValue;
+  const _Param(this.name, this.defaultValue);
+}
+
+/// A `!function` or `!procedure`.
+class _Callable {
+  final String name;
+  final List<_Param> params;
+  final bool isFunction;
+
+  /// `!unquoted`: arguments are taken as plain text, not evaluated.
+  final bool unquoted;
+  final List<_Stmt> body = [];
+  _Callable(this.name, this.params,
+      {required this.isFunction, required this.unquoted});
+
+  bool accepts(int positional, Set<String> named) =>
+      positional <= params.length &&
+      params
+          .skip(positional)
+          .every((p) => p.defaultValue != null || named.contains(p.name));
+}
+
 class _Macro {
-  final String name;
-  final List<String>? params;
+  final List<_Param>? params;
   final String body;
-  _Macro(this.name, this.params, this.body);
+  const _Macro(this.params, this.body);
 }
 
-class _Procedure {
-  final String name;
-  final List<String> params;
-  final List<String> bodyLines;
-  _Procedure(this.name, this.params, this.bodyLines);
+/// Unwinds out of a function body on `!return`.
+class _Return {
+  final Object value;
+  const _Return(this.value);
 }
 
-class _CondFrame {
-  bool active;
-  bool anyTaken;
-  bool inElse;
-  _CondFrame(this.active, this.anyTaken, this.inElse);
+/// Unwinds everything on `!exit`.
+class _Exit {
+  const _Exit();
 }
 
-class _Subs {
-  final Map<String, String> bins = {};
-}
+bool _isNameChar(int c) =>
+    (c >= 0x30 && c <= 0x39) ||
+    (c >= 0x41 && c <= 0x5A) ||
+    (c >= 0x61 && c <= 0x7A) ||
+    c == 0x5F;
 
-class Preprocessor {
+/// Interprets PlantUML's preprocessor language: variables, expressions,
+/// conditionals, loops, functions, procedures, macros and includes.
+class Preprocessor implements ExpressionScope {
+  static const _maxIterations = 10000;
+  static const _maxDepth = 200;
+
   final FileLoader? fileLoader;
   final Map<String, _Macro> _macros = {};
-  final Map<String, _Procedure> _procedures = {};
-  final _Subs _subs = _Subs();
+  final Map<String, Object> _globals = {};
+  final List<Map<String, Object>> _locals = [];
+  final Map<String, List<_Callable>> _callables = {};
+  final Map<String, String> _subs = {};
   final Set<String> _includeStack = {};
+  final Set<String> _included = {};
+  int _depth = 0;
+  int _line = 0;
 
   Preprocessor({this.fileLoader});
 
   String preprocess(String source) {
     final out = StringBuffer();
-    _process(source, out, sourceLabel: '<root>');
+    try {
+      _run(_parse(source, '<root>'), out);
+    } on _Exit {
+      // Keep what was produced so far, and close the diagram.
+      final open = RegExp(r'^\s*@start(\w+)', multiLine: true)
+          .firstMatch(out.toString());
+      if (open != null) out.writeln('@end${open[1]}');
+    }
     final result = out.toString();
     if (source.isNotEmpty &&
         !source.endsWith('\n') &&
@@ -56,924 +160,635 @@ class Preprocessor {
     return result;
   }
 
-  void _process(String source, StringBuffer out,
-      {required String sourceLabel}) {
-    final lines = const convert.LineSplitter().convert(source);
-    final cond = <_CondFrame>[];
-    String? capturingSub;
-    final captureBuf = StringBuffer();
-    _Procedure? capturingProc;
-    final procBuf = <String>[];
+  // --- Parsing ---------------------------------------------------------------
 
-    bool active() => cond.every((f) => f.active);
+  static final _directiveRe = RegExp(r'^!\s*(\$?\w+)\s*(.*?)\s*$');
+  static final _headerRe = RegExp(r'^(\$?\w+)\s*(?:\((.*?)\))?\s*(.*)$');
+
+  List<_Stmt> _parse(String source, String label) {
+    final lines = const convert.LineSplitter().convert(source);
+    final root = <_Stmt>[];
+    final open = <(String, _Stmt)>[]; // kind, statement
+    var body = root;
+    final bodies = <List<_Stmt>>[];
+
+    void push(String kind, _Stmt stmt, List<_Stmt> inner) {
+      body.add(stmt);
+      bodies.add(body);
+      open.add((kind, stmt));
+      body = inner;
+    }
+
+    void pop(String kind, String name, int line) {
+      if (open.isEmpty || open.last.$1 != kind) {
+        throw PreprocessorException('!$name without matching !$kind', line);
+      }
+      open.removeLast();
+      body = bodies.removeLast();
+    }
 
     for (var i = 0; i < lines.length; i++) {
       final raw = lines[i];
       final trimmed = raw.trimLeft();
-      final lineNo = i + 1;
-
-      if (capturingProc != null && !_isProcEnd(trimmed)) {
-        if (active()) {
-          procBuf.add(raw);
+      final n = i + 1;
+      final long = open.isEmpty ? null : open.last.$2;
+      if (long is _LongDefine) {
+        if (RegExp(r'^!\s*enddefinelong\b').hasMatch(trimmed)) {
+          pop('definelong', 'enddefinelong', n);
+        } else {
+          long.body.add(raw);
         }
         continue;
       }
-
-      if (capturingSub != null && !_isSubEnd(trimmed)) {
-        if (active()) {
-          captureBuf.writeln(raw);
-        }
+      final m = trimmed.startsWith('!!')
+          ? null
+          : _directiveRe.firstMatch(trimmed);
+      if (m == null) {
+        body.add(_Text(raw, n));
         continue;
       }
+      final word = m[1]!;
+      final name = word.startsWith(r'$') ? word : word.toLowerCase();
+      final rest = m[2]!;
+      switch (name) {
+        case 'if' || 'ifdef' || 'ifndef':
+          final branch = _Branch(name, rest, n);
+          push('if', _If(n)..branches.add(branch), branch.body);
+        case 'elseif' || 'else':
+          if (open.isEmpty || open.last.$1 != 'if') {
+            throw PreprocessorException('!$name without matching !if', n);
+          }
+          final branches = (open.last.$2 as _If).branches;
+          if (branches.last.test == null) {
+            throw PreprocessorException('!$name after !else', n);
+          }
+          final branch = _Branch(name == 'else' ? null : 'if', rest, n);
+          branches.add(branch);
+          body = branch.body;
+        case 'endif':
+          pop('if', name, n);
+        case 'while' || 'foreach':
+          final loop = _Loop(name == 'while', rest, n);
+          push(name, loop, loop.body);
+        case 'endwhile':
+          pop('while', name, n);
+        case 'endfor':
+          pop('foreach', name, n);
+        case 'startsub':
+          if (open.any((o) => o.$1 == 'startsub')) {
+            throw PreprocessorException('nested !startsub is not supported', n);
+          }
+          if (rest.isEmpty) {
+            throw PreprocessorException('!startsub requires an id', n);
+          }
+          final sub = _Sub(rest, n);
+          push('startsub', sub, sub.body);
+        case 'endsub':
+          pop('startsub', name, n);
+        case 'definelong':
+          push('definelong', _LongDefine(rest, n), []);
+        case 'unquoted' || 'final' || 'function' || 'procedure':
+          final callable = _parseCallable('$name $rest', n);
+          final inline = callable.$2;
+          if (inline != null) {
+            callable.$1.body.addAll(_parse(inline, label));
+            body.add(_Definition(callable.$1, n));
+          } else {
+            push(callable.$1.isFunction ? 'function' : 'procedure',
+                _Definition(callable.$1, n), callable.$1.body);
+          }
+        case 'endfunction' || 'endprocedure':
+          pop(name.substring(3), name, n);
+        default:
+          body.add(_Directive(name, rest, raw, n));
+      }
+    }
+    if (open.isNotEmpty) {
+      throw PreprocessorException(
+          'unterminated !${open.last.$1} in $label', lines.length);
+    }
+    return root;
+  }
 
-      if (trimmed.startsWith('!')) {
-        final directive = _parseDirective(trimmed);
-        switch (directive.name) {
-          case 'define':
-            if (active()) _handleDefine(directive.rest, lineNo);
+  /// Parses a definition header; the second value is the body of a
+  /// single-line `!function $f($x) !return ...`.
+  (_Callable, String?) _parseCallable(String text, int line) {
+    var unquoted = false;
+    var isFunction = false;
+    var rest = text;
+    while (true) {
+      final m = RegExp(r'^(unquoted|final|function|procedure)\b\s*',
+              caseSensitive: false)
+          .firstMatch(rest);
+      if (m == null) break;
+      rest = rest.substring(m.end);
+      final word = m[1]!.toLowerCase();
+      if (word == 'unquoted') unquoted = true;
+      if (word == 'function') isFunction = true;
+      if (word == 'function' || word == 'procedure') break;
+    }
+    final name = RegExp(r'^\$?\w+').firstMatch(rest)?[0];
+    if (name == null) {
+      throw PreprocessorException(
+          '!${isFunction ? 'function' : 'procedure'} requires a name', line);
+    }
+    rest = rest.substring(name.length).trimLeft();
+    var params = const <_Param>[];
+    if (rest.startsWith('(')) {
+      final args = _splitArgs(rest, 0);
+      if (args == null) {
+        throw PreprocessorException('unterminated parameter list', line);
+      }
+      params = _params(args.$1);
+      rest = rest.substring(args.$2).trim();
+    }
+    return (
+      _Callable(name, params, isFunction: isFunction, unquoted: unquoted),
+      rest.startsWith('!') ? rest : null,
+    );
+  }
+
+  static List<_Param> _params(List<String> specs) => [
+        for (final spec in specs)
+          if (spec.isNotEmpty)
+            spec.contains('=')
+                ? _Param(spec.substring(0, spec.indexOf('=')).trim(),
+                    spec.substring(spec.indexOf('=') + 1).trim())
+                : _Param(spec, null),
+      ];
+
+  // --- Execution -------------------------------------------------------------
+
+  void _run(List<_Stmt> body, StringBuffer out) {
+    for (final stmt in body) {
+      _line = stmt.line;
+      switch (stmt) {
+        case _Text():
+          out.writeln(_expand(stmt.text));
+        case _If():
+          for (final branch in stmt.branches) {
+            if (!_test(branch)) continue;
+            _run(branch.body, out);
             break;
-          case 'undef':
-          case 'undefine':
-            if (active()) _handleUndef(directive.rest, lineNo);
-            break;
-          case 'if':
-            final cnd = active() ? _evalExpr(directive.rest, lineNo) : false;
-            cond.add(_CondFrame(cnd, cnd, false));
-            break;
-          case 'elseif':
-            if (cond.isEmpty) {
-              throw PreprocessorException(
-                  '!elseif without matching !if', lineNo);
-            }
-            final f = cond.last;
-            if (f.inElse) {
-              throw PreprocessorException(
-                  '!elseif after !else', lineNo);
-            }
-            final outerActive =
-                cond.length == 1 ? true : cond[cond.length - 2].active;
-            if (!outerActive || f.anyTaken) {
-              f.active = false;
-            } else {
-              final cnd = _evalExpr(directive.rest, lineNo);
-              f.active = cnd;
-              if (cnd) f.anyTaken = true;
-            }
-            break;
-          case 'else':
-            if (cond.isEmpty) {
-              throw PreprocessorException(
-                  '!else without matching !if', lineNo);
-            }
-            final f = cond.last;
-            if (f.inElse) {
-              throw PreprocessorException(
-                  'duplicate !else', lineNo);
-            }
-            f.inElse = true;
-            final outerActive =
-                cond.length == 1 ? true : cond[cond.length - 2].active;
-            f.active = outerActive && !f.anyTaken;
-            if (f.active) f.anyTaken = true;
-            break;
-          case 'endif':
-            if (cond.isEmpty) {
-              throw PreprocessorException(
-                  '!endif without matching !if', lineNo);
-            }
-            cond.removeLast();
-            break;
-          case 'include':
-            if (active()) _handleInclude(directive.rest, out, lineNo);
-            break;
-          case 'includesub':
-            if (active()) _handleIncludeSub(directive.rest, out, lineNo);
-            break;
-          case 'startsub':
-            if (active()) {
-              if (capturingSub != null) {
-                throw PreprocessorException(
-                    'nested !startsub is not supported', lineNo);
-              }
-              final id = directive.rest.trim();
-              if (id.isEmpty) {
-                throw PreprocessorException(
-                    '!startsub requires an id', lineNo);
-              }
-              capturingSub = id;
-              captureBuf.clear();
-            }
-            break;
-          case 'endsub':
-            if (capturingSub == null) {
-              throw PreprocessorException(
-                  '!endsub without matching !startsub', lineNo);
-            }
-            _subs.bins[capturingSub] = captureBuf.toString();
-            capturingSub = null;
-            captureBuf.clear();
-            break;
-          case 'pragma':
-            break;
-          case 'theme':
-            break;
-          case 'procedure':
-            if (active()) {
-              final proc = _parseProcedureHeader(directive.rest, lineNo);
-              capturingProc = proc;
-              procBuf.clear();
-            }
-            break;
-          case 'unquoted':
-          case 'final':
-            // PlantUML allows `!unquoted procedure …` and `!final procedure …`
-            // modifier prefixes (also `!unquoted function`, `!final function`).
-            // The expansion semantics differ from a plain `!procedure` (the
-            // result is spliced unquoted into the source), but for visual
-            // rendering we just need the block to round-trip through the
-            // preprocessor without aborting. Capture the body as an opaque
-            // block that we silently drop on `!endprocedure` / `!endfunction`.
-            if (active()) {
-              final rest = directive.rest.trimLeft();
-              if (rest.startsWith('procedure') ||
-                  rest.startsWith('function')) {
-                capturingProc = _Procedure('', const [], const []);
-                procBuf.clear();
-              }
-            }
-            break;
-          case 'endprocedure':
-            if (capturingProc == null) {
-              throw PreprocessorException(
-                  '!endprocedure without matching !procedure', lineNo);
-            }
-            if (capturingProc.name.isNotEmpty) {
-              _procedures[capturingProc.name] = _Procedure(
-                  capturingProc.name, capturingProc.params, List.of(procBuf));
-            }
-            capturingProc = null;
-            procBuf.clear();
-            break;
-          case 'function':
-          case 'return':
-          case 'endfunction':
-          case 'include_many':
-            // `!endfunction` may close a previously-captured unquoted/final
-            // function block. Treat it symmetrically with `!endprocedure`.
-            if (directive.name == 'endfunction' && capturingProc != null) {
-              if (capturingProc.name.isNotEmpty) {
-                _procedures[capturingProc.name] = _Procedure(
-                    capturingProc.name, capturingProc.params, List.of(procBuf));
-              }
-              capturingProc = null;
-              procBuf.clear();
-            }
-            break;
-          default:
-            if (active() &&
-                directive.name.startsWith(r'$') &&
-                directive.rest.startsWith('=')) {
-              _handleVarAssign(
-                  directive.name, directive.rest.substring(1).trim(), lineNo);
-            }
-            break;
+          }
+        case _Loop():
+          _runLoop(stmt, out);
+        case _Sub():
+          final inner = StringBuffer();
+          _run(stmt.body, inner);
+          _subs[stmt.id] = inner.toString();
+          if (_includeStack.isEmpty) out.write(inner);
+        case _Definition(:final callable):
+          final known = _callables.putIfAbsent(callable.name, () => []);
+          known.removeWhere((c) => c.params.length == callable.params.length);
+          known.add(callable);
+        case _LongDefine():
+          final m = _headerRe.firstMatch(stmt.header);
+          if (m == null) {
+            throw PreprocessorException('!definelong requires a name', _line);
+          }
+          _macros[m[1]!] = _Macro(
+              m[2] == null ? null : _params(_commaSplit(m[2]!)),
+              stmt.body.join('\n'));
+        case _Directive():
+          _runDirective(stmt, out);
+      }
+    }
+  }
+
+  bool _test(_Branch branch) => switch (branch.test) {
+        null => true,
+        'ifdef' => isDefined(branch.condition.trim()),
+        'ifndef' => !isDefined(branch.condition.trim()),
+        _ => isTruthy(_eval(branch.condition, branch.line)),
+      };
+
+  Object _eval(String src, int line) =>
+      ExpressionParser(src, line, this).evaluate();
+
+  void _runLoop(_Loop loop, StringBuffer out) {
+    if (loop.isWhile) {
+      var count = 0;
+      while (isTruthy(_eval(loop.header, loop.line))) {
+        if (++count > _maxIterations) {
+          throw PreprocessorException('!while does not terminate', loop.line);
         }
-        continue;
+        _run(loop.body, out);
       }
-
-      if (!active()) continue;
-
-      if (_tryExpandProcedureCall(raw, trimmed, out)) {
-        continue;
-      }
-
-      final expanded = _expand(raw);
-      out.writeln(expanded);
+      return;
     }
-
-    if (cond.isNotEmpty) {
-      throw PreprocessorException(
-          'unterminated !if in $sourceLabel', lines.length);
+    final m = RegExp(r'^(\$?\w+)\s+in\s+(.+)$').firstMatch(loop.header);
+    if (m == null) {
+      throw PreprocessorException('expected "!foreach \$x in ..."', loop.line);
     }
-    if (capturingSub != null) {
-      throw PreprocessorException(
-          'unterminated !startsub in $sourceLabel', lines.length);
-    }
-    if (capturingProc != null) {
-      throw PreprocessorException(
-          'unterminated !procedure in $sourceLabel', lines.length);
+    final items = _eval(m[2]!, loop.line);
+    for (final item in switch (items) {
+      List() => items,
+      Map() => items.keys,
+      _ => const [],
+    }) {
+      _assign(m[1]!, item as Object);
+      _run(loop.body, out);
     }
   }
 
-  bool _isSubEnd(String trimmed) {
-    if (!trimmed.startsWith('!')) return false;
-    final d = _parseDirective(trimmed);
-    return d.name == 'endsub';
-  }
-
-  bool _isProcEnd(String trimmed) {
-    if (!trimmed.startsWith('!')) return false;
-    final d = _parseDirective(trimmed);
-    return d.name == 'endprocedure' || d.name == 'endfunction';
-  }
-
-  _Procedure _parseProcedureHeader(String rest, int lineNo) {
-    final src = rest.trim();
-    if (src.isEmpty) {
-      throw PreprocessorException(
-          '!procedure requires a \$name', lineNo);
-    }
-    // Standard PlantUML procedure names start with `$`, but some published
-    // examples (notably the Salt-embedded activity-diagram pattern) declare
-    // procedures with a bare identifier prefix (e.g. `!procedure _choose()`).
-    // Accept either form so the block can round-trip through the
-    // preprocessor — the body is dropped for visual rendering either way.
-    var i = 0;
-    if (src.codeUnitAt(0) == 0x24) {
-      i = 1;
-    }
-    while (i < src.length && _isNameChar(src.codeUnitAt(i))) {
-      i++;
-    }
-    if (i == 0 || (i == 1 && src.codeUnitAt(0) == 0x24)) {
-      throw PreprocessorException(
-          '!procedure requires a \$name', lineNo);
-    }
-    final name = src.substring(0, i);
-    final params = <String>[];
-    if (i < src.length && src[i] == '(') {
-      final close = src.indexOf(')', i);
-      if (close < 0) {
-        throw PreprocessorException(
-            'unterminated !procedure parameter list', lineNo);
-      }
-      final inside = src.substring(i + 1, close);
-      for (final p in inside.split(',')) {
-        final t = p.trim();
-        if (t.isEmpty) continue;
-        params.add(t);
-      }
-    }
-    return _Procedure(name, params, const []);
-  }
-
-  void _handleVarAssign(String name, String value, int lineNo) {
-    if (name.length < 2) {
-      throw PreprocessorException(
-          '!\$ assignment requires a name', lineNo);
-    }
-    var v = value;
-    if (v.length >= 2 && v.startsWith('"') && v.endsWith('"')) {
-      v = v.substring(1, v.length - 1);
-    }
-    _macros[name] = _Macro(name, null, v);
-  }
-
-  bool _tryExpandProcedureCall(
-      String raw, String trimmed, StringBuffer out) {
-    if (trimmed.isEmpty || trimmed.codeUnitAt(0) != 0x24) return false;
-    var i = 1;
-    while (i < trimmed.length && _isNameChar(trimmed.codeUnitAt(i))) {
-      i++;
-    }
-    if (i == 1) return false;
-    final name = trimmed.substring(0, i);
-    final proc = _procedures[name];
-    if (proc == null) return false;
-    if (i >= trimmed.length || trimmed[i] != '(') return false;
-    final args = _parseArgs(trimmed, i);
-    if (args == null) return false;
-    final indent = raw.substring(0, raw.length - trimmed.length);
-    for (final bodyLine in proc.bodyLines) {
-      var line = bodyLine;
-      for (var k = 0; k < proc.params.length && k < args.values.length; k++) {
-        line = _replaceLiteral(
-            line, proc.params[k], _unquoteArg(args.values[k]));
-      }
-      final expanded = _expand(indent + line);
-      out.writeln(expanded);
-    }
-    return true;
-  }
-
-  String _unquoteArg(String v) {
-    if (v.length >= 2 && v.startsWith('"') && v.endsWith('"')) {
-      return v.substring(1, v.length - 1);
-    }
-    return v;
-  }
-
-  String _replaceLiteral(String body, String name, String value) {
-    if (name.isEmpty) return body;
-    final out = StringBuffer();
-    var i = 0;
-    while (i < body.length) {
-      if (i + name.length <= body.length &&
-          body.substring(i, i + name.length) == name) {
-        final after = i + name.length;
-        final okAfter =
-            after >= body.length || !_isNameChar(body.codeUnitAt(after));
-        if (okAfter) {
-          out.write(value);
-          i = after;
-          continue;
+  void _runDirective(_Directive d, StringBuffer out) {
+    switch (d.name) {
+      case 'define':
+        final m = _headerRe.firstMatch(d.rest);
+        if (m == null) {
+          throw PreprocessorException('!define requires a name', d.line);
         }
-      }
-      out.write(body[i]);
-      i++;
+        _macros[m[1]!] =
+            _Macro(m[2] == null ? null : _params(_commaSplit(m[2]!)), m[3]!);
+      case 'undef' || 'undefine':
+        if (d.rest.isEmpty) {
+          throw PreprocessorException('!undef requires a name', d.line);
+        }
+        _macros.remove(d.rest);
+        _globals.remove(d.rest);
+      case 'include' || 'include_many' || 'include_once' || 'includeurl':
+        _include(d, out);
+      case 'includesub':
+        if (!d.rest.contains('!')) {
+          throw PreprocessorException(
+              '!includesub requires "path!sub_id"', d.line);
+        }
+        _include(d, out);
+      case 'return':
+        throw _Return(_eval(d.rest, d.line));
+      case 'exit':
+        throw const _Exit();
+      case 'assert':
+        final m = RegExp(r'^(.*?)(?::\s*"?(.*?)"?)?$').firstMatch(d.rest)!;
+        if (!isTruthy(_eval(m[1]!, d.line))) {
+          throw PreprocessorException(
+              'Assertion error : ${m[2] ?? m[1]}', d.line);
+        }
+      case 'local' || 'global':
+        final m = RegExp(r'^(\$?\w+)\s*(.*)$').firstMatch(d.rest);
+        if (m != null) _assignment(m[1]!, m[2]!, d.line, scope: d.name);
+      case 'option':
+        // Regex and EBNF diagrams read their options themselves.
+        out.writeln(d.raw);
+      case 'pragma':
+        if (d.rest.toLowerCase().startsWith('useverticalif')) {
+          out.writeln(d.raw);
+        }
+      default:
+        // `!$x = ...`; anything else is an unknown directive and ignored.
+        _assignment(d.name, d.rest, d.line);
     }
-    return out.toString();
   }
 
-  _Directive _parseDirective(String trimmed) {
-    final body = trimmed.substring(1);
-    if (body.isNotEmpty && body.codeUnitAt(0) == 0x24) {
-      var i = 1;
-      while (i < body.length && _isNameChar(body.codeUnitAt(i))) {
-        i++;
-      }
-      final name = body.substring(0, i);
-      final rest = body.substring(i).trimLeft();
-      return _Directive(name, rest);
+  void _assignment(String name, String rest, int line, {String? scope}) {
+    final m = RegExp(r'^(\?)?=\s*(.*)$').firstMatch(rest);
+    if (m == null) return;
+    if (m[1] != null && lookup(name) != null) return;
+    Object value;
+    try {
+      value = _eval(m[2]!, line);
+    } on PreprocessorException {
+      // Tolerate unquoted text on the right-hand side.
+      value = _expand(m[2]!);
     }
-    var i = 0;
-    while (i < body.length && _isNameChar(body.codeUnitAt(i))) {
-      i++;
-    }
-    final name = body.substring(0, i).toLowerCase();
-    final rest = body.substring(i).trimLeft();
-    return _Directive(name, rest);
+    _assign(name, value, scope: scope);
   }
 
-  bool _isNameChar(int c) =>
-      (c >= 0x30 && c <= 0x39) ||
-      (c >= 0x41 && c <= 0x5A) ||
-      (c >= 0x61 && c <= 0x7A) ||
-      c == 0x5F;
-
-  void _handleDefine(String rest, int lineNo) {
-    if (rest.isEmpty) {
-      throw PreprocessorException('!define requires a name', lineNo);
+  void _assign(String name, Object value, {String? scope}) {
+    if (_locals.isEmpty ||
+        scope == 'global' ||
+        scope == null &&
+            !_locals.last.containsKey(name) &&
+            _globals.containsKey(name)) {
+      _globals[name] = value;
+    } else {
+      _locals.last[name] = value;
     }
-    var i = 0;
-    while (i < rest.length && _isNameStart(rest.codeUnitAt(i), i == 0)) {
-      i++;
-    }
-    if (i == 0) {
-      throw PreprocessorException('!define requires a name', lineNo);
-    }
-    final name = rest.substring(0, i);
-    List<String>? params;
-    var pos = i;
-    if (pos < rest.length && rest[pos] == '(') {
-      final close = rest.indexOf(')', pos);
-      if (close < 0) {
-        throw PreprocessorException(
-            'unterminated !define parameter list', lineNo);
-      }
-      final inside = rest.substring(pos + 1, close);
-      params = inside
-          .split(',')
-          .map((p) => p.trim())
-          .where((p) => p.isNotEmpty)
-          .toList();
-      pos = close + 1;
-    }
-    final value = rest.substring(pos).trim();
-    _macros[name] = _Macro(name, params, value);
   }
 
-  bool _isNameStart(int c, bool first) {
-    if (first) {
-      return (c >= 0x41 && c <= 0x5A) ||
-          (c >= 0x61 && c <= 0x7A) ||
-          c == 0x5F;
-    }
-    return _isNameChar(c);
-  }
-
-  void _handleUndef(String rest, int lineNo) {
-    final name = rest.trim();
-    if (name.isEmpty) {
-      throw PreprocessorException('!undef requires a name', lineNo);
-    }
-    _macros.remove(name);
-  }
-
-  void _handleInclude(String rest, StringBuffer out, int lineNo) {
-    if (fileLoader == null) {
-      throw PreprocessorException(
-          'file loader not configured for !include', lineNo);
-    }
-    var path = rest.trim();
+  void _include(_Directive d, StringBuffer out) {
+    var path = _expand(d.rest);
     String? subId;
-    final bang = path.indexOf('!');
+    // `path!sub`; a leading URL scheme has no `!`.
+    final bang = path.lastIndexOf('!');
     if (bang >= 0) {
       subId = path.substring(bang + 1).trim();
       path = path.substring(0, bang).trim();
     }
+    path = _unquote(path.trim());
     if (_includeStack.contains(path)) {
-      throw PreprocessorException(
-          'circular include of "$path"', lineNo);
+      throw PreprocessorException('circular include of "$path"', d.line);
     }
-    final String content;
-    try {
-      content = fileLoader!(path);
-    } catch (e) {
-      throw PreprocessorException(
-          'failed to load "$path": $e', lineNo);
+    if (subId == null &&
+        d.name == 'include_once' &&
+        _included.contains(path)) {
+      return;
     }
+    final content = _load(path, d);
+    _included.add(path);
     _includeStack.add(path);
     try {
+      final inner = StringBuffer();
+      _run(_parse(content, path), inner);
       if (subId == null) {
-        _process(content, out, sourceLabel: path);
+        // Included diagrams contribute their body only.
+        out.write(inner
+            .toString()
+            .replaceAll(RegExp(r'^\s*@(start|end)\w+.*\n', multiLine: true), ''));
       } else {
-        final scratch = StringBuffer();
-        _process(content, scratch, sourceLabel: path);
-        final bin = _subs.bins[subId];
-        if (bin == null) {
+        final sub = _subs[subId];
+        if (sub == null) {
           throw PreprocessorException(
-              'no !startsub "$subId" in "$path"', lineNo);
+              'no !startsub "$subId" in "$path"', d.line);
         }
-        out.write(bin);
+        out.write(sub);
       }
     } finally {
       _includeStack.remove(path);
     }
   }
 
-  void _handleIncludeSub(String rest, StringBuffer out, int lineNo) {
+  String _load(String path, _Directive d) {
+    final library = RegExp(r'^<(.+)>$').firstMatch(path)?[1];
+    final bundled = library == null ? null : bundledLibrary(library);
+    if (bundled != null) return bundled;
     if (fileLoader == null) {
       throw PreprocessorException(
-          'file loader not configured for !includesub', lineNo);
+          library == null
+              ? 'file loader not configured for !${d.name}'
+              : 'standard library "$library" is not bundled',
+          d.line);
     }
-    final spec = rest.trim();
-    final bang = spec.indexOf('!');
-    if (bang < 0) {
-      throw PreprocessorException(
-          '!includesub requires "path!sub_id"', lineNo);
-    }
-    final path = spec.substring(0, bang).trim();
-    final subId = spec.substring(bang + 1).trim();
-    if (_includeStack.contains(path)) {
-      throw PreprocessorException(
-          'circular include of "$path"', lineNo);
-    }
-    final String content;
     try {
-      content = fileLoader!(path);
+      return fileLoader!(path);
     } catch (e) {
-      throw PreprocessorException(
-          'failed to load "$path": $e', lineNo);
-    }
-    _includeStack.add(path);
-    try {
-      final scratch = StringBuffer();
-      _process(content, scratch, sourceLabel: path);
-      final bin = _subs.bins[subId];
-      if (bin == null) {
-        throw PreprocessorException(
-            'no !startsub "$subId" in "$path"', lineNo);
-      }
-      out.write(bin);
-    } finally {
-      _includeStack.remove(path);
+      throw PreprocessorException('failed to load "$path": $e', d.line);
     }
   }
 
-  String _expand(String line) {
+  // --- Scope -----------------------------------------------------------------
+
+  @override
+  Object? lookup(String name) {
+    final value =
+        (_locals.isEmpty ? null : _locals.last[name]) ?? _globals[name];
+    if (value != null) return value;
+    final macro = _macros[name];
+    if (macro == null || macro.params != null) return null;
+    return int.tryParse(macro.body) ?? macro.body;
+  }
+
+  @override
+  bool isDefined(String name) =>
+      _macros.containsKey(name) ||
+      _callables.containsKey(name) ||
+      lookup(name) != null;
+
+  @override
+  bool isFunction(String name) =>
+      _callables[name]?.any((c) => c.isFunction) ?? false;
+
+  @override
+  Object call(String name, List<Object> args, Map<String, Object> named) {
+    if (!name.startsWith('%')) return _invoke(name, args, named, null);
+    final id = name.toLowerCase();
+    String arg(int i) => i < args.length ? valueToText(args[i]) : '';
+    switch (id) {
+      case '%function_exists':
+        return _callables.containsKey(arg(0)) ||
+                pureBuiltins.containsKey(arg(0))
+            ? 1
+            : 0;
+      case '%variable_exists':
+        return lookup(arg(0)) != null ? 1 : 0;
+      case '%get_variable_value':
+        return lookup(arg(0)) ?? '';
+      case '%set_variable_value':
+        if (args.length > 1) _assign(arg(0), args[1]);
+        return '';
+      case '%eval':
+        return _eval(arg(0), _line);
+      case '%call_user_func':
+        return _invoke(arg(0), args.skip(1).toList(), named, null);
+      case '%invoke_procedure' || '%retrieve_procedure':
+        final out = StringBuffer();
+        _invoke(arg(0), args.skip(1).toList(), named, out);
+        return _dropLastNewline(out.toString());
+    }
+    final builtin = pureBuiltins[id];
+    if (builtin == null) {
+      throw PreprocessorException('Unknown built-in function $name', _line);
+    }
+    try {
+      return builtin(args);
+    } on FormatException catch (e) {
+      throw PreprocessorException('$name: ${e.message}', _line);
+    }
+  }
+
+  /// Runs a user function or procedure. Procedure output goes to [out].
+  Object _invoke(String name, List<Object> args, Map<String, Object> named,
+      StringBuffer? out) {
+    final candidates = _callables[name] ?? const [];
+    final target = candidates
+            .where((c) => c.accepts(args.length, named.keys.toSet()))
+            .firstOrNull ??
+        candidates.firstOrNull;
+    if (target == null) {
+      throw PreprocessorException('Unknown function $name', _line);
+    }
+    if (++_depth > _maxDepth) {
+      throw PreprocessorException('calls nested too deeply in $name', _line);
+    }
+    final locals = <String, Object>{};
+    for (final (i, p) in target.params.indexed) {
+      locals[p.name] = i < args.length
+          ? args[i]
+          : named[p.name] ??
+              (p.defaultValue == null ? '' : _argument(p.defaultValue!));
+    }
+    _locals.add(locals);
+    try {
+      _run(target.body, out ?? StringBuffer());
+      return '';
+    } on _Return catch (r) {
+      return r.value;
+    } finally {
+      _locals.removeLast();
+      _depth--;
+    }
+  }
+
+  /// Evaluates a call argument, falling back to its text for the common
+  /// unquoted forms (`#LightBlue`, `Some name`).
+  Object _argument(String text) {
+    if (RegExp(r'^\w*[A-Za-z_]\w*$').hasMatch(text) && !isDefined(text)) {
+      return text;
+    }
+    try {
+      return _eval(text, _line);
+    } on PreprocessorException {
+      return _expand(_unquote(text));
+    }
+  }
+
+  // --- Text expansion --------------------------------------------------------
+
+  static final _wordRe = RegExp(r'[$%]?[A-Za-z_]\w*');
+  static final _pathRe = RegExp(r'\.\w+|\[[^\]]*\]');
+
+  /// Replaces variables, macros and calls in [line]. Macros made by
+  /// `!define` are left alone inside double quotes.
+  String _expand(String line, {Set<String> active = const {}}) {
     final out = StringBuffer();
+    var quoted = false;
     var i = 0;
     while (i < line.length) {
       final c = line[i];
-      if (c == '"') {
-        out.write(c);
-        i++;
-        while (i < line.length) {
-          out.write(line[i]);
-          if (line[i] == '"') {
-            i++;
-            break;
-          }
+      if (c == '"') quoted = !quoted;
+      final m = _wordRe.matchAsPrefix(line, i);
+      // A name must not start in the middle of a word such as `2nd`.
+      if (m == null) {
+        if (_isNameChar(line.codeUnitAt(i))) {
+          final word = RegExp(r'\w+').matchAsPrefix(line, i)!;
+          out.write(word[0]);
+          i = word.end;
+        } else {
+          out.write(c);
           i++;
         }
         continue;
       }
-      if (c == r'$' &&
-          i + 1 < line.length &&
-          _isIdStart(line.codeUnitAt(i + 1))) {
-        var j = i + 1;
-        while (j < line.length && _isNameChar(line.codeUnitAt(j))) {
-          j++;
-        }
-        final name = line.substring(i, j);
-        final macro = _macros[name];
-        if (macro != null && macro.params == null) {
-          out.write(macro.body);
-          i = j;
-          continue;
-        }
-        out.write(name);
-        i = j;
-        continue;
-      }
-      if (_isIdStart(line.codeUnitAt(i))) {
-        var j = i;
-        while (j < line.length && _isNameChar(line.codeUnitAt(j))) {
-          j++;
-        }
-        final name = line.substring(i, j);
-        final macro = _macros[name];
-        if (macro != null) {
-          if (macro.params != null) {
-            if (j < line.length && line[j] == '(') {
-              final args = _parseArgs(line, j);
-              if (args != null) {
-                final expanded = _applyMacro(macro, args.values);
-                out.write(expanded);
-                i = args.endPos;
-                continue;
-              }
-            }
-            out.write(name);
-            i = j;
-          } else {
-            out.write(macro.body);
-            i = j;
-          }
-          continue;
-        }
-        out.write(name);
-        i = j;
-        continue;
-      }
-      out.write(c);
-      i++;
+      final name = m[0]!;
+      final plain = !name.startsWith(RegExp(r'[$%]'));
+      final (text, end) = plain && quoted && !_callables.containsKey(name)
+          ? (null, 0)
+          : _expandName(name, line, m.end, active);
+      out.write(text ?? name);
+      i = text == null ? m.end : end;
     }
     return out.toString();
   }
 
-  bool _isIdStart(int c) =>
-      (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A) || c == 0x5F;
+  /// Expansion of [name] ending before [after], with the position to resume
+  /// from; a null text means it is not ours to expand.
+  (String?, int) _expandName(
+      String name, String line, int after, Set<String> active) {
+    final isCall = after < line.length && line[after] == '(';
+    final callables = _callables[name];
+    if (isCall && callables != null) {
+      final split = _splitArgs(line, after);
+      if (split == null) return (null, 0);
+      final (parts, end) = split;
+      final args = <Object>[];
+      final named = <String, Object>{};
+      for (final part in parts) {
+        final key = RegExp(r'^(\$\w+)\s*=(?!=)\s*(.*)$').firstMatch(part);
+        Object value(String s) =>
+            callables.first.unquoted ? _expand(s) : _argument(s);
+        if (key != null) {
+          named[key[1]!] = value(key[2]!);
+        } else {
+          args.add(value(part));
+        }
+      }
+      if (callables.first.isFunction) {
+        return (valueToText(_invoke(name, args, named, null)), end);
+      }
+      final out = StringBuffer();
+      _invoke(name, args, named, out);
+      return (_dropLastNewline(out.toString()), end);
+    }
+    if (name.startsWith('%')) {
+      final id = name.toLowerCase();
+      final known = pureBuiltins.containsKey(id) ||
+          const {
+            '%function_exists',
+            '%variable_exists',
+            '%get_variable_value',
+            '%set_variable_value',
+            '%eval',
+            '%call_user_func',
+            '%invoke_procedure',
+            '%retrieve_procedure',
+          }.contains(id);
+      if (!isCall || !known) return (null, 0);
+      final parser = ExpressionParser(line, _line, this, pos: after);
+      final (args, named) = parser.arguments();
+      return (valueToText(call(name, args, named)), parser.pos);
+    }
+    final macro = _macros[name];
+    if (macro != null && !active.contains(name)) {
+      final params = macro.params;
+      if (params == null) {
+        return (_expand(macro.body, active: {...active, name}), after);
+      }
+      final split = isCall ? _splitArgs(line, after) : null;
+      if (split == null) return (null, 0);
+      final (args, end) = split;
+      final values = {
+        for (final (i, p) in params.indexed)
+          p.name: i < args.length ? args[i] : p.defaultValue ?? '',
+      };
+      final body = macro.body.replaceAllMapped(
+          RegExp(r'\$?[A-Za-z_]\w*'), (m) => values[m[0]] ?? m[0]!);
+      return (
+        _expand(body.replaceAll('##', ''), active: {...active, name}),
+        end
+      );
+    }
+    Object? value = name.startsWith(r'$') ? lookup(name) : null;
+    if (value == null) return (null, 0);
+    var end = after;
+    while (value is Map || value is List) {
+      final m = _pathRe.matchAsPrefix(line, end);
+      if (m == null) break;
+      final step = m[0]!;
+      final key = step.startsWith('.')
+          ? step.substring(1)
+          : _eval(step.substring(1, step.length - 1), _line);
+      value = ExpressionParser.member(value!, key);
+      end = m.end;
+    }
+    return (valueToText(value), end);
+  }
 
-  _ArgList? _parseArgs(String line, int openPos) {
-    var i = openPos + 1;
+  // --- Helpers ---------------------------------------------------------------
+
+  static String _dropLastNewline(String s) =>
+      s.endsWith('\n') ? s.substring(0, s.length - 1) : s;
+
+  static String _unquote(String v) =>
+      v.length >= 2 && v.startsWith('"') && v.endsWith('"')
+          ? v.substring(1, v.length - 1)
+          : v;
+
+  static List<String> _commaSplit(String s) =>
+      [for (final part in s.split(',')) part.trim()];
+
+  /// Splits `(a, "b, c", f(d))` starting at [open]; returns the trimmed
+  /// arguments and the position after the closing parenthesis.
+  static (List<String>, int)? _splitArgs(String line, int open) {
     final args = <String>[];
-    final cur = StringBuffer();
+    var start = open + 1;
     var depth = 0;
-    while (i < line.length) {
+    var quoted = false;
+    for (var i = open + 1; i < line.length; i++) {
       final c = line[i];
-      if (c == '"') {
-        cur.write(c);
-        i++;
-        while (i < line.length) {
-          cur.write(line[i]);
-          if (line[i] == '"') {
-            i++;
-            break;
-          }
-          i++;
+      if (c == '"') quoted = !quoted;
+      if (quoted) continue;
+      if (c == '(' || c == '[' || c == '{') depth++;
+      if (depth == 0 && (c == ',' || c == ')')) {
+        args.add(line.substring(start, i).trim());
+        start = i + 1;
+        if (c == ')') {
+          return (args.length == 1 && args.single.isEmpty ? [] : args, i + 1);
         }
-        continue;
-      }
-      if (c == '(') {
-        depth++;
-        cur.write(c);
-        i++;
-        continue;
-      }
-      if (c == ')') {
-        if (depth == 0) {
-          args.add(cur.toString().trim());
-          return _ArgList(args, i + 1);
-        }
+      } else if (c == ')' || c == ']' || c == '}') {
         depth--;
-        cur.write(c);
-        i++;
-        continue;
       }
-      if (c == ',' && depth == 0) {
-        args.add(cur.toString().trim());
-        cur.clear();
-        i++;
-        continue;
-      }
-      cur.write(c);
-      i++;
     }
     return null;
   }
-
-  String _applyMacro(_Macro macro, List<String> args) {
-    final params = macro.params!;
-    if (args.length != params.length) {
-      return macro.body;
-    }
-    var body = macro.body;
-    for (var k = 0; k < params.length; k++) {
-      body = _replaceIdentifier(body, params[k], args[k]);
-    }
-    return body;
-  }
-
-  String _replaceIdentifier(String body, String name, String value) {
-    final out = StringBuffer();
-    var i = 0;
-    while (i < body.length) {
-      if (_isIdStart(body.codeUnitAt(i))) {
-        var j = i;
-        while (j < body.length && _isNameChar(body.codeUnitAt(j))) {
-          j++;
-        }
-        final word = body.substring(i, j);
-        if (word == name) {
-          out.write(value);
-        } else {
-          out.write(word);
-        }
-        i = j;
-      } else {
-        out.write(body[i]);
-        i++;
-      }
-    }
-    return out.toString();
-  }
-
-  bool _evalExpr(String src, int lineNo) {
-    final p = _ExprParser(src, lineNo, _macros);
-    final v = p.parseOr();
-    p.expectEnd();
-    return _truthy(v);
-  }
-
-  bool _truthy(_Value v) {
-    if (v is _BoolValue) return v.value;
-    if (v is _IntValue) return v.value != 0;
-    if (v is _StringValue) return v.value.isNotEmpty;
-    return false;
-  }
 }
-
-class _Directive {
-  final String name;
-  final String rest;
-  _Directive(this.name, this.rest);
-}
-
-class _ArgList {
-  final List<String> values;
-  final int endPos;
-  _ArgList(this.values, this.endPos);
-}
-
-sealed class _Value {}
-
-class _BoolValue extends _Value {
-  final bool value;
-  _BoolValue(this.value);
-}
-
-class _IntValue extends _Value {
-  final int value;
-  _IntValue(this.value);
-}
-
-class _StringValue extends _Value {
-  final String value;
-  _StringValue(this.value);
-}
-
-class _ExprParser {
-  final String src;
-  final int lineNo;
-  final Map<String, _Macro> macros;
-  int pos = 0;
-
-  _ExprParser(this.src, this.lineNo, this.macros);
-
-  void _skip() {
-    while (pos < src.length && (src[pos] == ' ' || src[pos] == '\t')) {
-      pos++;
-    }
-  }
-
-  bool _match(String s) {
-    _skip();
-    if (pos + s.length > src.length) return false;
-    if (src.substring(pos, pos + s.length) != s) return false;
-    pos += s.length;
-    return true;
-  }
-
-  bool _peek(String s) {
-    _skip();
-    if (pos + s.length > src.length) return false;
-    return src.substring(pos, pos + s.length) == s;
-  }
-
-  _Value parseOr() {
-    var left = parseAnd();
-    while (_match('||')) {
-      final right = parseAnd();
-      left = _BoolValue(_truthy(left) || _truthy(right));
-    }
-    return left;
-  }
-
-  _Value parseAnd() {
-    var left = parseNot();
-    while (_match('&&')) {
-      final right = parseNot();
-      left = _BoolValue(_truthy(left) && _truthy(right));
-    }
-    return left;
-  }
-
-  _Value parseNot() {
-    _skip();
-    if (_match('!')) {
-      final v = parseNot();
-      return _BoolValue(!_truthy(v));
-    }
-    return parseCompare();
-  }
-
-  _Value parseCompare() {
-    final left = parsePrimary();
-    _skip();
-    for (final op in const ['==', '!=', '<=', '>=', '<', '>']) {
-      if (_peek(op)) {
-        pos += op.length;
-        final right = parsePrimary();
-        return _BoolValue(_compare(left, right, op));
-      }
-    }
-    return left;
-  }
-
-  bool _compare(_Value a, _Value b, String op) {
-    if (a is _IntValue && b is _IntValue) {
-      switch (op) {
-        case '==':
-          return a.value == b.value;
-        case '!=':
-          return a.value != b.value;
-        case '<':
-          return a.value < b.value;
-        case '>':
-          return a.value > b.value;
-        case '<=':
-          return a.value <= b.value;
-        case '>=':
-          return a.value >= b.value;
-      }
-    }
-    final as = _asString(a);
-    final bs = _asString(b);
-    switch (op) {
-      case '==':
-        return as == bs;
-      case '!=':
-        return as != bs;
-      case '<':
-        return as.compareTo(bs) < 0;
-      case '>':
-        return as.compareTo(bs) > 0;
-      case '<=':
-        return as.compareTo(bs) <= 0;
-      case '>=':
-        return as.compareTo(bs) >= 0;
-    }
-    return false;
-  }
-
-  String _asString(_Value v) {
-    if (v is _StringValue) return v.value;
-    if (v is _IntValue) return v.value.toString();
-    if (v is _BoolValue) return v.value.toString();
-    return '';
-  }
-
-  _Value parsePrimary() {
-    _skip();
-    if (pos >= src.length) {
-      throw PreprocessorException(
-          'unexpected end of expression', lineNo);
-    }
-    final c = src[pos];
-    if (c == '(') {
-      pos++;
-      final v = parseOr();
-      _skip();
-      if (pos >= src.length || src[pos] != ')') {
-        throw PreprocessorException(
-            'expected ")"', lineNo);
-      }
-      pos++;
-      return v;
-    }
-    if (c == '"') {
-      pos++;
-      final sb = StringBuffer();
-      while (pos < src.length && src[pos] != '"') {
-        sb.write(src[pos]);
-        pos++;
-      }
-      if (pos >= src.length) {
-        throw PreprocessorException(
-            'unterminated string literal', lineNo);
-      }
-      pos++;
-      return _StringValue(sb.toString());
-    }
-    if (_isDigit(c)) {
-      var j = pos;
-      while (j < src.length && _isDigit(src[j])) {
-        j++;
-      }
-      final n = int.parse(src.substring(pos, j));
-      pos = j;
-      return _IntValue(n);
-    }
-    if (_isIdent(c) || c == r'$') {
-      var j = pos;
-      if (src[j] == r'$') j++;
-      while (j < src.length && _isIdentChar(src[j])) {
-        j++;
-      }
-      final name = src.substring(pos, j);
-      pos = j;
-      if (name == 'defined') {
-        _skip();
-        if (pos >= src.length || src[pos] != '(') {
-          throw PreprocessorException(
-              'defined requires "(name)"', lineNo);
-        }
-        pos++;
-        _skip();
-        var k = pos;
-        if (k < src.length && src[k] == r'$') k++;
-        while (k < src.length && _isIdentChar(src[k])) {
-          k++;
-        }
-        final n = src.substring(pos, k);
-        pos = k;
-        _skip();
-        if (pos >= src.length || src[pos] != ')') {
-          throw PreprocessorException(
-              'expected ")"', lineNo);
-        }
-        pos++;
-        return _BoolValue(macros.containsKey(n));
-      }
-      if (name == 'true') return _BoolValue(true);
-      if (name == 'false') return _BoolValue(false);
-      final macro = macros[name];
-      if (macro == null) return _StringValue('');
-      final body = macro.body;
-      final n = int.tryParse(body);
-      if (n != null) return _IntValue(n);
-      return _StringValue(body);
-    }
-    throw PreprocessorException(
-        'unexpected character "$c" in expression', lineNo);
-  }
-
-  bool _isDigit(String s) {
-    final c = s.codeUnitAt(0);
-    return c >= 0x30 && c <= 0x39;
-  }
-
-  bool _isIdent(String s) {
-    final c = s.codeUnitAt(0);
-    return (c >= 0x41 && c <= 0x5A) ||
-        (c >= 0x61 && c <= 0x7A) ||
-        c == 0x5F;
-  }
-
-  bool _isIdentChar(String s) {
-    final c = s.codeUnitAt(0);
-    return (c >= 0x30 && c <= 0x39) ||
-        (c >= 0x41 && c <= 0x5A) ||
-        (c >= 0x61 && c <= 0x7A) ||
-        c == 0x5F;
-  }
-
-  bool _truthy(_Value v) {
-    if (v is _BoolValue) return v.value;
-    if (v is _IntValue) return v.value != 0;
-    if (v is _StringValue) return v.value.isNotEmpty;
-    return false;
-  }
-
-  void expectEnd() {
-    _skip();
-    if (pos != src.length) {
-      throw PreprocessorException(
-          'trailing characters in expression: "${src.substring(pos)}"',
-          lineNo);
-    }
-  }
-}
-

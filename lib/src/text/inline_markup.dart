@@ -1,6 +1,7 @@
 import 'package:flutter/painting.dart';
 
 import 'colors.dart';
+import 'emoji.dart';
 
 TextSpan parseInlineMarkup(String input, TextStyle baseStyle) {
   final parser = _Parser(input);
@@ -56,8 +57,29 @@ class _Parser {
         continue;
       }
 
+      // `~` takes the meaning away from the markup that follows it.
+      if (ch == '~') {
+        final next = _escapable.matchAsPrefix(input, _pos + 1);
+        if (next != null) {
+          _buf.write(next[0]);
+          _pos = next.end;
+          continue;
+        }
+      }
+
+      if (ch == '[' && _peek(1) == '[' && _tryConsumeLink()) continue;
+
+      if (ch == '&' && _peek(1) == '#') {
+        final m = _entity.matchAsPrefix(input, _pos);
+        if (m != null) {
+          _buf.write(_character(int.parse(m[1]!)));
+          _pos = m.end;
+          continue;
+        }
+      }
+
       if (ch == '<') {
-        if (_tryConsumeTag()) continue;
+        if (_tryConsumeGlyph() || _tryConsumeTag()) continue;
       }
 
       if (ch == '*' && _peek(1) == '*') {
@@ -67,7 +89,8 @@ class _Parser {
         }
       }
 
-      if (ch == '/' && _peek(1) == '/') {
+      // The slashes of `http://` are not markup.
+      if (ch == '/' && _peek(1) == '/' && _peek(-1) != ':') {
         if (_toggleMarkdown(_TagKind.italic, '//')) {
           _pos += 2;
           continue;
@@ -115,6 +138,52 @@ class _Parser {
       _collapseTop();
     }
     return _root;
+  }
+
+  static final _escapable =
+      RegExp(r'\*\*|//|__|""|--|\[\[|~~|<(?=[A-Za-z/&:$#])');
+  static final _entity = RegExp(r'&#(\d{1,7});');
+  static final _link = RegExp(
+      r'\[\[\s*(?:"([^"\]]*)"|([^\s\]{}|]*))\s*(?:\{([^}]*)\})?[\s|]*([^\]]*)\]\]');
+  static final _glyph = RegExp(r'<U\+([0-9A-Fa-f]{1,6})>|<:([^:<>\s]+):>');
+
+  static String _character(int code) =>
+      code <= 0x10FFFF ? String.fromCharCode(code) : '\uFFFD';
+
+  /// `[[url]]`, `[[url label]]` and `[[url{tooltip} label]]`.
+  bool _tryConsumeLink() {
+    final m = _link.matchAsPrefix(input, _pos);
+    if (m == null) return false;
+    final url = m[1] ?? m[2]!;
+    final label = m[4]!.trim();
+    if (label.isEmpty && url.isEmpty) return false;
+    _flushText();
+    _appendSpan(TextSpan(
+      style: const TextStyle(
+        color: Color(0xFF0000FF),
+        decoration: TextDecoration.underline,
+      ),
+      children: label.isEmpty
+          ? [TextSpan(text: url)]
+          : _Parser(label).parse(),
+    ));
+    _pos = m.end;
+    return true;
+  }
+
+  /// `<U+221E>`, `<:1f600:>` and the named emoji in [emojiCodes].
+  bool _tryConsumeGlyph() {
+    final m = _glyph.matchAsPrefix(input, _pos);
+    if (m == null) return false;
+    final name = m[2]?.toLowerCase();
+    final code = m[1] != null
+        ? int.parse(m[1]!, radix: 16)
+        : emojiCodes[name] ??
+            (name!.length > 3 ? int.tryParse(name, radix: 16) : null);
+    if (code == null) return false;
+    _buf.write(_character(code));
+    _pos = m.end;
+    return true;
   }
 
   String? _peek(int offset) {

@@ -271,7 +271,7 @@ void main() {
 
       test('unknown color name throws ParserException', () {
         expect(
-          () => parseSequence('@startuml\nA -[chartreuse]-> B\n@enduml\n'),
+          () => parseSequence('@startuml\nA -[notacolor]-> B\n@enduml\n'),
           throwsA(isA<ParserException>()),
         );
       });
@@ -1617,7 +1617,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         final messages = d.events.whereType<Message>().toList();
         expect(messages, hasLength(3));
         final ret = messages.last;
-        expect(ret.direction, MessageDirection.backward);
+        expect(ret.direction, MessageDirection.forward);
         expect(ret.from, 'charlie');
         expect(ret.to, 'bob');
         expect(ret.label, 'done');
@@ -1647,12 +1647,12 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         expect(d.autoactivate, isFalse);
         // No implicit Activate emitted.
         expect(d.events.whereType<Activate>(), isEmpty);
-        // Single explicit return -> reverse message + Deactivate(B).
+        // Single explicit return -> message from callee to caller + Deactivate(B).
         final messages = d.events.whereType<Message>().toList();
         expect(messages, hasLength(2));
         expect(messages[1].from, 'B');
         expect(messages[1].to, 'A');
-        expect(messages[1].direction, MessageDirection.backward);
+        expect(messages[1].direction, MessageDirection.forward);
       });
 
       test('autoactivate on sets the flag and emits implicit Activate', () {
@@ -1682,18 +1682,16 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         final messages = d.events.whereType<Message>().toList();
         // 4 forward calls + 3 returns + 1 destroy call = 8 messages.
         expect(messages, hasLength(8));
-        // The three returns must close the stack in LIFO order, ignoring
-        // self-calls (which don't push) and destroy-calls (which don't push).
+        // Same order as the official renderer: self calls open an
+        // activation, creating or destroying a participant does not.
         final returns = messages.where((m) => m.lineStyle == LineStyle.dashed).toList();
         expect(returns, hasLength(3));
-        expect(returns[0].from, 'george');
-        expect(returns[0].to, 'bob');
+        expect(returns[0].from, 'bob');
+        expect(returns[0].to, 'bill');
         expect(returns[0].label, 'done in thread 2');
         expect(returns[1].from, 'bob');
-        expect(returns[1].to, 'bill');
+        expect(returns[1].to, 'bob');
         expect(returns[1].label, 'rc');
-        // After the destroy, the only remaining frame is (alice, bob), so
-        // `return success` must travel back to alice.
         expect(returns[2].from, 'bob');
         expect(returns[2].to, 'alice');
         expect(returns[2].label, 'success');
@@ -1709,19 +1707,16 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         expect(act.color, const Color(0xFF005500));
       });
 
-      test('autoactivate skips push and implicit activate for self calls', () {
+      test('autoactivate also applies to self calls', () {
         final d = parseSequence('@startuml\n'
             'autoactivate on\n'
             'A -> A : self\n'
             'return done\n'
             '@enduml\n');
-        // Self-call neither pushes a stack frame nor emits an implicit
-        // Activate, so the `return` should fall back to the last-forward
-        // heuristic and produce a reverse self-message (A -> A backward).
-        expect(d.events.whereType<Activate>(), isEmpty);
+        expect(d.events.whereType<Activate>().single.participant, 'A');
         final messages = d.events.whereType<Message>().toList();
         expect(messages, hasLength(2));
-        expect(messages[1].direction, MessageDirection.backward);
+        expect(messages[1].direction, MessageDirection.forward);
         expect(messages[1].from, 'A');
         expect(messages[1].to, 'A');
       });
@@ -1752,7 +1747,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         // ++ caller (A), not the legacy last-forward heuristic.
         expect(messages[1].from, 'B');
         expect(messages[1].to, 'A');
-        expect(messages[1].direction, MessageDirection.backward);
+        expect(messages[1].direction, MessageDirection.forward);
         expect(messages[1].label, 'ok');
         // Activate(B) from ++ then Deactivate(B) from return.
         final acts = d.events.whereType<Activate>().toList();
@@ -1763,13 +1758,24 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         expect(deacts.single.participant, 'B');
       });
 
+      test('return answers an explicit activate, not a later self call', () {
+        final d = parseSequence('@startuml\n'
+            'Bob -> Alice : hello\n'
+            'activate Alice\n'
+            'Alice -> Alice : some action\n'
+            'return bye\n'
+            '@enduml\n');
+        final reply = d.events.whereType<Message>().last;
+        expect((reply.from, reply.to), ('Alice', 'Bob'));
+      });
+
       test('explicit ++/**/!! with chained returns and color after suffix', () {
         // Verbatim user source from the bug report. Covers:
         //   - explicit ++ activation pushing onto the call stack while
         //     autoactivate is off
         //   - self-call under explicit ++ (still pushes — user opted in)
         //   - double space between ++ and #005500 (lexer/parser tolerance)
-        //   - ** creates george and pushes a frame
+        //   - ** creates george and does NOT push
         //   - !! destroys george and does NOT push
         //   - chained `return` unwinding the stack in LIFO order
         final d = parseSequence('@startuml\n'
@@ -1793,22 +1799,21 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         expect(messages[2].color, const Color(0xFF005500));
         expect(messages[2].activation, ActivationSuffix.activateTarget);
         // The three `return`s should unwind in LIFO order:
-        //   stack just before first return: (alice,bob),(bob,bob),(bob,bib),(bob,george)
-        //   return done  → pops (bob, george) -> george → bob
-        //   return rc    → pops (bob, bib)    -> bib    → bob
-        //   then `bob -> george !!`           — does NOT push
-        //   return success → pops (bob, bob)  -> bob    → bob (self return)
+        //   stack just before first return: (alice,bob),(bob,bob),(bob,bib)
+        //   return done    → pops (bob, bib)   -> bib → bob
+        //   return rc      → pops (bob, bob)   -> bob → bob (self return)
+        //   return success → pops (alice, bob) -> bob → alice
         final returns =
-            messages.where((m) => m.direction == MessageDirection.backward).toList();
+            messages.where((m) => m.lineStyle == LineStyle.dashed).toList();
         expect(returns, hasLength(3));
-        expect(returns[0].from, 'george');
+        expect(returns[0].from, 'bib');
         expect(returns[0].to, 'bob');
         expect(returns[0].label, 'done');
-        expect(returns[1].from, 'bib');
+        expect(returns[1].from, 'bob');
         expect(returns[1].to, 'bob');
         expect(returns[1].label, 'rc');
         expect(returns[2].from, 'bob');
-        expect(returns[2].to, 'bob');
+        expect(returns[2].to, 'alice');
         expect(returns[2].label, 'success');
         // !! emits Destroy(george).
         expect(d.events.whereType<Destroy>().single.participant, 'george');
@@ -7564,7 +7569,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       expect(d.items, hasLength(2));
       final m = d.items[1] as GanttMilestone;
       expect(m.name, 'Release');
-      expect(m.date, DateTime.parse('2026-01-08'));
+      // Drawn on the last day of [Test], as in PlantUML.
+      expect(m.date, DateTime.parse('2026-01-07'));
     });
 
     test('parses section divider', () {

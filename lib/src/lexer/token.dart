@@ -1,5 +1,8 @@
 enum TokenType {
   startUml,
+
+  /// The whole, unlexed body of an activity diagram.
+  activityBody,
   endUml,
   startMindmap,
   endMindmap,
