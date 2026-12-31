@@ -20,9 +20,15 @@
   `!ifndef`, `!definelong`, `!include_once`, `!assert`, `!local` /
   `!global`, JSON values and most of the `%builtin()` functions.
   The macros of `<archimate/Archimate>` are built in, drawn as plain
-  boxes; other standard libraries go through `FileLoader`.
+  boxes without icons; other standard libraries go through `FileLoader`.
 - Inline markup: `[[url label]]` links (drawn, not clickable),
   `<U+221E>`, `&#8734;`, common `<:emoji:>` names and `~` escapes.
+- Component, deployment and use case diagrams: every element shape, ports,
+  arrow ends and styles, notes on elements and links, sprites, `json`
+  elements, `hide` / `remove` / `restore`, business variants, actor styles,
+  inline colours, stereotype skinparams and `<style>`.
+- Legacy activity diagrams (`(*) --> "A"`) with branches, synchronisation
+  bars, partitions and `{{salt}}` blocks inside labels.
 - Sequence diagrams: participant stereotypes and labels on `...delays...`.
 - Mindmap: `#` markdown headers; title, caption, header, footer and legend
   inside the body.
@@ -32,6 +38,16 @@
 
 ### Changed
 
+- **Breaking:** `UseCaseDiagram` and `ComponentDiagram` with their node,
+  relation and container classes are replaced by `DescriptionDiagram`,
+  `DescriptionElement` and `DescriptionLink`; `UseCaseLayout` and
+  `ComponentLayout` by `DescriptionLayout`. Aliases keep their blanks
+  (`:Main Admin:` is `Main Admin`, not `MainAdmin`).
+- These diagrams use a new layered layout with nested containers.
+- `:Name:` makes a use case diagram, as in PlantUML; it used to declare a
+  sequence participant.
+- Statements that use case and component diagrams cannot read are reported
+  as `ParserException`.
 - Sequence, activity and Gantt diagrams follow the official proportions,
   colours and fonts, so existing diagrams look different and have other
   sizes. Lifelines now spread to fit the messages between them.

@@ -34,6 +34,8 @@ class Renderer {
     }
     for (final shape in scene.shapes) {
       switch (shape) {
+        case ScenePath():
+          _drawPath(canvas, shape);
         case ScenePolygon():
           _drawPolygon(canvas, shape);
         case SceneBox():
@@ -59,6 +61,24 @@ class Renderer {
         case SceneCrowFoot():
           _drawCrowFoot(canvas, shape);
       }
+    }
+  }
+
+  void _drawPath(Canvas canvas, ScenePath p) {
+    if (p.fill.a > 0) canvas.drawPath(p.path, Paint()..color = p.fill);
+    if (p.stroke.a == 0 || p.strokeWidth <= 0) return;
+    final paint = Paint()
+      ..color = p.stroke
+      ..strokeWidth = p.strokeWidth
+      ..style = PaintingStyle.stroke;
+    if (p.dash case (final on, final off)?) {
+      for (final metric in p.path.computeMetrics()) {
+        for (var at = 0.0; at < metric.length; at += on + off) {
+          canvas.drawPath(metric.extractPath(at, at + on), paint);
+        }
+      }
+    } else {
+      canvas.drawPath(p.path, paint);
     }
   }
 

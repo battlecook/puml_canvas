@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:puml_canvas/puml_canvas.dart';
 
 void _parse(String source) {
-  final tokens = Lexer().tokenize(source);
+  final tokens = Lexer().tokenize(Preprocessor().preprocess(source));
   Parser().parse(tokens);
 }
 

@@ -68,7 +68,7 @@ abstract class LineBodyParser {
       return true;
     }
     if (_re(r'!pragma\b').hasMatch(s)) return true;
-    var m = _re(r'skinparam\s+(\S+?)?\s*\{\s*$').firstMatch(s);
+    var m = _re(r'skinparam\s+((?:<<.*?>>|\S)+?)?\s*\{\s*$').firstMatch(s);
     if (m != null) {
       final prefix = [m[1] ?? ''];
       for (final raw in _readBraces()) {
@@ -78,7 +78,7 @@ abstract class LineBodyParser {
         } else if (line.endsWith('{')) {
           prefix.add(line.substring(0, line.length - 1).trim());
         } else {
-          final p = RegExp(r'^(\S+)\s+(.+)$').firstMatch(line);
+          final p = RegExp(r'^((?:<<.*?>>|\S)+)\s+(.+)$').firstMatch(line);
           if (p != null) {
             skinparams['${prefix.join()}${p[1]}'.toLowerCase()] = p[2]!;
           }
@@ -86,7 +86,7 @@ abstract class LineBodyParser {
       }
       return true;
     }
-    m = _re(r'skinparam\s+(\S+)\s+(.+)$').firstMatch(s);
+    m = _re(r'skinparam\s+((?:<<.*?>>|\S)+)\s+(.+)$').firstMatch(s);
     if (m != null) {
       skinparams[m[1]!.toLowerCase()] = m[2]!.trim();
       return true;

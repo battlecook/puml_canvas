@@ -353,9 +353,9 @@ Renderer --> Cache : get(hash)
       final pre = Preprocessor().preprocess(source);
       final tokens = Lexer().tokenize(pre);
       final diagram = Parser().parse(tokens);
-      expect(diagram, isA<ComponentDiagram>());
-      final comp = diagram as ComponentDiagram;
-      final aliases = comp.nodes.map((n) => n.alias).toSet();
+      expect(diagram, isA<DescriptionDiagram>());
+      final comp = diagram as DescriptionDiagram;
+      final aliases = comp.allElements.map((e) => e.id).toSet();
       expect(aliases, contains('Gateway'));
       expect(aliases, contains('Renderer'));
       expect(aliases, contains('Cache'));

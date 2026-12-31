@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:puml_canvas/src/lexer/lexer.dart';
-import 'package:puml_canvas/src/parser/parser.dart';
+import 'package:puml_canvas/puml_canvas.dart';
 
 /// Regression test for ArchiMate source sample A1: combines
 /// `!include <archimate/Archimate>`, a `<style>` block, `rectangle`/`()` interface
@@ -69,7 +68,7 @@ void main() {
         'Rel_Access_r(i4, j4, Access_r)\n'
         'Rel_Access(i4, j4, Access)\n'
         '@enduml\n';
-    final tokens = Lexer().tokenize(source);
+    final tokens = Lexer().tokenize(Preprocessor().preprocess(source));
     final diagram = Parser().parse(tokens);
     expect(diagram, isNotNull);
   });

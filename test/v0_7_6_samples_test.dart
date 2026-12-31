@@ -137,8 +137,8 @@ return reservationId
 ''');
     });
 
-    test('preprocessor theme, procedure, and conditional blocks (lenient)', () {
-      _parseAndLayout('''
+    test('preprocessor theme, procedure, and conditional blocks', () {
+      _parseAndLayout(Preprocessor().preprocess('''
 @startuml
 !theme spacelab
 !pragma layout smetana
@@ -167,7 +167,7 @@ Gateway --> Renderer : render
   end note
 !endif
 @enduml
-''');
+'''));
     });
 
     test('ebnf and regex diagram as code listing', () {

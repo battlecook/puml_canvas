@@ -1,0 +1,1288 @@
+import 'dart:math' as math;
+
+import 'package:flutter/painting.dart';
+
+import '../ast/diagram.dart';
+import '../text/colors.dart' as text_colors;
+import '../text/style_block.dart';
+import 'decoration_wrapper.dart';
+import 'element_shapes.dart';
+import 'embedded_diagram.dart';
+import 'graph/cluster_layout.dart';
+import 'layout.dart';
+import 'scene.dart';
+import 'text_measurer.dart';
+
+/// Component, deployment, use case and legacy activity diagrams.
+class DescriptionLayout implements DiagramLayout {
+  const DescriptionLayout();
+
+  @override
+  Scene layout(Diagram diagram, TextMeasurer measurer) {
+    if (diagram is! DescriptionDiagram) {
+      throw ArgumentError('DescriptionLayout expects DescriptionDiagram');
+    }
+    return _Drawing(diagram, measurer).draw();
+  }
+}
+
+const _ink = Color(0xFF181818);
+const _fill = Color(0xFFF1F1F1);
+const _noteFill = Color(0xFFFEFFDD);
+const _clear = Color(0x00000000);
+
+typedef _Line = ({
+  String text,
+  TextStyle style,
+  Size size,
+
+  /// Marker of a separator line.
+  String? rule,
+
+  /// A `{{ ... }}` diagram in place of text.
+  Scene? scene,
+});
+
+/// Text with optional separator lines, laid out line by line.
+class _TextBlock {
+  final List<_Line> lines;
+  final Size size;
+
+  _TextBlock._(this.lines, this.size);
+
+  static final _rule = RegExp(r'^(--|==|\.\.|__)(.*?)(?:\1)?$');
+
+  factory _TextBlock(
+      Iterable<(String, TextStyle)> rows, TextMeasurer measurer) {
+    final lines = <_Line>[];
+    for (final (text, style) in rows) {
+      for (final part in splitEmbedded(text, measurer)) {
+        if (part case Scene()) {
+          lines.add((
+            text: '',
+            style: style,
+            size: part.size,
+            rule: null,
+            scene: part
+          ));
+          continue;
+        }
+        for (final line in (part as String).split('\n')) {
+          final m = _rule.firstMatch(line.trim());
+          if (m != null) {
+            final title = m[2]!.replaceAll(RegExp(r'^[-=._]+$'), '').trim();
+            final size = title.isEmpty
+                ? const Size(0, 8)
+                : measurer.measure(title, style);
+            lines.add((
+              text: title,
+              style: style,
+              size: size,
+              rule: m[1],
+              scene: null
+            ));
+          } else {
+            lines.add((
+              text: line,
+              style: style,
+              size: measurer.measure(line.isEmpty ? ' ' : line, style),
+              rule: null,
+              scene: null
+            ));
+          }
+        }
+      }
+    }
+    return _TextBlock._(
+        lines,
+        Size(lines.fold(0, (w, l) => math.max(w, l.size.width)),
+            lines.fold(0, (h, l) => h + l.size.height)));
+  }
+
+  /// Draws at [origin]; rules run over [span] when given.
+  void paint(List<SceneShape> out, Offset origin,
+      {bool centered = false, (double, double)? span, Color ink = _ink}) {
+    var y = origin.dy;
+    final (left, right) = span ?? (origin.dx, origin.dx + size.width);
+    for (final l in lines) {
+      final x = centered || l.rule != null
+          ? origin.dx + (size.width - l.size.width) / 2
+          : origin.dx;
+      if (l.rule != null) {
+        final middle = y + l.size.height / 2;
+        void stroke(double from, double to, double at) => out.add(ScenePath(
+              path: Path()
+                ..moveTo(from, at)
+                ..lineTo(to, at),
+              stroke: ink,
+              strokeWidth: l.rule == '__' ? 1.5 : 1,
+              dash: l.rule == '..' ? (1, 2) : null,
+            ));
+        for (final at in l.rule == '==' ? [middle - 1, middle + 1] : [middle]) {
+          if (l.text.isEmpty) {
+            stroke(left, right, at);
+          } else {
+            stroke(left, x - 3, at);
+            stroke(x + l.size.width + 3, right, at);
+          }
+        }
+      }
+      if (l.scene case final scene?) {
+        out.add(ScenePath(
+          path: Path()..addRect(Offset(x, y) & scene.size),
+          fill: const Color(0xFFFFFFFF),
+          stroke: _clear,
+        ));
+        for (final shape in scene.shapes) {
+          out.add(translateShape(shape, x, y));
+        }
+      }
+      if (l.text.isNotEmpty) {
+        out.add(
+            SceneText(offset: Offset(x, y), text: l.text, textStyle: l.style));
+      }
+      y += l.size.height;
+    }
+  }
+}
+
+/// Colours and fonts, from the most specific source to the default:
+/// inline style, stereotype, element kind.
+class _Theme {
+  final StyleSheet? sheet;
+  final Map<String, String> skin;
+
+  _Theme(this.sheet, Map<String, String> skinparams)
+      : skin = {for (final e in skinparams.entries) _normalize(e.key): e.value};
+
+  static final _stereotype = RegExp(r'<<\s*(.*?)\s*>>');
+
+  /// `rectangle<<x>>roundcorner` and `rectangleroundcorner<<x>>` are one key.
+  static String _normalize(String key) {
+    final names = _stereotype.allMatches(key).map((m) => '<<${m[1]}>>').join();
+    return key.replaceAll(_stereotype, '').replaceAll(' ', '') + names;
+  }
+
+  String? of(ElementKind kind, List<String> stereotypes, String property) {
+    final p = property.toLowerCase();
+    final names = [
+      if (kind == ElementKind.actor) 'usecaseactor',
+      if (kind == ElementKind.portIn || kind == ElementKind.portOut) 'port',
+      kind.name.toLowerCase(),
+    ];
+    for (final s in stereotypes) {
+      final tag = '<<${s.toLowerCase()}>>';
+      for (final name in names) {
+        final v = skin['$name$p$tag'];
+        if (v != null) return v;
+      }
+      final styled = _sheet('.${s.toLowerCase()}', p);
+      if (styled != null) return styled;
+    }
+    for (final name in names) {
+      final v = skin['$name$p'] ?? _sheet(name, p);
+      if (v != null) return v;
+    }
+    return _sheet('element', p);
+  }
+
+  String? _sheet(String selector, String property) {
+    for (final diagram in const [
+      'componentDiagram', 'deploymentDiagram', 'usecaseDiagram', //
+    ]) {
+      final v = sheet?.value(diagram, selector, property) ??
+          (property == 'bordercolor'
+              ? sheet?.value(diagram, selector, 'linecolor')
+              : null);
+      if (v != null) return v;
+    }
+    return null;
+  }
+
+  /// First of [keys] given as a global skin parameter.
+  String? any(List<String> keys) {
+    for (final k in keys) {
+      final v = skin[k.toLowerCase()];
+      if (v != null) return v;
+    }
+    return null;
+  }
+
+  static Color? color(String? raw) {
+    if (raw == null) return null;
+    if (raw.toLowerCase() == 'transparent') return _clear;
+    return text_colors.tryParseColor(raw.split(RegExp(r'[-|/\\]')).first);
+  }
+
+  TextStyle font(
+    TextStyle base, {
+    String? color,
+    String? size,
+    String? name,
+    String? style,
+  }) {
+    final s = (style ?? '').toLowerCase();
+    return base.copyWith(
+      color: _Theme.color(color),
+      fontSize: size == null ? null : double.tryParse(size),
+      fontFamily: name,
+      fontWeight: s.contains('bold') ? FontWeight.bold : null,
+      fontStyle: s.contains('italic') ? FontStyle.italic : null,
+    );
+  }
+}
+
+/// A placed or measured element.
+class _Item {
+  final DescriptionElement element;
+  final _TextBlock text;
+
+  /// Size of the whole drawing and position of its anchor inside it.
+  final Size size;
+  final Offset anchor;
+
+  /// Room the layout keeps around the anchor.
+  final EdgeInsets extent;
+  int? node;
+  int? cluster;
+  Rect rect = Rect.zero;
+
+  /// Areas where links end.
+  List<Path> outline = const [];
+
+  _Item(this.element, this.text, this.size, this.anchor, [EdgeInsets? extent])
+      : extent = extent ??
+            EdgeInsets.fromLTRB(anchor.dx, anchor.dy, size.width - anchor.dx,
+                size.height - anchor.dy);
+}
+
+class _Drawing {
+  final DescriptionDiagram diagram;
+  final TextMeasurer measurer;
+  final _Theme theme;
+  final _items = <String, _Item>{};
+  final _shapes = <SceneShape>[];
+
+  _Drawing(this.diagram, this.measurer)
+      : theme = _Theme(diagram.style, diagram.skinparams);
+
+  late final String _actorStyle =
+      theme.any(['actorstyle'])?.toLowerCase() ?? '';
+  late final String _componentStyle =
+      theme.any(['componentstyle'])?.toLowerCase() ?? '';
+  late final TextStyle _baseFont = theme.font(
+    const TextStyle(color: Color(0xFF000000), fontSize: 14),
+    color: theme.any(['defaultfontcolor']),
+    size: theme.any(['defaultfontsize']),
+    name: theme.any(['defaultfontname']),
+    style: theme.any(['defaultfontstyle']),
+  );
+  late final TextStyle _linkFont = theme.font(
+    _baseFont.copyWith(
+        fontSize: theme.any(['defaultfontsize']) == null ? 13 : null),
+    color: _arrow('fontcolor'),
+    size: _arrow('fontsize'),
+    name: _arrow('fontname'),
+    style: _arrow('fontstyle'),
+  );
+
+  /// Arrow settings may be nested in the block of an element.
+  String? _arrow(String property) =>
+      theme.any([
+        'arrow$property',
+        for (final k in ElementKind.values)
+          '${k.name.toLowerCase()}arrow$property',
+      ]) ??
+      theme._sheet('arrow', property);
+
+  ElementKind _kindOf(DescriptionElement e) {
+    if (e.kind == ElementKind.component && _componentStyle == 'rectangle') {
+      return ElementKind.rectangle;
+    }
+    if (e.kind == ElementKind.package && e.children.isNotEmpty) {
+      final style = theme.any(['packagestyle'])?.toLowerCase();
+      return switch (style) {
+        'rectangle' || 'rect' => ElementKind.rectangle,
+        'node' => ElementKind.node,
+        'frame' => ElementKind.frame,
+        'cloud' => ElementKind.cloud,
+        'database' => ElementKind.database,
+        _ => ElementKind.package,
+      };
+    }
+    return e.kind;
+  }
+
+  Scene draw() {
+    if (diagram.elements.isEmpty) {
+      return wrapWithDecorations(
+          Scene(
+              size: Size.zero,
+              shapes: const [],
+              background: diagram.decorations.skin.backgroundColor),
+          diagram.decorations,
+          measurer);
+    }
+    final graph = ClusterGraph(
+      nodeGap: double.tryParse(theme.any(['nodesep']) ?? '') ?? 18,
+      layerGap: double.tryParse(theme.any(['ranksep']) ?? '') ?? 36,
+      leftToRight: diagram.leftToRight,
+    );
+    for (final e in diagram.elements) {
+      _add(graph, e, null);
+    }
+    _arrangeLoose(graph, diagram.elements);
+    final edges = _addLinks(graph);
+    final placed = graph.layout();
+
+    const margin = EdgeInsets.fromLTRB(6, 12, 15, 15);
+    final origin = Offset(margin.left, margin.top) - placed.bounds.topLeft;
+    for (final item in _items.values) {
+      item.rect = item.cluster != null
+          ? placed.clusters[item.cluster!].shift(origin)
+          : placed.nodes[item.node!] - item.anchor + origin & item.size;
+    }
+    for (final item in _items.values) {
+      if (item.cluster != null) _drawContainer(item);
+    }
+    for (final item in _items.values) {
+      if (item.cluster == null) _drawElement(item);
+    }
+    for (final (link, edge, reversed) in edges) {
+      final route = [for (final p in placed.edges[edge]) p + origin];
+      _drawLink(link, reversed ? route.reversed.toList() : route,
+          placed.labels[edge]?.shift(origin));
+    }
+    for (final item in _items.values) {
+      if (item.element.kind == ElementKind.note) _drawNote(item);
+    }
+    return wrapWithDecorations(
+      Scene(
+        size: margin.inflateSize(placed.bounds.size),
+        shapes: _shapes,
+        background: diagram.decorations.skin.backgroundColor,
+      ),
+      diagram.decorations,
+      measurer,
+    );
+  }
+
+  // ------------------------------------------------------------ measuring
+
+  TextStyle _font(DescriptionElement e) {
+    final base = theme.font(
+      e.kind == ElementKind.note || e.kind == ElementKind.activity
+          ? _baseFont.copyWith(fontSize: e.kind == ElementKind.note ? 13 : 12)
+          : _baseFont,
+      color: theme.of(e.kind, e.stereotypes, 'fontcolor'),
+      size: theme.of(e.kind, e.stereotypes, 'fontsize'),
+      name: theme.of(e.kind, e.stereotypes, 'fontname'),
+      style: theme.of(e.kind, e.stereotypes, 'fontstyle'),
+    );
+    final style =
+        e.style.text == null ? base : base.copyWith(color: e.style.text);
+    return e.children.isNotEmpty || e.kind == ElementKind.package
+        ? style.copyWith(fontWeight: FontWeight.bold)
+        : style;
+  }
+
+  /// A sprite takes the place of the stereotypes.
+  static List<String> _shownStereotypes(DescriptionElement e) =>
+      e.sprite == null ? e.stereotypes : const [];
+
+  _TextBlock _text(DescriptionElement e) {
+    final font = _font(e);
+    return _TextBlock([
+      for (final s in _shownStereotypes(e))
+        (
+          '«$s»',
+          font.copyWith(
+              fontStyle: FontStyle.italic, fontWeight: FontWeight.normal)
+        ),
+      if (e.label.isNotEmpty) (e.label, font),
+    ], measurer);
+  }
+
+  void _add(ClusterGraph graph, DescriptionElement e, int? parent) {
+    if (e.children.isEmpty) {
+      final item = _measure(e);
+      _items[e.id] = item
+        ..node = graph.addNode(
+          extent: item.extent,
+          cluster: parent,
+          placement: parent == null
+              ? NodePlacement.inside
+              : switch (e.kind) {
+                  ElementKind.port || ElementKind.portIn => NodePlacement.entry,
+                  ElementKind.portOut => NodePlacement.exit,
+                  _ => NodePlacement.inside,
+                },
+        );
+      return;
+    }
+    final kind = _kindOf(e);
+    final text = _text(e);
+    final room = titleRoom(kind);
+    final titled = text.size.height > 0;
+    final extra = kind == ElementKind.database
+        ? 15.0
+        : kind == ElementKind.node
+            ? 10.0
+            : 0.0;
+    final cluster = graph.addCluster(
+      parent: parent,
+      margin: EdgeInsets.fromLTRB(
+        kind == ElementKind.stack || kind == ElementKind.hexagon ? 26 : 16,
+        titled ? room.top + text.size.height + room.below : 16 + extra,
+        switch (kind) {
+          ElementKind.stack ||
+          ElementKind.hexagon ||
+          ElementKind.node ||
+          ElementKind.action ||
+          ElementKind.queue =>
+            26,
+          _ => 16,
+        },
+        kind == ElementKind.node ? 20 : 16,
+      ),
+      minWidth: text.size.width +
+          switch (kind) {
+            ElementKind.component || ElementKind.artifact => 50,
+            ElementKind.stack || ElementKind.hexagon || ElementKind.node => 40,
+            _ => 22,
+          },
+    );
+    _items[e.id] = _Item(e, text, Size.zero, Offset.zero)..cluster = cluster;
+    for (final c in e.children) {
+      _add(graph, c, cluster);
+    }
+    _arrangeLoose(graph, e.children);
+  }
+
+  Set<String> get _linked => {
+        for (final l in diagram.links) ...[l.from, l.to],
+        for (final e in diagram.allElements)
+          if (e.attachedTo != null) ...[e.id, e.attachedTo!],
+      };
+
+  /// Puts elements without links into a roughly square grid.
+  void _arrangeLoose(ClusterGraph graph, List<DescriptionElement> siblings) {
+    final linked = _linked;
+    final loose = [
+      for (final e in siblings)
+        if (!e.container &&
+            !linked.contains(e.id) &&
+            e.kind != ElementKind.port &&
+            e.kind != ElementKind.portIn &&
+            e.kind != ElementKind.portOut)
+          _items[e.id]!.node!
+    ];
+    final columns = math.sqrt(loose.length).ceil();
+    for (var i = 0; i + columns < loose.length; i++) {
+      graph.addEdge(loose[i], loose[i + columns]);
+    }
+  }
+
+  _Item _measure(DescriptionElement e) {
+    final kind = _kindOf(e);
+    if (kind == ElementKind.json) {
+      final title = _TextBlock([(e.label, _font(e))], measurer);
+      final table = _DataTable(e.data, _font(e), measurer);
+      final width = math.max(title.size.width + 10, table.size.width);
+      final size = Size(width, title.size.height + 4 + table.size.height);
+      return _Item(e, title, size, size.center(Offset.zero));
+    }
+    final text = _text(e);
+    if (kind == ElementKind.note) {
+      final size =
+          const EdgeInsets.fromLTRB(6, 5, 15, 5).inflateSize(text.size);
+      return _Item(e, text, size, size.center(Offset.zero));
+    }
+    final sprite = diagram.sprites[e.sprite];
+    final spriteSize = sprite == null || sprite.rows.isEmpty
+        ? Size.zero
+        : Size(
+            sprite.rows.first.length.toDouble(), sprite.rows.length.toDouble());
+    if (isIcon(kind)) return _measureIcon(e, kind, text);
+
+    final content = Size(math.max(text.size.width, spriteSize.width),
+        text.size.height + spriteSize.height);
+    if (kind == ElementKind.usecase) {
+      // Smallest ellipse of the text's proportions around the text.
+      final ratio =
+          (content.height / math.max(content.width, 1)).clamp(0.2, 0.8);
+      final w = content.width / 2, h = content.height / 2 / ratio;
+      final rx = math.sqrt(w * w + h * h);
+      final size = Size(rx * 2 + 6 + (e.business ? 24 : 0), rx * ratio * 2 + 6);
+      return _Item(e, text, size, size.center(Offset.zero));
+    }
+    var size = _insets(kind).inflateSize(content);
+    if (kind == ElementKind.activity) {
+      size = Size(size.width, content.height + 18);
+    }
+    return _Item(e, text, size, size.center(Offset.zero));
+  }
+
+  EdgeInsets _insets(ElementKind kind) =>
+      kind == ElementKind.component && _componentStyle == 'uml1'
+          ? const EdgeInsets.all(10)
+          : labelInsets(kind);
+
+  _Item _measureIcon(DescriptionElement e, ElementKind kind, _TextBlock text) {
+    final icon = iconSize(kind, _actorStyle);
+    switch (kind) {
+      case ElementKind.actor:
+        // Stereotypes go above the head, the name below the feet.
+        final above = _stereotypeHeight(e, text);
+        final size = Size(math.max(icon.width, text.size.width),
+            icon.height + text.size.height);
+        final item = _Item(e, text, size, size.center(Offset.zero));
+        assert(above <= size.height);
+        return item;
+      case ElementKind.start ||
+            ElementKind.end ||
+            ElementKind.branch ||
+            ElementKind.syncBar:
+        return _Item(e, text, icon, icon.center(Offset.zero));
+      case ElementKind.port || ElementKind.portIn || ElementKind.portOut:
+        // The square sits on the border; the title of the container below.
+        final up = kind != ElementKind.portOut;
+        final half = math.max(6.0, text.size.width / 2);
+        final near = text.size.height + 10;
+        return _Item(
+          e,
+          text,
+          icon,
+          icon.center(Offset.zero),
+          diagram.leftToRight
+              ? EdgeInsets.fromLTRB(up ? 6 : 30, near, up ? 30 : 6, 6)
+              : EdgeInsets.fromLTRB(half, up ? near : 6, half, up ? 26 : near),
+        );
+      default:
+        final width = math.max(icon.width, text.size.width);
+        final size = Size(width, icon.height + 6 + text.size.height);
+        return _Item(e, text, size, Offset(width / 2, icon.height / 2));
+    }
+  }
+
+  double _stereotypeHeight(DescriptionElement e, _TextBlock text) => text.lines
+      .take(_shownStereotypes(e).length)
+      .fold(0.0, (h, l) => h + l.size.height);
+
+  // ---------------------------------------------------------------- links
+
+  /// Adds the links to [graph]; the flag tells that an edge runs from the
+  /// target to the source.
+  List<(DescriptionLink, int, bool)> _addLinks(ClusterGraph graph) {
+    final result = <(DescriptionLink, int, bool)>[];
+    int node(String id) {
+      final item = _items[id]!;
+      // Links to a container aim at a point inside it.
+      return item.node ??=
+          graph.addNode(extent: EdgeInsets.zero, cluster: item.cluster);
+    }
+
+    for (final link in diagram.links) {
+      final from = node(link.from), to = node(link.to);
+      final sideways = link.direction == LinkDirection.left ||
+          link.direction == LinkDirection.right;
+      final reversed = link.direction == LinkDirection.left ||
+          link.direction == LinkDirection.up;
+      result.add((
+        link,
+        graph.addEdge(
+          reversed ? to : from,
+          reversed ? from : to,
+          length: link.length,
+          sameLayer: sideways,
+          label: link.hidden ? null : _labelSize(link),
+        ),
+        reversed
+      ));
+    }
+    for (final item in _items.values.toList()) {
+      final e = item.element;
+      if (e.attachedTo == null || !_items.containsKey(e.attachedTo)) continue;
+      final target = node(e.attachedTo!);
+      final first = e.side == LinkDirection.left || e.side == LinkDirection.up;
+      graph.addEdge(
+        first ? item.node! : target,
+        first ? target : item.node!,
+        sameLayer:
+            e.side == LinkDirection.left || e.side == LinkDirection.right,
+      );
+    }
+    return result;
+  }
+
+  _TextBlock _linkText(DescriptionLink link) => _TextBlock([
+        (
+          link.label ?? '',
+          link.textColor == null
+              ? _linkFont
+              : _linkFont.copyWith(color: link.textColor)
+        )
+      ], measurer);
+
+  _TextBlock _linkNote(DescriptionLink link) =>
+      _TextBlock([(link.note!, _baseFont.copyWith(fontSize: 13))], measurer);
+
+  Size? _labelSize(DescriptionLink link) {
+    if (link.label == null && link.note == null) return null;
+    final text = link.label == null ? Size.zero : _linkText(link).size;
+    final note = link.note == null
+        ? Size.zero
+        : const EdgeInsets.fromLTRB(6, 5, 15, 5)
+            .inflateSize(_linkNote(link).size);
+    return Size(math.max(text.width, note.width), text.height + note.height);
+  }
+
+  void _drawLink(DescriptionLink link, List<Offset> route, Rect? label) {
+    if (link.hidden) return;
+    final from = _items[link.from]!, to = _items[link.to]!;
+    if (_isBubble(from.element) || _isBubble(to.element)) return;
+    final color = link.color ??
+        _Theme.color(_arrow('color') ?? theme._sheet('arrow', 'linecolor')) ??
+        _ink;
+    final width = link.thickness ??
+        double.tryParse(_arrow('thickness') ?? '') ??
+        (link.line == LinkLine.bold ? 2 : 1);
+
+    final Path path;
+    if (identical(from, to)) {
+      final r = from.rect;
+      final y = r.center.dy;
+      path = Path()
+        ..moveTo(r.right, y - 8)
+        ..cubicTo(r.right + 34, y - 16, r.right + 34, y + 16, r.right, y + 8);
+    } else {
+      path = _curve(route);
+    }
+    final metric = path.computeMetrics().first;
+    double clip(_Item item, bool start) {
+      final other = identical(item, from) ? to : from;
+      // A link between a container and its own content starts at a point.
+      if (identical(from, to) ||
+          item.cluster != null && item.rect.contains(other.rect.center)) {
+        return start ? 0 : metric.length;
+      }
+      bool inside(double at) {
+        final p = metric.getTangentForOffset(at)!.position;
+        return item.outline.any((o) => o.contains(p));
+      }
+
+      const step = 1.0;
+      var at = start ? 0.0 : metric.length;
+      // Walk to the last point that is still covered by the element.
+      var result = at;
+      while (at >= 0 && at <= metric.length) {
+        if (inside(at)) result = at;
+        at += start ? step : -step;
+      }
+      return result;
+    }
+
+    var begin = clip(from, true), finish = clip(to, false);
+    if (finish <= begin) {
+      begin = 0;
+      finish = metric.length;
+    }
+    final headRoom = math.max(0.0, (finish - begin) / 2 - 1);
+    final trimStart = math.min(headRoom, _endLength(link.fromEnd));
+    final trimEnd = math.min(headRoom, _endLength(link.toEnd));
+    _shapes.add(ScenePath(
+      path: metric.extractPath(begin + trimStart, finish - trimEnd),
+      stroke: color,
+      strokeWidth: width,
+      dash: switch (link.line) {
+        LinkLine.dashed => (7, 7),
+        LinkLine.dotted => (1, 3),
+        _ => null,
+      },
+    ));
+    void end(LinkEnd? kind, double at, double inner) {
+      if (kind == null) return;
+      final tip = metric.getTangentForOffset(at)!.position;
+      final tail = metric.getTangentForOffset(inner)!.position;
+      final v = tip - tail;
+      final angle = v.distance < 0.01
+          ? metric.getTangentForOffset(at)!.vector.direction
+          : v.direction;
+      _drawEnd(kind, tip, angle, color);
+    }
+
+    end(link.fromEnd, begin, math.min(begin + 10, finish));
+    end(link.toEnd, finish, math.max(finish - 10, begin));
+    if (link.middle != null) {
+      final t = metric.getTangentForOffset((begin + finish) / 2)!;
+      _drawMiddle(link.middle!, t.position, t.vector.direction, color);
+    }
+    if (label != null) {
+      var y = label.top;
+      if (link.label != null) {
+        final text = _linkText(link);
+        text.paint(_shapes,
+            Offset(label.left + (label.width - text.size.width) / 2, y),
+            centered: true);
+        y += text.size.height;
+      }
+      if (link.note != null) {
+        _noteBox(Rect.fromLTRB(label.left, y, label.right, label.bottom),
+            _linkNote(link), _noteFill, _ink);
+      }
+    }
+    void multiplicity(String? text, double at, double sign) {
+      if (text == null) return;
+      final t = metric.getTangentForOffset(at + sign * 14);
+      if (t == null) return;
+      _TextBlock([(text, _linkFont)], measurer)
+          .paint(_shapes, t.position + const Offset(4, -8));
+    }
+
+    multiplicity(link.fromLabel, begin, 1);
+    multiplicity(link.toLabel, finish, -1);
+  }
+
+  Path _curve(List<Offset> p) {
+    final path = Path()..moveTo(p.first.dx, p.first.dy);
+    final type = theme.any(['linetype'])?.toLowerCase();
+    if (type == 'polyline' || p.length == 2 && type != 'ortho') {
+      for (final q in p.skip(1)) {
+        path.lineTo(q.dx, q.dy);
+      }
+      return path;
+    }
+    if (type == 'ortho') {
+      for (var i = 1; i < p.length; i++) {
+        final a = p[i - 1], b = p[i];
+        if (diagram.leftToRight) {
+          final x = (a.dx + b.dx) / 2;
+          path
+            ..lineTo(x, a.dy)
+            ..lineTo(x, b.dy);
+        } else {
+          final y = (a.dy + b.dy) / 2;
+          path
+            ..lineTo(a.dx, y)
+            ..lineTo(b.dx, y);
+        }
+        path.lineTo(b.dx, b.dy);
+      }
+      return path;
+    }
+    // Catmull-Rom spline through the way points.
+    for (var i = 0; i + 1 < p.length; i++) {
+      final before = i == 0 ? p[i] : p[i - 1];
+      final after = i + 2 < p.length ? p[i + 2] : p[i + 1];
+      final c1 = p[i] + (p[i + 1] - before) / 6;
+      final c2 = p[i + 1] - (after - p[i]) / 6;
+      path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, p[i + 1].dx, p[i + 1].dy);
+    }
+    return path;
+  }
+
+  /// Length of the line that the decoration covers.
+  static double _endLength(LinkEnd? end) => switch (end) {
+        null || LinkEnd.halfArrow || LinkEnd.cross => 0,
+        LinkEnd.arrow => 5,
+        LinkEnd.filledArrow => 7,
+        LinkEnd.triangle || LinkEnd.redefines || LinkEnd.definedBy => 17,
+        LinkEnd.diamond || LinkEnd.openDiamond => 12,
+        LinkEnd.circle || LinkEnd.disc => 9,
+        LinkEnd.plus => 16,
+        LinkEnd.square => 10,
+        LinkEnd.socket => 5,
+        LinkEnd.ballAndSocket => 14,
+      };
+
+  void _drawEnd(LinkEnd kind, Offset tip, double angle, Color color) {
+    final back = Offset.fromDirection(angle + math.pi);
+    final side = Offset.fromDirection(angle + math.pi / 2);
+    Offset at(double behind, [double across = 0]) =>
+        tip + back * behind + side * across;
+    void polygon(List<Offset> points, Color fill, [bool closed = true]) =>
+        _shapes.add(ScenePolygon(
+            points: points, closed: closed, fill: fill, stroke: color));
+    void circle(double behind, double radius, Color fill,
+            [double width = 1.5]) =>
+        _shapes.add(ScenePath(
+          path: Path()
+            ..addOval(Rect.fromCircle(center: at(behind), radius: radius)),
+          fill: fill,
+          stroke: color,
+          strokeWidth: width,
+        ));
+    const white = Color(0xFFFFFFFF);
+    switch (kind) {
+      case LinkEnd.arrow:
+        polygon([tip, at(9, -4), at(5), at(9, 4)], color);
+      case LinkEnd.filledArrow:
+        polygon([tip, at(8, -3), at(8, 3)], color);
+      case LinkEnd.halfArrow:
+        polygon([tip, at(9, -4)], color, false);
+      case LinkEnd.triangle:
+        polygon([tip, at(18, -6), at(18, 6)], white);
+      case LinkEnd.redefines:
+        polygon([tip, at(18, -6), at(18, 6)], white);
+        polygon([at(21, -6), at(21, 6)], color, false);
+      case LinkEnd.definedBy:
+        polygon([tip, at(18, -6), at(18, 6)], white);
+        for (final across in [-4.0, 4.0]) {
+          _shapes.add(ScenePath(
+            path: Path()
+              ..addOval(Rect.fromCircle(center: at(22, across), radius: 1.5)),
+            fill: color,
+            stroke: color,
+          ));
+        }
+      case LinkEnd.diamond:
+        polygon([tip, at(6, -4), at(12), at(6, 4)], color);
+      case LinkEnd.openDiamond:
+        polygon([tip, at(6, -4), at(12), at(6, 4)], white);
+      case LinkEnd.circle:
+        circle(5, 4, white);
+      case LinkEnd.disc:
+        circle(5, 4, color);
+      case LinkEnd.plus:
+        circle(8, 8, white, 1);
+        polygon([tip, at(16)], color, false);
+        polygon([at(8, -8), at(8, 8)], color, false);
+      case LinkEnd.square:
+        polygon([at(0, -5), at(0, 5), at(10, 5), at(10, -5)], white);
+      case LinkEnd.cross:
+        polygon([at(4, -4), at(12, 4)], color, false);
+        polygon([at(4, 4), at(12, -4)], color, false);
+      case LinkEnd.socket:
+        _arc(at(-4), 9, angle + math.pi, color);
+      case LinkEnd.ballAndSocket:
+        circle(4, 4, white);
+        _arc(at(4), 9, angle + math.pi, color);
+    }
+  }
+
+  void _arc(Offset center, double radius, double facing, Color color) =>
+      _shapes.add(ScenePath(
+        path: Path()
+          ..addArc(Rect.fromCircle(center: center, radius: radius),
+              facing - 1.1, 2.2),
+        stroke: color,
+        strokeWidth: 1.5,
+      ));
+
+  void _drawMiddle(String middle, Offset at, double angle, Color color) {
+    _shapes.add(ScenePath(
+      path: Path()..addOval(Rect.fromCircle(center: at, radius: 4)),
+      fill: const Color(0xFFFFFFFF),
+      stroke: color,
+      strokeWidth: 1.5,
+    ));
+    if (middle.startsWith('(')) _arc(at, 8, angle + math.pi, color);
+    if (middle.endsWith(')')) _arc(at, 8, angle, color);
+  }
+
+  // ------------------------------------------------------------- elements
+
+  ShapeInk _inkOf(DescriptionElement e) {
+    final container = e.children.isNotEmpty;
+    final kind = _kindOf(e);
+    final heavy = container &&
+        (kind == ElementKind.package || kind == ElementKind.folder);
+    final filled = switch (e.kind) {
+      ElementKind.start || ElementKind.syncBar => const Color(0xFF222222),
+      ElementKind.note => _noteFill,
+      _ => container ? _clear : _fill,
+    };
+    final style = e.style;
+    return ShapeInk(
+      style.fill ??
+          _Theme.color(theme.of(e.kind, e.stereotypes, 'backgroundcolor')) ??
+          filled,
+      style.line ??
+          _Theme.color(theme.of(e.kind, e.stereotypes, 'bordercolor')) ??
+          (heavy ? const Color(0xFF000000) : _ink),
+      double.tryParse(
+              theme.of(e.kind, e.stereotypes, 'borderthickness') ?? '') ??
+          switch (style.lineStyle) {
+            LinkLine.bold => 2,
+            null => heavy
+                ? 1.5
+                : container
+                    ? 1
+                    : 0.5,
+            _ => 1,
+          },
+      switch (style.lineStyle) {
+        LinkLine.dashed => (7, 7),
+        LinkLine.dotted => (1, 3),
+        _ => null,
+      },
+    );
+  }
+
+  double _radius(DescriptionElement e) {
+    final raw = theme.of(e.kind, e.stereotypes, 'roundcorner') ??
+        theme.any(['roundcorner']);
+    // The parameter is a diameter.
+    return (double.tryParse(raw ?? '') ?? 5) / 2;
+  }
+
+  void _paint(ElementOutline o, ShapeInk ink, {bool filledDetails = false}) {
+    _shapes.add(ScenePath(
+      path: o.outline,
+      fill: ink.fill,
+      stroke: ink.stroke,
+      strokeWidth: ink.strokeWidth,
+      dash: ink.dash,
+    ));
+    if (o.details != null) {
+      _shapes.add(ScenePath(
+        path: o.details!,
+        fill: filledDetails ? ink.stroke : _clear,
+        stroke: ink.stroke,
+        strokeWidth: ink.strokeWidth,
+        dash: ink.dash,
+      ));
+    }
+  }
+
+  void _drawContainer(_Item item) {
+    final e = item.element, r = item.rect;
+    item.outline = [Path()..addRect(r)];
+    if (e.hidden) return;
+    final kind = _kindOf(e);
+    final ink = _inkOf(e);
+    _paint(
+        elementOutline(kind, r,
+            container: true, tab: item.text.size, radius: _radius(e)),
+        ink);
+    final x = hasTab(kind)
+        ? r.left + 4
+        : kind == ElementKind.node
+            ? r.left + (r.width - 10 - item.text.size.width) / 2
+            : r.left + (r.width - item.text.size.width) / 2;
+    item.text.paint(_shapes, Offset(x, r.top + titleRoom(kind).top),
+        centered: !hasTab(kind), ink: ink.stroke);
+  }
+
+  void _drawElement(_Item item) {
+    final e = item.element, r = item.rect, text = item.text;
+    final kind = _kindOf(e);
+    item.outline = [Path()..addRect(r)];
+    if (kind == ElementKind.note) return;
+    final ink = _inkOf(e);
+    if (isIcon(kind)) {
+      _drawIcon(item, kind, ink);
+      return;
+    }
+    if (kind == ElementKind.json) {
+      if (!e.hidden) _drawData(item, ink);
+      return;
+    }
+    final o = elementOutline(kind, r,
+        radius: _radius(e),
+        tab: kind == ElementKind.package
+            ? text.size + const Offset(6, 0)
+            : null);
+    item.outline = [
+      kind == ElementKind.usecase || kind == ElementKind.cloud
+          ? o.outline
+          : (Path()..addRect(r))
+    ];
+    if (e.hidden) return;
+    final uml1 = kind == ElementKind.component && _componentStyle == 'uml1';
+    if (kind != ElementKind.label) {
+      _paint((outline: o.outline, details: uml1 ? null : o.details), ink);
+    }
+    if (uml1) {
+      for (final y in [r.top + 5, r.bottom - 10]) {
+        _shapes.add(ScenePath(
+          path: Path()..addRect(Rect.fromLTWH(r.left - 5, y, 10, 5)),
+          fill: ink.fill,
+          stroke: ink.stroke,
+          strokeWidth: ink.strokeWidth,
+        ));
+      }
+    }
+    if (e.business && kind == ElementKind.usecase) {
+      _shapes.add(ScenePath(
+        path: Path()
+          ..moveTo(r.right - 5, r.center.dy - r.height * 0.17)
+          ..lineTo(r.right - r.height * 0.72, r.bottom - r.height * 0.13),
+        stroke: ink.stroke,
+        strokeWidth: ink.strokeWidth,
+      ));
+    }
+    var origin = kind == ElementKind.usecase
+        ? r.center - text.size.center(Offset.zero)
+        : r.topLeft + _insets(kind).topLeft;
+    if (diagram.sprites[e.sprite] case final sprite?) {
+      final at = kind == ElementKind.usecase
+          ? Offset(r.center.dx, origin.dy)
+          : Offset(r.left + r.width / 2, origin.dy);
+      _drawSprite(sprite, at, ink.stroke);
+      origin = origin.translate(0, sprite.rows.length.toDouble());
+    }
+    // Labels sit left in their box, except below a stereotype.
+    text.paint(
+      _shapes,
+      origin,
+      centered: _shownStereotypes(e).isNotEmpty ||
+          kind == ElementKind.usecase ||
+          kind == ElementKind.storage,
+      span: kind == ElementKind.usecase ? null : (r.left, r.right),
+      ink: ink.stroke,
+    );
+  }
+
+  void _drawIcon(_Item item, ElementKind kind, ShapeInk ink) {
+    final e = item.element, r = item.rect, text = item.text;
+    final icon = iconSize(kind, _actorStyle);
+    if (kind == ElementKind.actor) {
+      final above = _stereotypeHeight(e, text);
+      final box = Rect.fromLTWH(
+          r.center.dx - icon.width / 2, r.top + above, icon.width, icon.height);
+      if (e.hidden) return;
+      _paint(iconOutline(kind, box, _actorStyle, business: e.business), ink);
+      final n = _shownStereotypes(e).length;
+      _TextBlock._(text.lines.take(n).toList(), Size(text.size.width, above))
+          .paint(_shapes, Offset(r.center.dx - text.size.width / 2, r.top),
+              centered: true);
+      _TextBlock._(text.lines.skip(n).toList(),
+              Size(text.size.width, text.size.height - above))
+          .paint(
+              _shapes, Offset(r.center.dx - text.size.width / 2, box.bottom));
+      return;
+    }
+    final box = Rect.fromCenter(
+        center: r.topLeft + item.anchor,
+        width: icon.width,
+        height: icon.height);
+    switch (kind) {
+      case ElementKind.port || ElementKind.portIn || ElementKind.portOut:
+        item.outline = [Path()..addRect(box)];
+        if (e.hidden) return;
+        _paint(iconOutline(kind, box, ''),
+            ShapeInk(ink.fill, ink.stroke, 1.5, ink.dash));
+        final up = kind != ElementKind.portOut;
+        text.paint(
+            _shapes,
+            Offset(box.center.dx - text.size.width / 2,
+                up ? box.top - text.size.height - 3 : box.bottom + 3));
+      case ElementKind.start ||
+            ElementKind.end ||
+            ElementKind.branch ||
+            ElementKind.syncBar:
+        final o = iconOutline(kind, box, '');
+        item.outline = [o.outline];
+        if (e.hidden) return;
+        _paint(o, ink);
+        if (kind == ElementKind.end) {
+          _shapes.add(ScenePath(
+            path: Path()
+              ..addOval(Rect.fromCircle(center: box.center, radius: 6)),
+            fill: const Color(0xFF222222),
+          ));
+        }
+      default:
+        final label = Offset(
+            r.center.dx - text.size.width / 2, r.bottom - text.size.height);
+        item.outline = [
+          Path()..addOval(box),
+          if (text.size.height > 0) Path()..addRect(label & text.size),
+        ];
+        if (e.hidden) return;
+        _paint(iconOutline(kind, box, ''), ink,
+            filledDetails: kind == ElementKind.control);
+        text.paint(_shapes, label, centered: true);
+    }
+  }
+
+  void _drawSprite(Sprite sprite, Offset topCenter, Color color) {
+    if (sprite.rows.isEmpty) return;
+    final left = topCenter.dx - sprite.rows.first.length / 2;
+    final byLevel = <double, Path>{};
+    for (var y = 0; y < sprite.rows.length; y++) {
+      final row = sprite.rows[y];
+      for (var x = 0; x < row.length; x++) {
+        if (row[x] <= 0) continue;
+        (byLevel[row[x]] ??= Path())
+            .addRect(Rect.fromLTWH(left + x, topCenter.dy + y, 1, 1));
+      }
+    }
+    byLevel.forEach((level, path) => _shapes.add(ScenePath(
+          path: path,
+          fill: color.withValues(alpha: level),
+          stroke: _clear,
+        )));
+  }
+
+  void _drawData(_Item item, ShapeInk ink) {
+    final e = item.element, r = item.rect;
+    final table = _DataTable(e.data, _font(e), measurer);
+    _paint((
+      outline: Path()
+        ..addRRect(RRect.fromRectAndRadius(r, const Radius.circular(2.5))),
+      details: null
+    ), ShapeInk(ink.fill, ink.stroke, 1, ink.dash));
+    final title = item.text;
+    title.paint(_shapes, Offset(r.center.dx - title.size.width / 2, r.top + 2));
+    final top = r.top + title.size.height + 4;
+    _shapes.add(ScenePolygon(
+        points: [Offset(r.left, top), Offset(r.right, top)],
+        closed: false,
+        stroke: ink.stroke));
+    table.paint(_shapes, Rect.fromLTRB(r.left, top, r.right, r.bottom), ink);
+  }
+
+  // ---------------------------------------------------------------- notes
+
+  /// Links of a free note that has a single plain one.
+  bool _isBubble(DescriptionElement e) =>
+      e.kind == ElementKind.note &&
+      (e.attachedTo != null || _bubbleTarget(e) != null);
+
+  String? _bubbleTarget(DescriptionElement e) {
+    if (e.attachedTo != null) return e.attachedTo;
+    final links = [
+      for (final l in diagram.links)
+        if (l.from == e.id || l.to == e.id) l
+    ];
+    if (links.length != 1) return null;
+    final l = links.single;
+    if (l.label != null || l.fromEnd != null || l.toEnd != null) return null;
+    final other = l.from == e.id ? l.to : l.from;
+    return _items[other]!.element.kind == ElementKind.note ? null : other;
+  }
+
+  void _drawNote(_Item item) {
+    final e = item.element, r = item.rect;
+    if (e.hidden) return;
+    final ink = _inkOf(e);
+    final target = _bubbleTarget(e);
+    Offset? tip;
+    if (target != null) {
+      final goal = _items[target]!;
+      final end = goal.cluster == null
+          ? goal.rect.topLeft + goal.anchor
+          : goal.rect.center;
+      final line = Path()
+        ..moveTo(r.center.dx, r.center.dy)
+        ..lineTo(end.dx, end.dy);
+      final metric = line.computeMetrics().firstOrNull;
+      if (metric != null) {
+        for (var at = 0.0; at < metric.length; at++) {
+          final p = metric.getTangentForOffset(at)!.position;
+          if (goal.outline.any((o) => o.contains(p))) break;
+          tip = p;
+        }
+      }
+    }
+    _noteBox(r, item.text, ink.fill, ink.stroke, tip);
+  }
+
+  void _noteBox(Rect r, _TextBlock text, Color fill, Color stroke,
+      [Offset? tip]) {
+    const fold = 10.0;
+    double along(double wanted, double low, double high) =>
+        high <= low ? (low + high) / 2 : wanted.clamp(low, high);
+    final points = <Offset>[r.topLeft];
+    void pointer(Offset a, Offset b) => points.addAll([a, tip!, b]);
+    final outside = tip != null && !r.contains(tip);
+    if (outside && tip.dy < r.top) {
+      final x = along(tip.dx, r.left + 5, r.right - fold - 5);
+      pointer(Offset(x - 4, r.top), Offset(x + 4, r.top));
+    }
+    points
+        .addAll([Offset(r.right - fold, r.top), Offset(r.right, r.top + fold)]);
+    final sideways = outside && tip.dy >= r.top && tip.dy <= r.bottom;
+    if (sideways && tip.dx > r.right) {
+      final y = along(tip.dy, r.top + fold + 4, r.bottom - 5);
+      pointer(Offset(r.right, y - 4), Offset(r.right, y + 4));
+    }
+    points.add(r.bottomRight);
+    if (outside && tip.dy > r.bottom) {
+      final x = along(tip.dx, r.left + 5, r.right - 5);
+      pointer(Offset(x + 4, r.bottom), Offset(x - 4, r.bottom));
+    }
+    points.add(r.bottomLeft);
+    if (sideways && tip.dx < r.left) {
+      final y = along(tip.dy, r.top + 5, r.bottom - 5);
+      pointer(Offset(r.left, y + 4), Offset(r.left, y - 4));
+    }
+    _shapes
+      ..add(ScenePolygon(
+          points: points, fill: fill, stroke: stroke, strokeWidth: 0.5))
+      ..add(ScenePolygon(
+        points: [
+          Offset(r.right - fold, r.top),
+          Offset(r.right - fold, r.top + fold),
+          Offset(r.right, r.top + fold),
+        ],
+        closed: false,
+        stroke: stroke,
+        strokeWidth: 0.5,
+      ));
+    text.paint(_shapes, r.topLeft + const Offset(6, 5),
+        span: (r.left, r.right), ink: stroke);
+  }
+}
+
+/// Nested table of a JSON value: maps have a key column, lists one row per
+/// entry.
+class _DataTable {
+  final _TextBlock? scalar;
+  final List<({_TextBlock? key, _DataTable value})> rows;
+  late final double keyWidth;
+  late final Size size;
+
+  _DataTable._(this.scalar, this.rows) {
+    if (scalar != null) {
+      keyWidth = 0;
+      size = Size(scalar!.size.width + 10, scalar!.size.height + 4);
+      return;
+    }
+    keyWidth = rows.fold(
+        0, (w, r) => r.key == null ? w : math.max(w, r.key!.size.width + 10));
+    size = Size(
+        keyWidth + rows.fold(0.0, (w, r) => math.max(w, r.value.size.width)),
+        rows.fold(0.0, (h, r) => h + r.value.size.height));
+  }
+
+  factory _DataTable(Object? data, TextStyle style, TextMeasurer measurer) {
+    _TextBlock cell(Object? v) => _TextBlock([('$v', style)], measurer);
+    return switch (data) {
+      Map() when data.isNotEmpty => _DataTable._(null, [
+          for (final e in data.entries)
+            (key: cell(e.key), value: _DataTable(e.value, style, measurer))
+        ]),
+      List() when data.isNotEmpty => _DataTable._(null, [
+          for (final v in data)
+            (key: null, value: _DataTable(v, style, measurer))
+        ]),
+      Map() || List() => _DataTable._(cell(' '), const []),
+      _ => _DataTable._(cell(data), const []),
+    };
+  }
+
+  void paint(List<SceneShape> out, Rect r, ShapeInk ink) {
+    void line(Offset a, Offset b) => out
+        .add(ScenePolygon(points: [a, b], closed: false, stroke: ink.stroke));
+    if (scalar != null) {
+      scalar!.paint(out, r.topLeft + const Offset(5, 2));
+      return;
+    }
+    if (keyWidth > 0) {
+      line(Offset(r.left + keyWidth, r.top),
+          Offset(r.left + keyWidth, r.bottom));
+    }
+    var y = r.top;
+    for (final row in rows) {
+      if (y > r.top) line(Offset(r.left, y), Offset(r.right, y));
+      row.key?.paint(out, Offset(r.left + 5, y + 2));
+      final bottom = y + row.value.size.height;
+      row.value.paint(
+          out, Rect.fromLTRB(r.left + keyWidth, y, r.right, bottom), ink);
+      y = bottom;
+    }
+  }
+}

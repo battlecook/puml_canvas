@@ -735,171 +735,220 @@ class Relationship {
   });
 }
 
-enum UseCaseNodeKind { actor, useCase }
+/// Shape of an element in a [DescriptionDiagram].
+enum ElementKind {
+  action,
+  actor,
+  agent,
+  artifact,
+  boundary,
+  card,
+  circle,
+  cloud,
+  collections,
+  component,
+  control,
+  database,
+  entity,
+  file,
+  folder,
+  frame,
+  hexagon,
+  interface,
+  label,
+  node,
+  package,
+  person,
+  process,
+  queue,
+  rectangle,
+  stack,
+  storage,
+  usecase,
+  port,
+  portIn,
+  portOut,
+  note,
+  json,
 
-/// A semantic separator placed inside a use-case ellipse's multi-line label.
-///
-/// PlantUML allows quoted use-case labels to embed horizontal section
-/// dividers that render across the shape:
-///
-/// ```
-/// usecase UC1 as "Top section
-/// --
-/// Middle section
-/// ==
-/// Bottom section
-/// ..Footer.."
-/// ```
-///
-/// - [thin]: a single thin horizontal line (the `--` marker).
-/// - [thick]: a thicker / double horizontal line (the `==` marker).
-/// - [labeled]: a thin horizontal line with centered text (the `..Text..`
-///   marker — [text] holds the centered label).
-enum UseCaseLabelSeparator { thin, thick, labeled }
-
-sealed class UseCaseLabelSpan {
-  const UseCaseLabelSpan();
+  // Legacy activity diagrams (`(*) --> "Action"`).
+  start,
+  end,
+  activity,
+  branch,
+  syncBar,
 }
 
-class UseCaseLabelText extends UseCaseLabelSpan {
-  final String text;
-  const UseCaseLabelText(this.text);
+enum LinkLine { solid, dashed, dotted, bold }
+
+/// Colours given inline: `#fill;line:red;line.dashed;text:blue`.
+class ElementStyle {
+  final Color? fill;
+  final Color? line;
+  final Color? text;
+  final LinkLine? lineStyle;
+
+  const ElementStyle({this.fill, this.line, this.text, this.lineStyle});
 }
 
-class UseCaseLabelSeparatorSpan extends UseCaseLabelSpan {
-  final UseCaseLabelSeparator kind;
-  final String? text;
-  const UseCaseLabelSeparatorSpan(this.kind, {this.text});
-}
-
-class UseCaseNode {
-  final String alias;
+/// A declared or implied element. Elements with [children] are containers.
+class DescriptionElement {
+  final String id;
   final String label;
-  final UseCaseNodeKind kind;
+  final ElementKind kind;
+  final List<String> stereotypes;
+  final List<String> tags;
+  final ElementStyle style;
+  final List<DescriptionElement> children;
 
-  /// Structured representation of [label] when it contains internal
-  /// separator markers (`--`, `==`, `..Text..`). For simple single-line
-  /// labels this is `null` and the layout renders [label] directly.
-  final List<UseCaseLabelSpan>? labelSpans;
+  /// Declared with braces, even when nothing is inside.
+  final bool container;
 
-  /// Optional `<< Stereotype >>` annotation declared after the node. Stored
-  /// as the inner text (already trimmed by the lexer, no guillemets). When
-  /// non-null, layouts may render `«stereotype»` near the node label.
-  final String? stereotype;
+  /// Declared with a trailing slash (`actor/`, `(usecase)/`).
+  final bool business;
 
-  const UseCaseNode({
-    required this.alias,
+  /// `hide`: takes up room but is not drawn.
+  final bool hidden;
+
+  /// Name of the sprite shown with the element.
+  final String? sprite;
+
+  /// Content of a `json` element: maps, lists, strings, numbers, booleans.
+  final Object? data;
+
+  /// Element a note belongs to, and the side it sits on.
+  final String? attachedTo;
+  final LinkDirection? side;
+
+  const DescriptionElement({
+    required this.id,
     required this.label,
     required this.kind,
-    this.labelSpans,
-    this.stereotype,
+    this.stereotypes = const [],
+    this.tags = const [],
+    this.style = const ElementStyle(),
+    this.children = const [],
+    this.container = false,
+    this.business = false,
+    this.hidden = false,
+    this.sprite,
+    this.data,
+    this.attachedTo,
+    this.side,
   });
 }
 
-/// Visual line style used by `UseCaseRelation`. Extends the base `LineStyle`
-/// (solid/dashed) with `bold` and `dotted` variants that PlantUML's inline
-/// `#color;line.bold;line.dotted` modifiers introduce on use case relations.
-enum UseCaseLineStyle { solid, bold, dashed, dotted }
+/// Decoration at one end of a [DescriptionLink].
+enum LinkEnd {
+  arrow,
+  filledArrow,
+  halfArrow,
+  triangle,
+  redefines,
+  definedBy,
+  diamond,
+  openDiamond,
+  circle,
+  disc,
+  plus,
+  square,
+  cross,
 
-class UseCaseRelation {
+  /// `(`: the socket that receives a ball.
+  socket,
+
+  /// `0)`: a ball in its socket.
+  ballAndSocket,
+}
+
+enum LinkDirection { down, up, left, right }
+
+class DescriptionLink {
   final String from;
   final String to;
-  final LineStyle lineStyle;
-  final ArrowHead? head;
-  final MessageDirection direction;
+  final LinkEnd? fromEnd;
+  final LinkEnd? toEnd;
+
+  /// `-0-`, `-(0-`, `-0)-` and `-(0)-` as written, without the line.
+  final String? middle;
+  final LinkLine line;
+  final double? thickness;
+  final Color? color;
+  final Color? textColor;
+  final bool hidden;
   final String? label;
 
-  /// Stroke color from `#<color>` / `line:<color>` inline modifier. Null when
-  /// no inline color is supplied — the renderer falls back to the default
-  /// relation stroke.
-  final Color? lineColor;
+  /// Multiplicities next to the ends.
+  final String? fromLabel;
+  final String? toLabel;
+  final LinkDirection direction;
 
-  /// Inline `line.bold|dashed|dotted` modifier, or null when the relation
-  /// keeps its arrow-derived `lineStyle`.
-  final UseCaseLineStyle? inlineLineStyle;
+  /// Number of layers the link spans at least.
+  final int length;
 
-  /// Label text color from `text:<color>` inline modifier.
-  final Color? textColor;
+  /// Text of a `note on link`.
+  final String? note;
 
-  const UseCaseRelation({
+  const DescriptionLink({
     required this.from,
     required this.to,
-    this.lineStyle = LineStyle.solid,
-    this.head = ArrowHead.open,
-    this.direction = MessageDirection.forward,
-    this.label,
-    this.lineColor,
-    this.inlineLineStyle,
+    this.fromEnd,
+    this.toEnd,
+    this.middle,
+    this.line = LinkLine.solid,
+    this.thickness,
+    this.color,
     this.textColor,
-  });
-}
-
-class UseCaseBoundary {
-  final String? label;
-  final List<String> containedAliases;
-
-  const UseCaseBoundary({
+    this.hidden = false,
     this.label,
-    this.containedAliases = const [],
+    this.fromLabel,
+    this.toLabel,
+    this.direction = LinkDirection.down,
+    this.length = 1,
+    this.note,
   });
 }
 
-/// A note attached to a use case diagram. Three flavours:
-///
-/// - Inline attached: `note right of X : text` — [position] and [attachedTo]
-///   are both set, [alias] is null.
-/// - Multi-line attached: `note right of X` ... `end note` — same as inline
-///   but [text] may contain newlines.
-/// - Free-standing: `note "text" as N2` — [alias] is set, [position] and
-///   [attachedTo] are null. Can be connected to other nodes via
-///   [UseCaseNoteConnection].
-class UseCaseNote {
-  /// Stable identifier for this note. Either the user-supplied alias (for
-  /// free-standing notes) or a synthetic one for attached notes (so the
-  /// layout can address it uniformly).
-  final String alias;
-  final String text;
-  final NotePosition? position;
-  final String? attachedTo;
-
-  const UseCaseNote({
-    required this.alias,
-    required this.text,
-    this.position,
-    this.attachedTo,
-  });
-
-  bool get isFreeStanding => position == null && attachedTo == null;
+/// A `sprite` drawn as rows of grey levels from 0 (clear) to 1 (dark).
+class Sprite {
+  final List<List<double>> rows;
+  const Sprite(this.rows);
 }
 
-/// A connector line between two endpoints in a use case diagram where at
-/// least one endpoint is a free-standing note. PlantUML draws these as
-/// thin dotted lines without arrowheads (the `..` syntax).
-class UseCaseNoteConnection {
-  final String from;
-  final String to;
-  const UseCaseNoteConnection({required this.from, required this.to});
-}
+/// Component, deployment, use case and legacy activity diagrams.
+class DescriptionDiagram extends Diagram {
+  final List<DescriptionElement> elements;
+  final List<DescriptionLink> links;
+  final bool leftToRight;
+  final Map<String, Sprite> sprites;
+  final StyleSheet? style;
 
-class UseCaseDiagram extends Diagram {
-  final List<UseCaseNode> nodes;
-  final List<UseCaseRelation> relations;
-  final List<UseCaseBoundary> boundaries;
-  final List<UseCaseNote> notes;
-  final List<UseCaseNoteConnection> noteConnections;
-  final bool leftToRightDirection;
+  /// Skin parameters by lower-cased name.
+  final Map<String, String> skinparams;
   @override
   final DiagramDecorations decorations;
 
-  const UseCaseDiagram({
-    this.nodes = const [],
-    this.relations = const [],
-    this.boundaries = const [],
-    this.notes = const [],
-    this.noteConnections = const [],
-    this.leftToRightDirection = false,
+  const DescriptionDiagram({
+    this.elements = const [],
+    this.links = const [],
+    this.leftToRight = false,
+    this.sprites = const {},
+    this.style,
+    this.skinparams = const {},
     this.decorations = const DiagramDecorations(),
   });
+
+  /// Every element, containers before their content.
+  Iterable<DescriptionElement> get allElements sync* {
+    Iterable<DescriptionElement> walk(List<DescriptionElement> list) sync* {
+      for (final e in list) {
+        yield e;
+        yield* walk(e.children);
+      }
+    }
+
+    yield* walk(elements);
+  }
 }
 
 class ActivityDiagram extends Diagram {
@@ -1235,83 +1284,6 @@ class StateTransition {
     required this.to,
     this.label,
     this.direction,
-  });
-}
-
-enum ComponentNodeKind {
-  component,
-  interface,
-  artifact,
-  database,
-  queue,
-  storage,
-  port,
-  portIn,
-  portOut,
-}
-
-class ComponentNode {
-  final String alias;
-  final String label;
-  final ComponentNodeKind kind;
-
-  const ComponentNode({
-    required this.alias,
-    required this.label,
-    required this.kind,
-  });
-}
-
-enum ContainerKind { package, node, cloud, frame, database, queue, storage }
-
-class ComponentContainer {
-  final String? label;
-  final String? alias;
-  final ContainerKind kind;
-  final List<String> nodeAliases;
-  final List<ComponentContainer> nestedContainers;
-
-  const ComponentContainer({
-    this.label,
-    this.alias,
-    required this.kind,
-    this.nodeAliases = const [],
-    this.nestedContainers = const [],
-  });
-}
-
-class ComponentRelation {
-  final String from;
-  final String to;
-  final LineStyle lineStyle;
-  final ArrowHead? head;
-  final MessageDirection direction;
-  final String? label;
-
-  const ComponentRelation({
-    required this.from,
-    required this.to,
-    this.lineStyle = LineStyle.solid,
-    this.head = ArrowHead.open,
-    this.direction = MessageDirection.forward,
-    this.label,
-  });
-}
-
-class ComponentDiagram extends Diagram {
-  final List<ComponentNode> nodes;
-  final List<ComponentContainer> containers;
-  final List<ComponentRelation> relations;
-  final bool leftToRightDirection;
-  @override
-  final DiagramDecorations decorations;
-
-  const ComponentDiagram({
-    this.nodes = const [],
-    this.containers = const [],
-    this.relations = const [],
-    this.leftToRightDirection = false,
-    this.decorations = const DiagramDecorations(),
   });
 }
 

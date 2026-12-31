@@ -1,8 +1,8 @@
 import '../ast/diagram.dart';
 import 'activity_layout.dart';
 import 'class_layout.dart';
-import 'component_layout.dart';
 import 'data_layout.dart';
+import 'description_layout.dart';
 import 'ebnf_layout.dart';
 import 'gantt_layout.dart';
 import 'graph/state_sugiyama_adapter.dart';
@@ -14,7 +14,6 @@ import 'sequence_layout.dart';
 import 'state_layout.dart';
 import 'text_measurer.dart';
 import 'timing_layout.dart';
-import 'usecase_layout.dart';
 import 'wbs_layout.dart';
 
 abstract class DiagramLayout {
@@ -34,12 +33,12 @@ class AutoLayout implements DiagramLayout {
     return switch (diagram) {
       SequenceDiagram() => const SequenceLayout().layout(diagram, measurer),
       ClassDiagram() => const ClassLayout().layout(diagram, measurer),
-      UseCaseDiagram() => const UseCaseLayout().layout(diagram, measurer),
       ActivityDiagram() => const ActivityLayout().layout(diagram, measurer),
       StateDiagram() => useSugiyamaForStates
           ? layoutStateDiagramWithSugiyama(diagram, measurer)
           : const StateLayout().layout(diagram, measurer),
-      ComponentDiagram() => const ComponentLayout().layout(diagram, measurer),
+      DescriptionDiagram() =>
+        const DescriptionLayout().layout(diagram, measurer),
       TimingDiagram() => const TimingLayout().layout(diagram, measurer),
       MindmapDiagram() => const MindmapLayout().layout(diagram, measurer),
       WbsDiagram() => const WbsLayout().layout(diagram, measurer),

@@ -2,6 +2,8 @@ import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:puml_canvas/puml_canvas.dart';
 
+import 'support/description_view.dart';
+
 SequenceDiagram parseSequence(String source) {
   final tokens = Lexer().tokenize(source);
   final diagram = Parser().parse(tokens);
@@ -2532,35 +2534,6 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         expect(d.participants.single.displayName, 'Service');
       });
 
-      test('":Name:" implicit actor declaration derives alias from name', () {
-        final d = parseSequence('@startuml\n:First Actor:\n@enduml\n');
-        final p = d.participants.single;
-        expect(p.kind, ParticipantKind.actor);
-        expect(p.displayName, 'First Actor');
-        expect(p.alias, 'FirstActor');
-      });
-
-      test('":Name\\nLine: as Alias" keeps \\n as newline, uses explicit alias',
-          () {
-        final d = parseSequence(
-          '@startuml\n:Another\\nactor: as Man2\n@enduml\n',
-        );
-        final p = d.participants.single;
-        expect(p.kind, ParticipantKind.actor);
-        expect(p.displayName, 'Another\nactor');
-        expect(p.alias, 'Man2');
-      });
-
-      test('"actor :Name: as Alias" uses colon-wrapped display name', () {
-        final d = parseSequence(
-          '@startuml\nactor :Last actor: as Person1\n@enduml\n',
-        );
-        final p = d.participants.single;
-        expect(p.kind, ParticipantKind.actor);
-        expect(p.displayName, 'Last actor');
-        expect(p.alias, 'Person1');
-      });
-
       test('plain "actor Name" still parses (regression)', () {
         final d = parseSequence('@startuml\nactor Woman3\n@enduml\n');
         final p = d.participants.single;
@@ -2569,23 +2542,23 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         expect(p.displayName, isNull);
       });
 
-      test('all four inline-actor forms in one diagram', () {
-        final d = parseSequence(
+      // Only use case diagrams know `:Name:`, even with links between them.
+      test('":Name:" makes it a use case diagram', () {
+        final d = Parser().parse(Lexer().tokenize(
           '@startuml\n'
           ':First Actor:\n'
           ':Another\\nactor: as Man2\n'
           'actor Woman3\n'
           'actor :Last actor: as Person1\n'
+          'Man2 -> Woman3 : hi\n'
           '@enduml\n',
-        );
-        expect(d.participants.map((p) => p.alias).toList(),
-            ['FirstActor', 'Man2', 'Woman3', 'Person1']);
-        expect(d.participants.every((p) => p.kind == ParticipantKind.actor),
-            isTrue);
-        expect(d.participants[0].displayName, 'First Actor');
-        expect(d.participants[1].displayName, 'Another\nactor');
-        expect(d.participants[2].displayName, isNull);
-        expect(d.participants[3].displayName, 'Last actor');
+        )) as DescriptionDiagram;
+        expect(d.nodes.map((n) => n.id),
+            ['First Actor', 'Man2', 'Woman3', 'Person1']);
+        expect(d.nodes.map((n) => n.label),
+            ['First Actor', 'Another\nactor', 'Woman3', 'Last actor']);
+        expect(d.nodes.every((n) => n.kind == ElementKind.actor), isTrue);
+        expect(d.links, hasLength(1));
       });
     });
 
@@ -4175,10 +4148,10 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
   });
 
   group('use case diagram', () {
-    UseCaseDiagram parseUseCase(String src) {
+    DescriptionDiagram parseUseCase(String src) {
       final tokens = Lexer().tokenize(src);
       final d = Parser().parse(tokens);
-      return d as UseCaseDiagram;
+      return d as DescriptionDiagram;
     }
 
     test('parses a single bare actor', () {
@@ -4186,8 +4159,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'actor User\n'
           'usecase Login as UC1\n'
           '@enduml\n');
-      final actor = d.nodes.firstWhere((n) => n.alias == 'User');
-      expect(actor.kind, UseCaseNodeKind.actor);
+      final actor = d.nodes.firstWhere((n) => n.id == 'User');
+      expect(actor.kind, ElementKind.actor);
     });
 
     test('"newpage" is consumed as a no-op between relations', () {
@@ -4202,9 +4175,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           ':actor3: --> (Usecase3)\n'
           '@enduml\n');
       expect(d.relations, hasLength(3));
-      expect(d.nodes.where((n) => n.kind == UseCaseNodeKind.actor),
+      expect(d.nodes.where((n) => n.kind == ElementKind.actor),
           hasLength(3));
-      expect(d.nodes.where((n) => n.kind == UseCaseNodeKind.useCase),
+      expect(d.nodes.where((n) => n.kind == ElementKind.usecase),
           hasLength(3));
     });
 
@@ -4223,16 +4196,16 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'actor "Admin User" as Admin\n'
           'usecase Login as UC1\n'
           '@enduml\n');
-      final actor = d.nodes.firstWhere((n) => n.alias == 'Admin');
+      final actor = d.nodes.firstWhere((n) => n.id == 'Admin');
       expect(actor.label, 'Admin User');
-      expect(actor.kind, UseCaseNodeKind.actor);
+      expect(actor.kind, ElementKind.actor);
     });
 
     test('parses a bare usecase', () {
       final d = parseUseCase('@startuml\nusecase Login\n@enduml\n');
       final n = d.nodes.single;
-      expect(n.alias, 'Login');
-      expect(n.kind, UseCaseNodeKind.useCase);
+      expect(n.id, 'Login');
+      expect(n.kind, ElementKind.usecase);
     });
 
     test('parses usecase with quoted name and alias', () {
@@ -4240,9 +4213,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'usecase "Browse Products" as UC1\n'
           '@enduml\n');
       final n = d.nodes.single;
-      expect(n.alias, 'UC1');
+      expect(n.id, 'UC1');
       expect(n.label, 'Browse Products');
-      expect(n.kind, UseCaseNodeKind.useCase);
+      expect(n.kind, ElementKind.usecase);
     });
 
     test('parses mixed bare-paren and usecase-keyword declarations', () {
@@ -4259,18 +4232,18 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'usecase (Last\\nusecase) as UC4\n'
           '@enduml\n');
       expect(d.nodes, hasLength(4));
-      expect(d.nodes[0].alias, 'First usecase');
+      expect(d.nodes[0].id, 'First usecase');
       expect(d.nodes[0].label, 'First usecase');
-      expect(d.nodes[0].kind, UseCaseNodeKind.useCase);
-      expect(d.nodes[1].alias, 'UC2');
+      expect(d.nodes[0].kind, ElementKind.usecase);
+      expect(d.nodes[1].id, 'UC2');
       expect(d.nodes[1].label, 'Another usecase');
-      expect(d.nodes[1].kind, UseCaseNodeKind.useCase);
-      expect(d.nodes[2].alias, 'UC3');
+      expect(d.nodes[1].kind, ElementKind.usecase);
+      expect(d.nodes[2].id, 'UC3');
       expect(d.nodes[2].label, 'UC3');
-      expect(d.nodes[2].kind, UseCaseNodeKind.useCase);
-      expect(d.nodes[3].alias, 'UC4');
+      expect(d.nodes[2].kind, ElementKind.usecase);
+      expect(d.nodes[3].id, 'UC4');
       expect(d.nodes[3].label, 'Last\nusecase');
-      expect(d.nodes[3].kind, UseCaseNodeKind.useCase);
+      expect(d.nodes[3].kind, ElementKind.usecase);
     });
 
     test('consumes trailing "/" hidden-node marker on use case declarations',
@@ -4291,12 +4264,12 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'usecase/ (Last\\nusecase) as UC4\n'
           '@enduml\n');
       expect(d.nodes, hasLength(4));
-      expect(d.nodes[0].alias, 'First usecase');
-      expect(d.nodes[0].kind, UseCaseNodeKind.useCase);
-      expect(d.nodes[1].alias, 'UC2');
+      expect(d.nodes[0].id, 'First usecase');
+      expect(d.nodes[0].kind, ElementKind.usecase);
+      expect(d.nodes[1].id, 'UC2');
       expect(d.nodes[1].label, 'Another usecase');
-      expect(d.nodes[2].alias, 'UC3');
-      expect(d.nodes[3].alias, 'UC4');
+      expect(d.nodes[2].id, 'UC3');
+      expect(d.nodes[3].id, 'UC4');
       expect(d.nodes[3].label, 'Last\nusecase');
     });
 
@@ -4315,7 +4288,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'actor/ :Last actor: as Person1\n'
           '@enduml\n');
       final actors =
-          d.nodes.where((n) => n.kind == UseCaseNodeKind.actor).toList();
+          d.nodes.where((n) => n.kind == ElementKind.actor).toList();
       expect(actors, hasLength(4));
     });
 
@@ -4357,10 +4330,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'usecase usecase\n'
           'usecase/ "usecase/"\n'
           '@enduml\n');
-      // 28 shapes map to nodes; `rectangle` and `package` lower to boundaries
-      // (no node), so 30 declarations -> 28 nodes + 2 boundaries.
-      expect(d.nodes, hasLength(28));
-      expect(d.boundaries, hasLength(2));
+      expect(d.nodes, hasLength(30));
+      expect(d.nodes.map((n) => n.kind).toSet(), hasLength(28));
+      expect(d.nodes.where((n) => n.business), hasLength(2));
     });
 
     test('parses rectangle boundary with contained use cases', () {
@@ -4370,11 +4342,11 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  usecase Logout as UC2\n'
           '}\n'
           '@enduml\n');
-      expect(d.boundaries, hasLength(1));
-      final b = d.boundaries.single;
+      expect(d.containers, hasLength(1));
+      final b = d.containers.single;
       expect(b.label, 'System');
-      expect(b.containedAliases, ['UC1', 'UC2']);
-      expect(d.nodes.map((n) => n.alias), ['UC1', 'UC2']);
+      expect(b.nodeIds, ['UC1', 'UC2']);
+      expect(d.nodes.map((n) => n.id), ['UC1', 'UC2']);
     });
 
     test('parses anonymous rectangle boundary', () {
@@ -4383,8 +4355,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  usecase Foo\n'
           '}\n'
           '@enduml\n');
-      expect(d.boundaries.single.label, isNull);
-      expect(d.boundaries.single.containedAliases, ['Foo']);
+      expect(d.containers.single.label, isEmpty);
+      expect(d.containers.single.nodeIds, ['Foo']);
     });
 
     test('parses actor-to-usecase relationship', () {
@@ -4397,8 +4369,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       final r = d.relations.single;
       expect(r.from, 'User');
       expect(r.to, 'UC1');
-      expect(r.lineStyle, LineStyle.solid);
-      expect(r.head, ArrowHead.open);
+      expect(r.line, LinkLine.solid);
+      expect(r.toEnd, LinkEnd.arrow);
     });
 
     test('parses include stereotype dashed dependency', () {
@@ -4408,8 +4380,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'A ..> B : <<include>>\n'
           '@enduml\n');
       final r = d.relations.single;
-      expect(r.lineStyle, LineStyle.dashed);
-      expect(r.head, ArrowHead.open);
+      expect(r.line, LinkLine.dashed);
+      expect(r.toEnd, LinkEnd.arrow);
       expect(r.label, '<<include>>');
     });
 
@@ -4421,7 +4393,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '@enduml\n');
       final r = d.relations.single;
       expect(r.label, '<<extend>>');
-      expect(r.lineStyle, LineStyle.dashed);
+      expect(r.line, LinkLine.dashed);
     });
 
     test('parses plain association --', () {
@@ -4431,8 +4403,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'U -- X\n'
           '@enduml\n');
       final r = d.relations.single;
-      expect(r.head, isNull);
-      expect(r.lineStyle, LineStyle.solid);
+      expect(r.toEnd, isNull);
+      expect(r.line, LinkLine.solid);
     });
 
     test('full system example parses end-to-end', () {
@@ -4453,12 +4425,12 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'UC3 ..> UC4 : <<include>>\n'
           '@enduml\n');
       expect(
-          d.nodes.where((n) => n.kind == UseCaseNodeKind.actor), hasLength(2));
-      expect(d.nodes.where((n) => n.kind == UseCaseNodeKind.useCase),
+          d.nodes.where((n) => n.kind == ElementKind.actor), hasLength(2));
+      expect(d.nodes.where((n) => n.kind == ElementKind.usecase),
           hasLength(4));
-      expect(d.boundaries.single.label, 'System');
+      expect(d.containers.single.label, 'System');
       expect(
-          d.boundaries.single.containedAliases, ['UC1', 'UC2', 'UC3', 'UC4']);
+          d.containers.single.nodeIds, ['UC1', 'UC2', 'UC3', 'UC4']);
       expect(d.relations, hasLength(6));
     });
 
@@ -4476,21 +4448,13 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '@enduml\n');
       expect(d.nodes, hasLength(1));
       final n = d.nodes.single;
-      expect(n.alias, 'UC1');
-      expect(n.kind, UseCaseNodeKind.useCase);
+      expect(n.id, 'UC1');
+      expect(n.kind, ElementKind.usecase);
       expect(n.label, contains('You can use\n'));
-      final spans = n.labelSpans!;
-      final separators =
-          spans.whereType<UseCaseLabelSeparatorSpan>().toList();
-      expect(separators.map((s) => s.kind), [
-        UseCaseLabelSeparator.thin,
-        UseCaseLabelSeparator.thick,
-        UseCaseLabelSeparator.labeled,
-      ]);
-      expect(separators.last.text, 'Conclusion');
-      // Sandwich text spans between every separator.
-      final texts = spans.whereType<UseCaseLabelText>().toList();
-      expect(texts, hasLength(4));
+      // Separators are part of the label; the layout draws them.
+      final lines = n.label.split('\n');
+      expect(lines, containsAllInOrder(['--', '==', '..Conclusion..']));
+      expect(lines.last, 'This allows large description.');
     });
 
     test('parses actor + use case with various arrow lengths', () {
@@ -4500,18 +4464,18 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           ':Main Admin: ---> (Use the application) : This is\\nyet another\\nlabel\n'
           '@enduml\n');
       final actors =
-          d.nodes.where((n) => n.kind == UseCaseNodeKind.actor).toList();
-      expect(actors.map((n) => n.alias).toSet(), {'User', 'MainAdmin'});
+          d.nodes.where((n) => n.kind == ElementKind.actor).toList();
+      expect(actors.map((n) => n.id).toSet(), {'User', 'Main Admin'});
       final useCases =
-          d.nodes.where((n) => n.kind == UseCaseNodeKind.useCase).toList();
-      expect(useCases.map((n) => n.alias).toSet(),
+          d.nodes.where((n) => n.kind == ElementKind.usecase).toList();
+      expect(useCases.map((n) => n.id).toSet(),
           {'Start', 'Use the application'});
       // Three relations with progressively longer dashed bodies.
       expect(d.relations, hasLength(3));
       expect(d.relations[0].from, 'User');
       expect(d.relations[0].to, 'Start');
       expect(d.relations[1].label, 'A small label');
-      expect(d.relations[2].from, 'MainAdmin');
+      expect(d.relations[2].from, 'Main Admin');
       expect(d.relations[2].to, 'Use the application');
       expect(d.relations[2].label, contains('\n'));
     });
@@ -4523,11 +4487,11 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '@enduml\n');
       expect(d.relations, hasLength(2));
       final actors =
-          d.nodes.where((n) => n.kind == UseCaseNodeKind.actor).toList();
-      expect(actors.single.alias, 'user');
+          d.nodes.where((n) => n.kind == ElementKind.actor).toList();
+      expect(actors.single.id, 'user');
       final useCases =
-          d.nodes.where((n) => n.kind == UseCaseNodeKind.useCase).toList();
-      expect(useCases.map((n) => n.alias).toSet(),
+          d.nodes.where((n) => n.kind == ElementKind.usecase).toList();
+      expect(useCases.map((n) => n.id).toSet(),
           {'Use case 1', 'Use case 2'});
       for (final r in d.relations) {
         expect(r.from, 'user');
@@ -4541,9 +4505,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           ':Main Admin: as Admin\n'
           'Admin -> (Start)\n'
           '@enduml\n');
-      final actor = d.nodes.firstWhere((n) => n.alias == 'Admin');
+      final actor = d.nodes.firstWhere((n) => n.id == 'Admin');
       expect(actor.label, 'Main Admin');
-      expect(actor.kind, UseCaseNodeKind.actor);
+      expect(actor.kind, ElementKind.actor);
     });
 
     test('parses parenthesized use case with parenthesized alias', () {
@@ -4551,9 +4515,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '(Use the application) as (Use)\n'
           'User -> (Use)\n'
           '@enduml\n');
-      final uc = d.nodes.firstWhere((n) => n.alias == 'Use');
+      final uc = d.nodes.firstWhere((n) => n.id == 'Use');
       expect(uc.label, 'Use the application');
-      expect(uc.kind, UseCaseNodeKind.useCase);
+      expect(uc.kind, ElementKind.usecase);
       // The relation should reference the ellipse by its overriden alias.
       expect(d.relations, hasLength(1));
       expect(d.relations.single.from, 'User');
@@ -4565,7 +4529,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '(Browse) as B\n'
           'User -> (Browse)\n'
           '@enduml\n');
-      final uc = d.nodes.firstWhere((n) => n.alias == 'B');
+      final uc = d.nodes.firstWhere((n) => n.id == 'B');
       expect(uc.label, 'Browse');
     });
 
@@ -4577,10 +4541,10 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '@enduml\n');
       expect(d.notes, hasLength(1));
       final n = d.notes.single;
-      expect(n.text, 'This is an example.');
-      expect(n.position, NotePosition.rightOf);
+      expect(n.label, 'This is an example.');
+      expect(n.side, LinkDirection.right);
       expect(n.attachedTo, 'Admin');
-      expect(n.isFreeStanding, isFalse);
+      expect(n.attachedTo, isNotNull);
     });
 
     test('parses multi-line note right of parenthesized use case', () {
@@ -4594,10 +4558,10 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '@enduml\n');
       expect(d.notes, hasLength(1));
       final n = d.notes.single;
-      expect(n.position, NotePosition.rightOf);
+      expect(n.side, LinkDirection.right);
       expect(n.attachedTo, 'Use');
-      expect(n.text, contains('A note can also'));
-      expect(n.text, contains('be on several lines'));
+      expect(n.label, contains('A note can also'));
+      expect(n.label, contains('be on several lines'));
     });
 
     test('parses free-standing note with alias', () {
@@ -4607,11 +4571,11 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '@enduml\n');
       expect(d.notes, hasLength(1));
       final n = d.notes.single;
-      expect(n.alias, 'N2');
-      expect(n.text, 'This note is connected\nto several objects.');
-      expect(n.position, isNull);
+      expect(n.id, 'N2');
+      expect(n.label, 'This note is connected\nto several objects.');
+      expect(n.side, isNull);
       expect(n.attachedTo, isNull);
-      expect(n.isFreeStanding, isTrue);
+      expect(n.attachedTo, isNull);
     });
 
     test('parses dotted note connection lines', () {
@@ -4626,10 +4590,10 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       expect(d.noteConnections[1].from, 'N2');
       expect(d.noteConnections[1].to, 'Use');
       // The note should not be promoted to a use-case node.
-      expect(d.nodes.any((n) => n.alias == 'N2'), isFalse);
+      expect(d.nodes.any((n) => n.id == 'N2'), isFalse);
       // The connected use cases SHOULD be auto-declared.
-      expect(d.nodes.where((n) => n.alias == 'Start'), hasLength(1));
-      expect(d.nodes.where((n) => n.alias == 'Use'), hasLength(1));
+      expect(d.nodes.where((n) => n.id == 'Start'), hasLength(1));
+      expect(d.nodes.where((n) => n.id == 'Use'), hasLength(1));
     });
 
     test('parses the full notes-and-connections example end-to-end', () {
@@ -4655,17 +4619,17 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '@enduml\n');
       // 2 actors + 2 use cases.
       final actors =
-          d.nodes.where((n) => n.kind == UseCaseNodeKind.actor).toList();
-      expect(actors.map((a) => a.alias).toSet(), {'Admin', 'User'});
+          d.nodes.where((n) => n.kind == ElementKind.actor).toList();
+      expect(actors.map((a) => a.id).toSet(), {'Admin', 'User'});
       final useCases =
-          d.nodes.where((n) => n.kind == UseCaseNodeKind.useCase).toList();
-      expect(useCases.map((u) => u.alias).toSet(), {'Use', 'Start'});
+          d.nodes.where((n) => n.kind == ElementKind.usecase).toList();
+      expect(useCases.map((u) => u.id).toSet(), {'Use', 'Start'});
       // 3 arrow relations.
       expect(d.relations, hasLength(3));
       // 3 notes: two attached + one free-standing.
       expect(d.notes, hasLength(3));
-      expect(d.notes.where((n) => n.isFreeStanding), hasLength(1));
-      expect(d.notes.where((n) => !n.isFreeStanding), hasLength(2));
+      expect(d.notes.where((n) => n.attachedTo == null), hasLength(1));
+      expect(d.notes.where((n) => n.attachedTo != null), hasLength(2));
       // 2 dotted note connections.
       expect(d.noteConnections, hasLength(2));
     });
@@ -4695,14 +4659,14 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '}\n'
           'g --> UC1\n'
           '@enduml\n');
-      expect(d.leftToRightDirection, isTrue);
-      expect(d.boundaries, hasLength(2));
+      expect(d.leftToRight, isTrue);
+      expect(d.containers, hasLength(2));
       // Professional contains Chef + fc.
-      expect(d.boundaries[0].label, 'Professional');
-      expect(d.boundaries[0].containedAliases, ['c', 'fc']);
+      expect(d.containers[0].label, 'Professional');
+      expect(d.containers[0].nodeIds, ['c', 'fc']);
       // Restaurant contains UC1 + UC2.
-      expect(d.boundaries[1].label, 'Restaurant');
-      expect(d.boundaries[1].containedAliases, ['UC1', 'UC2']);
+      expect(d.containers[1].label, 'Restaurant');
+      expect(d.containers[1].nodeIds, ['UC1', 'UC2']);
     });
 
     test('keyword-less "Name" as Alias declares actor implicitly', () {
@@ -4712,11 +4676,11 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '"Main Admin" as Admin\n'
           '"Use the application" as (Use)\n'
           '@enduml\n');
-      final admin = d.nodes.firstWhere((n) => n.alias == 'Admin');
-      expect(admin.kind, UseCaseNodeKind.actor);
+      final admin = d.nodes.firstWhere((n) => n.id == 'Admin');
+      expect(admin.kind, ElementKind.actor);
       expect(admin.label, 'Main Admin');
-      final use = d.nodes.firstWhere((n) => n.alias == 'Use');
-      expect(use.kind, UseCaseNodeKind.useCase);
+      final use = d.nodes.firstWhere((n) => n.id == 'Use');
+      expect(use.kind, ElementKind.usecase);
       expect(use.label, 'Use the application');
     });
 
@@ -4732,21 +4696,19 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '@enduml\n');
     });
 
-    test('generalization arrow <|-- emits triangle head and reverses '
-        'direction', () {
+    test('generalization arrow <|-- keeps the triangle at the parent', () {
       final d = parseUseCase('@startuml\n'
           'User <|-- Admin\n'
           '(Start) <|-- (Use)\n'
           '@enduml\n');
       expect(d.relations, hasLength(2));
-      // `User <|-- Admin` means User is parent. After the reverse swap the
-      // relation flows child→parent so the triangle head sits at the parent.
-      expect(d.relations[0].from, 'Admin');
-      expect(d.relations[0].to, 'User');
-      expect(d.relations[0].head, ArrowHead.triangle);
-      expect(d.relations[1].from, 'Use');
-      expect(d.relations[1].to, 'Start');
-      expect(d.relations[1].head, ArrowHead.triangle);
+      expect(d.relations[0].from, 'User');
+      expect(d.relations[0].to, 'Admin');
+      expect(d.relations[0].fromEnd, LinkEnd.triangle);
+      expect(d.relations[0].toEnd, isNull);
+      expect(d.relations[1].from, 'Start');
+      expect(d.relations[1].to, 'Use');
+      expect(d.relations[1].fromEnd, LinkEnd.triangle);
     });
 
     test('parses trailing << Stereotype >> on all node declaration shapes',
@@ -4767,17 +4729,17 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'MySql --> (Use)\n'
           '@enduml\n');
       expect(d.nodes, hasLength(4));
-      final byAlias = {for (final n in d.nodes) n.alias: n};
-      expect(byAlias['User']?.stereotype, 'Human');
-      expect(byAlias['User']?.kind, UseCaseNodeKind.actor);
-      expect(byAlias['MySql']?.stereotype, 'Application');
+      final byAlias = {for (final n in d.nodes) n.id: n};
+      expect(byAlias['User']?.stereotypes, ['Human']);
+      expect(byAlias['User']?.kind, ElementKind.actor);
+      expect(byAlias['MySql']?.stereotypes, ['Application']);
       expect(byAlias['MySql']?.label, 'Main Database');
-      expect(byAlias['MySql']?.kind, UseCaseNodeKind.actor);
-      expect(byAlias['Start']?.stereotype, 'One Shot');
-      expect(byAlias['Start']?.kind, UseCaseNodeKind.useCase);
-      expect(byAlias['Use']?.stereotype, 'Main');
+      expect(byAlias['MySql']?.kind, ElementKind.actor);
+      expect(byAlias['Start']?.stereotypes, ['One Shot']);
+      expect(byAlias['Start']?.kind, ElementKind.usecase);
+      expect(byAlias['Use']?.stereotypes, ['Main']);
       expect(byAlias['Use']?.label, 'Use the application');
-      expect(byAlias['Use']?.kind, UseCaseNodeKind.useCase);
+      expect(byAlias['Use']?.kind, ElementKind.usecase);
       expect(d.relations, hasLength(3));
     });
 
@@ -4786,9 +4748,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'actor User << Human >>\n'
           'usecase Login << Auth >>\n'
           '@enduml\n');
-      final byAlias = {for (final n in d.nodes) n.alias: n};
-      expect(byAlias['User']?.stereotype, 'Human');
-      expect(byAlias['Login']?.stereotype, 'Auth');
+      final byAlias = {for (final n in d.nodes) n.id: n};
+      expect(byAlias['User']?.stereotypes, ['Human']);
+      expect(byAlias['Login']?.stereotypes, ['Auth']);
     });
 
     test('accepts !option directive and stereotype-keyed skinparam usecase',
@@ -4820,11 +4782,11 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'MySql --> (Use)\n'
           '@enduml\n');
       expect(d.nodes, hasLength(4));
-      final byAlias = {for (final n in d.nodes) n.alias: n};
-      expect(byAlias['User']?.stereotype, 'Human');
-      expect(byAlias['MySql']?.stereotype, 'Application');
-      expect(byAlias['Start']?.stereotype, 'One Shot');
-      expect(byAlias['Use']?.stereotype, 'Main');
+      final byAlias = {for (final n in d.nodes) n.id: n};
+      expect(byAlias['User']?.stereotypes, ['Human']);
+      expect(byAlias['MySql']?.stereotypes, ['Application']);
+      expect(byAlias['Start']?.stereotypes, ['One Shot']);
+      expect(byAlias['Use']?.stereotypes, ['Main']);
       expect(d.relations, hasLength(3));
     });
 
@@ -4846,17 +4808,18 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '}\n'
           '@enduml\n');
       final actors =
-          d.nodes.where((n) => n.kind == UseCaseNodeKind.actor).toList();
+          d.nodes.where((n) => n.kind == ElementKind.actor).toList();
       final useCases =
-          d.nodes.where((n) => n.kind == UseCaseNodeKind.useCase).toList();
-      expect(actors.map((n) => n.alias), containsAll(['customer', 'clerk']));
-      expect(useCases.map((n) => n.alias),
-          containsAll(['checkout', 'payment', 'help']));
+          d.nodes.where((n) => n.kind == ElementKind.usecase).toList();
+      expect(actors.map((n) => n.id), containsAll(['customer', 'clerk']));
+      // `(checkout)` is the rectangle of that name, as in PlantUML.
+      expect(useCases.map((n) => n.id), ['payment', 'help']);
+      expect(d.containers.single.id, 'checkout');
       expect(d.relations, hasLength(4));
       // The `.>` arrow tokenizes as a dashed body with an open head; this
       // mirrors the visual style PlantUML uses for include / extends edges.
       final dashed =
-          d.relations.where((r) => r.lineStyle == LineStyle.dashed).toList();
+          d.relations.where((r) => r.line == LinkLine.dashed).toList();
       expect(dashed, hasLength(2));
       expect(dashed.map((r) => r.label),
           containsAll(['include', 'extends']));
@@ -4880,24 +4843,24 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       final byLabel = {for (final r in d.relations) r.label: r};
       // Unstyled relation: no inline modifiers.
       final plain = byLabel['normal']!;
-      expect(plain.lineColor, isNull);
+      expect(plain.color, isNull);
       expect(plain.textColor, isNull);
-      expect(plain.inlineLineStyle, isNull);
+      expect(plain.line, LinkLine.solid);
       // `#line:red;line.bold;text:red`.
       final red = byLabel['red bold']!;
-      expect(red.lineColor, const Color(0xFFFF0000));
+      expect(red.color, const Color(0xFFFF0000));
       expect(red.textColor, const Color(0xFFFF0000));
-      expect(red.inlineLineStyle, UseCaseLineStyle.bold);
+      expect(red.line, LinkLine.bold);
       // `#green;line.dashed;text:green` — head color carries the line color.
       final green = byLabel['green dashed']!;
-      expect(green.lineColor, const Color(0xFF008000));
+      expect(green.color, const Color(0xFF008000));
       expect(green.textColor, const Color(0xFF008000));
-      expect(green.inlineLineStyle, UseCaseLineStyle.dashed);
+      expect(green.line, LinkLine.dashed);
       // `#blue;line.dotted;text:blue`.
       final blue = byLabel['blue dotted']!;
-      expect(blue.lineColor, const Color(0xFF0000FF));
+      expect(blue.color, const Color(0xFF0000FF));
       expect(blue.textColor, const Color(0xFF0000FF));
-      expect(blue.inlineLineStyle, UseCaseLineStyle.dotted);
+      expect(blue.line, LinkLine.dotted);
     });
 
     test('parses inline-style modifiers on node declarations', () {
@@ -4911,9 +4874,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'usecase d #aliceblue;line:blue;line.dotted;text:blue\n'
           '@enduml\n');
       expect(d.nodes, hasLength(4));
-      expect(d.nodes.where((n) => n.kind == UseCaseNodeKind.actor),
+      expect(d.nodes.where((n) => n.kind == ElementKind.actor),
           hasLength(2));
-      expect(d.nodes.where((n) => n.kind == UseCaseNodeKind.useCase),
+      expect(d.nodes.where((n) => n.kind == ElementKind.usecase),
           hasLength(2));
     });
   });
@@ -5659,18 +5622,18 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
   });
 
   group('component diagram', () {
-    ComponentDiagram parseComponent(String src) {
+    DescriptionDiagram parseComponent(String src) {
       final tokens = Lexer().tokenize(src);
       final d = Parser().parse(tokens);
-      return d as ComponentDiagram;
+      return d as DescriptionDiagram;
     }
 
     test('parses bare component declaration', () {
       final d = parseComponent('@startuml\ncomponent Web\n@enduml\n');
       final n = d.nodes.single;
-      expect(n.alias, 'Web');
+      expect(n.id, 'Web');
       expect(n.label, 'Web');
-      expect(n.kind, ComponentNodeKind.component);
+      expect(n.kind, ElementKind.component);
     });
 
     test('parses component with display name and alias', () {
@@ -5678,25 +5641,25 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'component "Web Server" as Web\n'
           '@enduml\n');
       final n = d.nodes.single;
-      expect(n.alias, 'Web');
+      expect(n.id, 'Web');
       expect(n.label, 'Web Server');
-      expect(n.kind, ComponentNodeKind.component);
+      expect(n.kind, ElementKind.component);
     });
 
     test('parses [Name] bracket shorthand', () {
       final d = parseComponent('@startuml\n[Auth Service]\n@enduml\n');
       final n = d.nodes.single;
-      expect(n.alias, 'Auth Service');
-      expect(n.kind, ComponentNodeKind.component);
+      expect(n.id, 'Auth Service');
+      expect(n.kind, ElementKind.component);
     });
 
     test('parses [Name] bracket shorthand with alias', () {
       final d =
           parseComponent('@startuml\n[Cache Service] as Cache\n@enduml\n');
       final n = d.nodes.single;
-      expect(n.alias, 'Cache');
+      expect(n.id, 'Cache');
       expect(n.label, 'Cache Service');
-      expect(n.kind, ComponentNodeKind.component);
+      expect(n.kind, ElementKind.component);
     });
 
     test('parses interface declaration', () {
@@ -5704,9 +5667,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'interface "HTTP API" as HTTP\n'
           'component Web\n'
           '@enduml\n');
-      final iface = d.nodes.firstWhere((n) => n.alias == 'HTTP');
+      final iface = d.nodes.firstWhere((n) => n.id == 'HTTP');
       expect(iface.label, 'HTTP API');
-      expect(iface.kind, ComponentNodeKind.interface);
+      expect(iface.kind, ElementKind.interface);
     });
 
     test('parses () interface shorthand', () {
@@ -5714,9 +5677,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '() "REST" as REST\n'
           'component Web\n'
           '@enduml\n');
-      final iface = d.nodes.firstWhere((n) => n.alias == 'REST');
+      final iface = d.nodes.firstWhere((n) => n.id == 'REST');
       expect(iface.label, 'REST');
-      expect(iface.kind, ComponentNodeKind.interface);
+      expect(iface.kind, ElementKind.interface);
     });
 
     test('parses package container with bracketed components', () {
@@ -5729,9 +5692,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       expect(d.containers, hasLength(1));
       final c = d.containers.single;
       expect(c.label, 'Backend');
-      expect(c.kind, ContainerKind.package);
-      expect(c.nodeAliases, ['Service A', 'Service B']);
-      expect(d.nodes.map((n) => n.alias), ['Service A', 'Service B']);
+      expect(c.kind, ElementKind.package);
+      expect(c.nodeIds, ['Service A', 'Service B']);
+      expect(d.nodes.map((n) => n.id), ['Service A', 'Service B']);
     });
 
     test('parses node container', () {
@@ -5740,7 +5703,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  [Process]\n'
           '}\n'
           '@enduml\n');
-      expect(d.containers.single.kind, ContainerKind.node);
+      expect(d.containers.single.kind, ElementKind.node);
       expect(d.containers.single.label, 'Server 1');
     });
 
@@ -5750,7 +5713,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  [Lambda]\n'
           '}\n'
           '@enduml\n');
-      expect(d.containers.single.kind, ContainerKind.cloud);
+      expect(d.containers.single.kind, ElementKind.cloud);
     });
 
     test('parses frame container', () {
@@ -5759,7 +5722,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  [Bar]\n'
           '}\n'
           '@enduml\n');
-      expect(d.containers.single.kind, ContainerKind.frame);
+      expect(d.containers.single.kind, ElementKind.frame);
     });
 
     test('parses nested containers', () {
@@ -5772,12 +5735,12 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '@enduml\n');
       expect(d.containers, hasLength(1));
       final outer = d.containers.single;
-      expect(outer.kind, ContainerKind.package);
+      expect(outer.kind, ElementKind.package);
       expect(outer.nestedContainers, hasLength(1));
       final inner = outer.nestedContainers.single;
-      expect(inner.kind, ContainerKind.node);
-      expect(inner.nodeAliases, ['Inside']);
-      expect(d.nodes.map((n) => n.alias), ['Inside']);
+      expect(inner.kind, ElementKind.node);
+      expect(inner.nodeIds, ['Inside']);
+      expect(d.nodes.map((n) => n.id), ['Inside']);
     });
 
     test('parses anonymous container without label', () {
@@ -5786,8 +5749,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  [A]\n'
           '}\n'
           '@enduml\n');
-      expect(d.containers.single.label, isNull);
-      expect(d.containers.single.nodeAliases, ['A']);
+      expect(d.containers.single.label, isEmpty);
+      expect(d.containers.single.nodeIds, ['A']);
     });
 
     test('parses component relations with aliases and brackets', () {
@@ -5801,8 +5764,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       expect(d.relations, hasLength(2));
       expect(d.relations[0].from, 'Web');
       expect(d.relations[0].to, 'HTTP');
-      expect(d.relations[0].head, ArrowHead.open);
-      expect(d.relations[1].head, isNull);
+      expect(d.relations[0].toEnd, LinkEnd.arrow);
+      expect(d.relations[1].toEnd, isNull);
     });
 
     test('parses dashed dependency relation', () {
@@ -5812,8 +5775,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       final r = d.relations.single;
       expect(r.from, 'A');
       expect(r.to, 'B');
-      expect(r.lineStyle, LineStyle.dashed);
-      expect(r.head, ArrowHead.open);
+      expect(r.line, LinkLine.dashed);
+      expect(r.toEnd, LinkEnd.arrow);
     });
 
     test('parses relation with label', () {
@@ -5844,9 +5807,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'Web --> HTTP\n'
           'HTTP -- [Auth Service]\n'
           '@enduml\n');
-      expect(d.nodes.where((n) => n.kind == ComponentNodeKind.component),
+      expect(d.nodes.where((n) => n.kind == ElementKind.component),
           hasLength(8));
-      expect(d.nodes.where((n) => n.kind == ComponentNodeKind.interface),
+      expect(d.nodes.where((n) => n.kind == ElementKind.interface),
           hasLength(2));
       expect(d.containers, hasLength(3));
       expect(d.relations, hasLength(2));
@@ -5858,7 +5821,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'interface Bar\n'
           '@enduml\n');
       final d = Parser().parse(tokens);
-      expect(d, isA<ComponentDiagram>());
+      expect(d, isA<DescriptionDiagram>());
     });
 
     test('parses bracketed forms incl. \\n in name', () {
@@ -5871,9 +5834,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'component Comp3\n'
           'component [Last\\ncomponent] as Comp4\n'
           '@enduml\n');
-      expect(d.nodes.map((n) => n.alias).toList(),
+      expect(d.nodes.map((n) => n.id).toList(),
           ['First component', 'Comp2', 'Comp3', 'Comp4']);
-      final comp4 = d.nodes.firstWhere((n) => n.alias == 'Comp4');
+      final comp4 = d.nodes.firstWhere((n) => n.id == 'Comp4');
       expect(comp4.label, 'Last\ncomponent');
     });
 
@@ -5889,11 +5852,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'remove \$C2\n'
           'remove dollarC2\n'
           '@enduml\n');
-      // Components with bracketed `$C1`, `$C2` and aliased `dollarC2`.
-      final aliases = d.nodes.map((n) => n.alias).toSet();
-      expect(aliases.contains('\$C1'), isTrue);
-      expect(aliases.contains('\$C2'), isTrue);
-      expect(aliases.contains('dollarC2'), isTrue);
+      // `$C1` after `remove` is a tag, which no component has.
+      expect(d.nodes.map((n) => n.id), ['\$C1', '\$C2']);
     });
 
     test('parses backward interface arrows with bracketed source', () {
@@ -5914,7 +5874,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '[A] --> [B]\n'
           '@enduml\n');
       final d = Parser().parse(tokens);
-      expect(d, isA<ComponentDiagram>());
+      expect(d, isA<DescriptionDiagram>());
     });
 
     test('database keyword parses as database node when not a container', () {
@@ -5924,9 +5884,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '}\n'
           'database "Orders DB" as ODB\n'
           '@enduml\n');
-      final n = d.nodes.firstWhere((n) => n.alias == 'ODB');
+      final n = d.nodes.firstWhere((n) => n.id == 'ODB');
       expect(n.label, 'Orders DB');
-      expect(n.kind, ComponentNodeKind.database);
+      expect(n.kind, ElementKind.database);
     });
 
     test('queue keyword parses as queue node when not a container', () {
@@ -5936,9 +5896,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '}\n'
           'queue "Q" as QQ\n'
           '@enduml\n');
-      final n = d.nodes.firstWhere((n) => n.alias == 'QQ');
+      final n = d.nodes.firstWhere((n) => n.id == 'QQ');
       expect(n.label, 'Q');
-      expect(n.kind, ComponentNodeKind.queue);
+      expect(n.kind, ElementKind.queue);
     });
 
     test('storage keyword parses as storage node when not a container', () {
@@ -5948,9 +5908,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '}\n'
           'storage "Object Store" as S3\n'
           '@enduml\n');
-      final n = d.nodes.firstWhere((n) => n.alias == 'S3');
+      final n = d.nodes.firstWhere((n) => n.id == 'S3');
       expect(n.label, 'Object Store');
-      expect(n.kind, ComponentNodeKind.storage);
+      expect(n.kind, ElementKind.storage);
     });
 
     test('storage keyword nested inside a node container', () {
@@ -5960,9 +5920,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '}\n'
           '@enduml\n');
       expect(d.containers, hasLength(1));
-      expect(d.containers.single.nodeAliases, ['S3']);
-      final n = d.nodes.firstWhere((n) => n.alias == 'S3');
-      expect(n.kind, ComponentNodeKind.storage);
+      expect(d.containers.single.nodeIds, ['S3']);
+      final n = d.nodes.firstWhere((n) => n.id == 'S3');
+      expect(n.kind, ElementKind.storage);
     });
 
     test('storage with a body parses as a container', () {
@@ -5971,7 +5931,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  [Object1]\n'
           '}\n'
           '@enduml\n');
-      expect(d.containers.single.kind, ContainerKind.storage);
+      expect(d.containers.single.kind, ElementKind.storage);
       expect(d.containers.single.label, 'Bucket');
     });
 
@@ -5995,32 +5955,33 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       final subnet = vpc.nestedContainers.single;
       expect(subnet.nestedContainers, hasLength(1));
       final pod = subnet.nestedContainers.single;
-      expect(pod.nodeAliases, ['W']);
+      expect(pod.nodeIds, ['W']);
     });
 
-    test('cloud container as alias is captured on the container', () {
+    test('cloud without a body is an element with an alias', () {
       final d = parseComponent('@startuml\n'
           'cloud "Payment Gateway" as PG\n'
           '[A] --> PG\n'
           '@enduml\n');
-      expect(d.containers.single.alias, 'PG');
+      final cloud = d.nodes.firstWhere((n) => n.id == 'PG');
+      expect(cloud.kind, ElementKind.cloud);
       expect(d.relations.single.to, 'PG');
     });
   });
 
   group('deployment / artifact', () {
-    ComponentDiagram parseDeployment(String src) {
+    DescriptionDiagram parseDeployment(String src) {
       final tokens = Lexer().tokenize(src);
       final d = Parser().parse(tokens);
-      return d as ComponentDiagram;
+      return d as DescriptionDiagram;
     }
 
     test('parses bare artifact declaration', () {
       final d = parseDeployment('@startuml\nartifact Foo\n@enduml\n');
       final n = d.nodes.single;
-      expect(n.alias, 'Foo');
+      expect(n.id, 'Foo');
       expect(n.label, 'Foo');
-      expect(n.kind, ComponentNodeKind.artifact);
+      expect(n.kind, ElementKind.artifact);
     });
 
     test('parses artifact with display name and alias', () {
@@ -6028,9 +5989,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'artifact "config.yml" as Config\n'
           '@enduml\n');
       final n = d.nodes.single;
-      expect(n.alias, 'Config');
+      expect(n.id, 'Config');
       expect(n.label, 'config.yml');
-      expect(n.kind, ComponentNodeKind.artifact);
+      expect(n.kind, ElementKind.artifact);
     });
 
     test('artifact-only source routes to component diagram', () {
@@ -6039,7 +6000,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'artifact Bar\n'
           '@enduml\n');
       final d = Parser().parse(tokens);
-      expect(d, isA<ComponentDiagram>());
+      expect(d, isA<DescriptionDiagram>());
     });
 
     test('artifact mixes with components and nodes inside a node container',
@@ -6052,11 +6013,11 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'Apache --> Config\n'
           '@enduml\n');
       expect(d.containers, hasLength(1));
-      expect(d.containers.single.nodeAliases, ['Apache', 'Config']);
-      final apache = d.nodes.firstWhere((n) => n.alias == 'Apache');
-      final config = d.nodes.firstWhere((n) => n.alias == 'Config');
-      expect(apache.kind, ComponentNodeKind.component);
-      expect(config.kind, ComponentNodeKind.artifact);
+      expect(d.containers.single.nodeIds, ['Apache', 'Config']);
+      final apache = d.nodes.firstWhere((n) => n.id == 'Apache');
+      final config = d.nodes.firstWhere((n) => n.id == 'Config');
+      expect(apache.kind, ElementKind.component);
+      expect(config.kind, ElementKind.artifact);
       expect(config.label, 'config.yml');
       expect(d.relations.single.from, 'Apache');
       expect(d.relations.single.to, 'Config');
@@ -7180,8 +7141,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  "size":"Large",\n'
           '  "color": ["Red", "Green"]\n'
           '}\n'
-          '@enduml\n') as UseCaseDiagram;
-      final aliases = d.nodes.map((n) => n.alias).toSet();
+          '@enduml\n') as DescriptionDiagram;
+      final aliases = d.nodes.map((n) => n.id).toSet();
       expect(aliases, containsAll(<String>{'Actor', 'Usecase'}));
     });
 
@@ -7221,12 +7182,12 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '    ["mix", null, true, 1, {"k": "v"}]\n'
           '  ]\n'
           '}\n'
-          '@enduml\n') as DataDiagram;
-      expect(d.format, DataFormat.json);
-      // Body structure is deferred — current implementation parses the
-      // header and swallows the brace-balanced body. We assert only that
-      // the diagram is recognised as JSON-shaped.
-      expect(d.root, isA<DataObject>());
+          '@enduml\n') as DescriptionDiagram;
+      final json = d.elements.single;
+      expect(json.kind, ElementKind.json);
+      expect(json.label, '<b>JSON basic element');
+      expect((json.data as Map)['JSON_Object'],
+          containsPair('k_obj', {'k': 'v'}));
     });
 
     test('allowmixing + many element types + json (source 25)', () {
@@ -7243,9 +7204,9 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           '  "size":"Large",\n'
           '  "color": ["Red", "Green"]\n'
           '}\n'
-          '@enduml\n') as UseCaseDiagram;
+          '@enduml\n') as DescriptionDiagram;
       // Use case parser hosts because `usecase` appears at line start.
-      final aliases = d.nodes.map((n) => n.alias).toSet();
+      final aliases = d.nodes.map((n) => n.id).toSet();
       expect(aliases, contains('Actor'));
       expect(aliases, contains('Usecase'));
     });
@@ -7264,8 +7225,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'database Database\n'
           'Agent -> J\n'
           'J -> Database\n'
-          '@enduml\n') as ComponentDiagram;
-      final aliases = d.nodes.map((n) => n.alias).toSet();
+          '@enduml\n') as DescriptionDiagram;
+      final aliases = d.nodes.map((n) => n.id).toSet();
       expect(aliases, contains('Agent'));
       expect(aliases, contains('Database'));
       // stack lowered to a package container in the AST.
@@ -7930,7 +7891,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'actor User\n'
           'usecase Login\n'
           'User --> Login\n'
-          '@enduml\n') as UseCaseDiagram;
+          '@enduml\n') as DescriptionDiagram;
       expect(d.decorations.title, 'Use Cases');
     });
 
@@ -7946,7 +7907,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
       final d = parseAny('@startuml\n'
           'title Components\n'
           'component Web\n'
-          '@enduml\n') as ComponentDiagram;
+          '@enduml\n') as DescriptionDiagram;
       expect(d.decorations.title, 'Components');
     });
 
@@ -7989,7 +7950,7 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'header Top\n'
           'skinparam defaultFontSize 14\n'
           'component Web\n'
-          '@enduml\n') as ComponentDiagram;
+          '@enduml\n') as DescriptionDiagram;
       expect(d.decorations.header!.text, 'Top');
       expect(d.decorations.skin.defaultFontSize, 14.0);
     });
@@ -8000,8 +7961,8 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'actor User\n'
           'usecase Login\n'
           'User --> Login\n'
-          '@enduml\n') as UseCaseDiagram;
-      expect(d.leftToRightDirection, isTrue);
+          '@enduml\n') as DescriptionDiagram;
+      expect(d.leftToRight, isTrue);
     });
 
     test('usecase "top to bottom direction" leaves the flag false', () {
@@ -8010,17 +7971,17 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
           'actor User\n'
           'usecase Login\n'
           'User --> Login\n'
-          '@enduml\n') as UseCaseDiagram;
-      expect(d.leftToRightDirection, isFalse);
+          '@enduml\n') as DescriptionDiagram;
+      expect(d.leftToRight, isFalse);
     });
 
-    test('usecase defaults leftToRightDirection to false', () {
+    test('usecase defaults leftToRight to false', () {
       final d = parseAny('@startuml\n'
           'actor User\n'
           'usecase Login\n'
           'User --> Login\n'
-          '@enduml\n') as UseCaseDiagram;
-      expect(d.leftToRightDirection, isFalse);
+          '@enduml\n') as DescriptionDiagram;
+      expect(d.leftToRight, isFalse);
     });
   });
 

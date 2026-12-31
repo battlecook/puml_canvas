@@ -221,6 +221,14 @@ Size _measureMultiline(String text, TextStyle style, TextMeasurer measurer) {
 SceneShape translateShape(SceneShape shape, double dx, double dy) {
   if (dx == 0 && dy == 0) return shape;
   switch (shape) {
+    case ScenePath():
+      return ScenePath(
+        path: shape.path.shift(Offset(dx, dy)),
+        fill: shape.fill,
+        stroke: shape.stroke,
+        strokeWidth: shape.strokeWidth,
+        dash: shape.dash,
+      );
     case ScenePolygon():
       return ScenePolygon(
         points: [for (final p in shape.points) p.translate(dx, dy)],

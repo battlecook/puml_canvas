@@ -243,6 +243,25 @@ class SceneLine extends SceneShape {
   });
 }
 
+/// Free-form outline or line.
+class ScenePath extends SceneShape {
+  final Path path;
+  final Color fill;
+  final Color stroke;
+  final double strokeWidth;
+
+  /// Lengths of dashes and gaps; null draws a solid line.
+  final (double, double)? dash;
+
+  const ScenePath({
+    required this.path,
+    this.fill = const Color(0x00000000),
+    this.stroke = const Color(0xFF000000),
+    this.strokeWidth = 1.0,
+    this.dash,
+  });
+}
+
 /// Closed or open run of straight segments.
 class ScenePolygon extends SceneShape {
   final List<Offset> points;

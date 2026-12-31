@@ -3,6 +3,9 @@ enum TokenType {
 
   /// The whole, unlexed body of an activity diagram.
   activityBody,
+
+  /// Body of a component, deployment, use case or legacy activity diagram.
+  descriptionBody,
   endUml,
   startMindmap,
   endMindmap,

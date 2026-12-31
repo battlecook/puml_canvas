@@ -99,7 +99,7 @@ void main() {
           'Motivation_Stakeholder(S, "Holder")\n'
           'Business_Service(B, "Service")\n'
           'Rel_Composition(S, B, "why")\n@enduml\n');
-      expect((d as ComponentDiagram).relations, hasLength(1));
+      expect((d as DescriptionDiagram).links, hasLength(1));
       expect(
           _layout(d).shapes.map((s) => switch (s) {
                 SceneBox(:final label) => label,

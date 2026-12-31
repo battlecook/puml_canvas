@@ -30,12 +30,11 @@ const _archimateElements = {
 };
 
 /// Arrow of each relation: line end at the source, line, end at the target.
-/// Access relations are dotted; the parser has no separate wavy line.
 const _archimateRelations = {
-  'Access': ('', '.', ''),
-  'Access_r': ('<', '.', ''),
-  'Access_rw': ('<', '.', '>'),
-  'Access_w': ('', '.', '>'),
+  'Access': ('', '~', ''),
+  'Access_r': ('<', '~', ''),
+  'Access_rw': ('<', '~', '>'),
+  'Access_w': ('', '~', '>'),
   'Aggregation': ('o', '-', ''),
   'Assignment': ('@', '-', '>>'),
   'Association': ('', '-', ''),
@@ -50,15 +49,15 @@ const _archimateRelations = {
 };
 
 /// The macro interface of the ArchiMate library, defined from scratch.
-/// Elements are plain cards, the shape every description diagram draws.
+/// Elements are rectangles in the colour of their layer.
 final String _archimate = () {
   final out = StringBuffer();
   _archimateElements.forEach((layer, types) {
     final name = layer[0] + layer.substring(1).toLowerCase();
     for (final type in types) {
       out.writeln('!unquoted procedure ${name}_$type(\$alias, \$label)\n'
-          'card \$label as \$alias '
-          '<<${layer.toLowerCase()}-${type.toLowerCase()}>> #$name\n'
+          'rectangle \$label as \$alias '
+          '<<\$archimate/${layer.toLowerCase()}-${type.toLowerCase()}>> #$name\n'
           '!endprocedure');
     }
   });

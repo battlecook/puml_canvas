@@ -116,13 +116,11 @@ the parser auto-detects the diagram type: if it sees timing markers
 it parses as a timing diagram;
 else if it sees activity markers (`start` / `stop` / `if (` /
 `while (` / `repeat` / `fork` / `partition` / a `:Action;` line) it
-parses as an activity diagram; else if it sees `usecase` or
-`rectangle` keywords it parses as a use case diagram; else if it sees
-the `state` keyword or the `[*]` pseudo-state literal it parses as a
-state diagram; else if it sees the `component` keyword, a container
-keyword (`package` / `node` / `cloud` / `frame`), a bracketed
-`[Name]` shorthand, or the `()` interface shorthand it parses as a
-component diagram; else if it sees `class` / `interface` / `enum` /
+parses as an activity diagram; else if it sees an element of a component,
+deployment or use case diagram (`usecase`, `component`, `node`, `[Name]`,
+`(Name)`, `:Name:`, ...) and no class or state, it parses as a
+`DescriptionDiagram`; else if it sees the `state` keyword or the `[*]`
+pseudo-state literal it parses as a state diagram; else if it sees `class` / `interface` / `enum` /
 `abstract` / `annotation` / `exception` keywords, an `entity` keyword
 followed by a `{` body, or a class-only arrow form like `<|--`, `*--`,
 `..>`, or a crow's foot arrow like `||--o{`, it parses as a class /
@@ -375,33 +373,33 @@ split into small lanes, and same-row edges can detour around boxes that sit
 between the endpoints. This is still a lightweight router, so very dense
 diagrams may still have crossing lines.
 
-### Use case diagrams
+### Use case, component and deployment diagrams
 
-Use case diagrams describe actors interacting with a system's use cases.
-A boundary `rectangle` groups related use cases:
+These share one syntax, and their elements mix freely. All of them parse to
+a `DescriptionDiagram`.
 
 | Feature              | Syntax                                              |
 | -------------------- | --------------------------------------------------- |
-| Actor                | `actor User` / `actor "Admin User" as Admin`        |
-| Use case             | `usecase Login` / `usecase "Place Order" as UC1`    |
-| System boundary      | `rectangle "System" { ... usecase decls ... }`      |
-| Anonymous boundary   | `rectangle { ... }`                                 |
-| Relationship         | `User --> UC1` / `User -- UC1`                      |
-| Include / extend     | `UC1 ..> UC2 : <<include>>`                         |
-| Layout hint          | `left to right direction` / `top to bottom direction` |
+| Actor                | `actor User` / `:Admin User: as Admin`              |
+| Use case             | `usecase Login` / `(Place Order) as UC1`            |
+| Component            | `component Web` / `[Auth Service] as Auth`          |
+| Interface            | `interface "HTTP API" as HTTP` / `() "REST" as R`   |
+| Port                 | `port p` / `portin p` / `portout p`                 |
+| Other elements       | `node`, `artifact`, `cloud`, `database`, `queue`, `storage`, `folder`, `frame`, `file`, `card`, `rectangle`, `stack`, `hexagon`, `person`, `agent`, `action`, `process`, `collections`, `boundary`, `control`, `entity`, `circle`, `label` |
+| Business variant     | `actor/ A` / `(Use case)/`                          |
+| Container            | `package "Backend" { ... }`, nested to any depth    |
+| Long label           | `component C [` ... `]`, with `--`, `==`, `..Title..` separators |
+| Relationship         | `A --> B`, `A -> B`, `A -left-> B`, `A ..> B : uses` |
+| Arrow ends           | `<\|`, `*`, `o`, `+`, `#`, `^`, `@`, `0`, `(`, `0)`, ... |
+| Styles               | `A -[#red,dashed,thickness=2]-> B`, `node N #pink;line:red` |
+| Notes                | `note right of A : text`, `note "text" as N`, `note on link` |
+| Filters              | `hide`, `remove`, `restore` with names, `$tags`, `<<stereotypes>>`, `@unlinked` |
+| Data                 | `json J { ... }`                                    |
+| Direction            | `left to right direction`                           |
 
-Actors are rendered as stick figures (reusing the sequence-diagram actor
-glyph). Use cases are rendered as ellipses with their label centered
-inside. Boundary rectangles enclose their contained use cases with the
-optional label printed at the top-left. Relationship arrows reuse the
-sequence-style arrow syntax (`->`, `-->`, `..>`, `--`, `..`) and accept a
-trailing `:` label which is commonly an `<<include>>` or `<<extend>>`
-stereotype.
-
-The layout strategy stacks actors vertically on the left, places use
-cases inside their boundary rectangles in a grid in the middle, and lays
-out any free-standing use cases below those boundaries. Edges connect
-the actor rectangle edge to the use case ellipse boundary.
+Elements are placed in layers like Graphviz does, with containers kept
+apart, so the arrangement is close to PlantUML's but not always the same.
+Order inside a layer may differ where several orders are equally good.
 
 ### Activity diagrams
 
@@ -431,7 +429,8 @@ styles (`-[#red,dashed]-> text;`), notes, `kill` / `detach`, action colours
 `!pragma useVerticalIf on` to stack an `elseif` chain.
 
 `goto` ends its branch without drawing the jump. The legacy
-`(*) --> "A"` syntax is parsed as a use case diagram.
+`(*) --> "A"` syntax is supported, too; it parses to a
+`DescriptionDiagram`.
 
 ### State diagrams
 
@@ -462,60 +461,6 @@ target (final state). Sibling states are placed by the same grid + BFS
 layered layout used for class diagrams; transitions are drawn as straight
 lines between the nearest box edges with an open-V arrow head at the
 target end.
-
-### Component diagrams
-
-Component diagrams describe components, interfaces, and the containers
-that group them. The parser dispatches to a `ComponentDiagram` when it
-sees the `component` keyword, a container keyword (`package` / `node` /
-`cloud` / `frame`), the bracketed `[Name]` shorthand, or the `()`
-interface shorthand at the start of a line. The discriminator runs
-between state and class so `component` (and the bracket / paren
-shorthands) win over the class dispatcher.
-
-| Feature              | Syntax                                              |
-| -------------------- | --------------------------------------------------- |
-| Component            | `component Web` / `component "Web Server" as Web`   |
-| Component (shorthand)| `[Auth Service]` / `[Cache Service] as Cache`       |
-| Interface            | `interface "HTTP API" as HTTP`                      |
-| Interface (shorthand)| `() "REST" as REST`                                 |
-| Package container    | `package "Backend" { ... }`                         |
-| Node container       | `node "Server 1" { ... }`                           |
-| Cloud container      | `cloud "AWS" { ... }`                               |
-| Frame container      | `frame "Foo" { ... }`                               |
-| Anonymous container  | `package { ... }`                                   |
-| Nested containers    | `package "Outer" { node "Inner" { ... } }`          |
-| Relationship         | `Web --> HTTP` / `[A] -- [B]`                       |
-| Dependency           | `[A] ..> [B] : <<uses>>`                            |
-
-Components render as light-blue rectangles with a small `<<component>>`
-stereotype above the name. Interfaces render as small ringed circles
-(lollipops) with the label below. Containers are stacked left-to-right at
-the top level; nested containers are inlined within their parent.
-Package containers draw a labeled tab in the top-left; node containers
-add a small 3D shading on the top-right corner; cloud containers use a
-rounded box; frame containers draw a labeled notch in the top-left.
-Relationship arrows reuse the use-case style (`->`, `-->`, `..>`, `--`,
-`..`) and may carry a trailing `: label`. Both endpoints accept either
-an alias (`Web`) or the bracketed shorthand (`[Auth Service]`).
-
-### Deployment diagrams
-
-Deployment diagrams are a thin extension of component diagrams: they
-reuse the same `@startuml` / `@enduml` boundary, the same `node` /
-`cloud` / `package` / `frame` containers, the same `component` and
-interface shorthands, and the same relationship arrow syntax. The only
-addition is the `artifact` keyword:
-
-| Feature              | Syntax                                              |
-| -------------------- | --------------------------------------------------- |
-| Artifact             | `artifact Foo` / `artifact "config.yml" as Config`  |
-
-Artifacts render as a small white rectangle with a folded top-right
-corner (the document shape), distinct from the light-blue component
-rectangles. Anything that works in a component diagram also works in a
-deployment diagram, so an `artifact` can live at the top level, inside
-a `node` container, or anywhere else a component would be accepted.
 
 ### Timing diagrams
 
@@ -927,10 +872,9 @@ caught by macOS-platform golden tests in `test/golden/`.
 ## Roadmap
 
 - [x] Class diagrams (shared layered graph layout; lightweight orthogonal routing with lane separation)
-- [x] Use case diagrams (actors + ellipses + boundary rectangles)
+- [x] Use case, component and deployment diagrams (all element shapes, nested containers, layered layout)
 - [x] Activity diagrams (start/stop, action, if/while/repeat/fork, partition; v1 vertical-spine layout)
 - [x] State diagrams (pseudo-states, transitions, composite states, concurrent regions)
-- [x] Component diagrams (components, interfaces, package/node/cloud/frame containers, nesting)
 - [x] Timing diagrams (robust + concise lanes, `@time` cursor, state changes, arrow annotations)
 - [ ] PNG/SVG export
 
