@@ -12,7 +12,8 @@ part 'state_parser.dart';
 RegExp _re(String pattern) =>
     RegExp('^$pattern', caseSensitive: false, unicode: true);
 
-const _kinds = {
+/// Element keywords.
+const elementKinds = {
   'action': ElementKind.action,
   'actor': ElementKind.actor,
   'agent': ElementKind.agent,
@@ -53,7 +54,7 @@ const _ownKeywords =
     'hexagon|label|node|person|portin|portout|process|rectangle|stack|storage|'
     'usecase';
 
-final _keyword = _kinds.keys.join('|');
+final _keyword = elementKinds.keys.join('|');
 const _word = r'[\p{L}\p{N}_$]+(?:\.[\p{L}\p{N}_$]+)*';
 
 /// `[component]`, `(use case)/`, `:actor:/`, `() interface`, `"text"`, `id`.
@@ -404,7 +405,7 @@ class DescriptionParser extends LineBodyParser {
   bool _declaration(String s) {
     final m = _declarationRe.firstMatch(s);
     if (m == null) return false;
-    var kind = _kinds[m[1]!.toLowerCase()]!;
+    var kind = elementKinds[m[1]!.toLowerCase()]!;
     // The stereotype of `archimate #Color "x" <<layer-type>>` is its icon.
     final icon = m[1]!.toLowerCase() == 'archimate';
     var rest = m[3]!.trim();
@@ -468,7 +469,7 @@ class DescriptionParser extends LineBodyParser {
     }
     if (kind == ElementKind.package) {
       for (final name in draft.stereotypes.toList()) {
-        final other = _kinds[name.toLowerCase()];
+        final other = elementKinds[name.toLowerCase()];
         if (other != null) {
           kind = other;
           draft.stereotypes.remove(name);

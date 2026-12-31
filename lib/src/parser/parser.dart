@@ -10,6 +10,7 @@ import 'ebnf_parser.dart';
 import 'gantt_parser.dart';
 import 'legacy_activity_parser.dart';
 import 'line_body.dart';
+import 'network_parser.dart';
 import 'regex_parser.dart';
 import 'salt_parser.dart';
 import 'timing_parser.dart';
@@ -298,8 +299,7 @@ class Parser {
     if (_isKeyword('caption')) {
       final t = _peek();
       if (_decorations.caption != null) {
-        throw ParserException(
-            'Duplicate caption directive', t.line, t.column);
+        throw ParserException('Duplicate caption directive', t.line, t.column);
       }
       _decorations.caption = _parseDecorationText('caption');
       return true;
@@ -781,9 +781,7 @@ class Parser {
       }
       return;
     }
-    if (_isKeyword('note') ||
-        _isKeyword('hnote') ||
-        _isKeyword('rnote')) {
+    if (_isKeyword('note') || _isKeyword('hnote') || _isKeyword('rnote')) {
       out.add(_parseNote());
       return;
     }
@@ -797,8 +795,7 @@ class Parser {
       Color? actColor;
       if (_check(TokenType.hashColor)) {
         final t = _advance();
-        final raw =
-            t.lexeme.startsWith('#') ? t.lexeme.substring(1) : t.lexeme;
+        final raw = t.lexeme.startsWith('#') ? t.lexeme.substring(1) : t.lexeme;
         actColor = text_colors.tryParseColor(raw);
       }
       out.add(Activate(name, color: actColor));
@@ -1049,9 +1046,8 @@ class Parser {
     if (lower.startsWith('inc ')) {
       final levelName = raw.substring(4).trim();
       final levels = _autonumber.levels ?? [_autonumber.current];
-      final idx = levelName.isEmpty
-          ? 0
-          : levelName.codeUnitAt(0) - 'A'.codeUnitAt(0);
+      final idx =
+          levelName.isEmpty ? 0 : levelName.codeUnitAt(0) - 'A'.codeUnitAt(0);
       if (idx >= 0 && idx < 26) {
         while (levels.length <= idx) {
           levels.add(0);
@@ -1081,10 +1077,8 @@ class Parser {
     if (parts.isNotEmpty) {
       final first = parts[0];
       if (first.contains('.')) {
-        final levels = first
-            .split('.')
-            .map((s) => int.tryParse(s) ?? 1)
-            .toList();
+        final levels =
+            first.split('.').map((s) => int.tryParse(s) ?? 1).toList();
         _autonumber.levels = levels;
         _autonumber.current = levels.first;
       } else {
@@ -1110,9 +1104,8 @@ class Parser {
   String _closeOpenTags(String s) {
     final openRe = RegExp(r'<\s*(b|i|u|s|strike|color|font|size)\b[^>]*>',
         caseSensitive: false);
-    final closeRe =
-        RegExp(r'<\s*/\s*(b|i|u|s|strike|color|font|size)\s*>',
-            caseSensitive: false);
+    final closeRe = RegExp(r'<\s*/\s*(b|i|u|s|strike|color|font|size)\s*>',
+        caseSensitive: false);
     final stack = <String>[];
     var pos = 0;
     while (pos < s.length) {
@@ -1241,8 +1234,7 @@ class Parser {
       if (_check(TokenType.hashColor)) {
         final t = _advance();
         // Strip leading '#' before parsing.
-        final raw =
-            t.lexeme.startsWith('#') ? t.lexeme.substring(1) : t.lexeme;
+        final raw = t.lexeme.startsWith('#') ? t.lexeme.substring(1) : t.lexeme;
         color ??= text_colors.tryParseColor(raw);
         continue;
       }
@@ -1261,6 +1253,7 @@ class Parser {
           rawLines.add(current.toString().trim());
           current = StringBuffer();
         }
+
         // Lexer-absorbed multi-line bracket body: a single text token whose
         // lexeme contains embedded newlines. Split on `\n` and feed each line
         // into the raw-lines list directly so the rich-label decoder below
@@ -1418,8 +1411,7 @@ class Parser {
     if (stereoEnd >= 0 && stereoEnd == remainder.length - 2) {
       final stereoStart = remainder.lastIndexOf('<<', stereoEnd);
       if (stereoStart >= 0) {
-        stereotype =
-            remainder.substring(stereoStart + 2, stereoEnd).trim();
+        stereotype = remainder.substring(stereoStart + 2, stereoEnd).trim();
         if (stereotype.isEmpty) stereotype = null;
         remainder = remainder.substring(0, stereoStart).trim();
       }
@@ -1824,11 +1816,12 @@ class Parser {
     if (decoded.leftExternal != null && from != null) {
       throw ParserException(
           "Unexpected source identifier '$from' before found-message arrow",
-          arrowToken.line, arrowToken.column);
+          arrowToken.line,
+          arrowToken.column);
     }
     if (decoded.leftExternal == null && from == null) {
-      throw ParserException(
-          'Expected participant before arrow', arrowToken.line, arrowToken.column);
+      throw ParserException('Expected participant before arrow',
+          arrowToken.line, arrowToken.column);
     }
 
     String? to;
@@ -1837,7 +1830,8 @@ class Parser {
         final t = _peek();
         throw ParserException(
             "Unexpected target identifier '${t.lexeme}' after lost-message arrow",
-            t.line, t.column);
+            t.line,
+            t.column);
       }
       to = _advance().lexeme;
     } else if (decoded.rightExternal == null) {
@@ -1927,8 +1921,7 @@ class Parser {
         case ActivationSuffix.deactivateSource:
           if (deactivateSource) {
             throw ParserException(
-                "Duplicate '--' activation suffix",
-                token.line, token.column);
+                "Duplicate '--' activation suffix", token.line, token.column);
           }
           deactivateSource = true;
         case ActivationSuffix.activateTarget:
@@ -1937,7 +1930,8 @@ class Parser {
           if (targetEffect != null) {
             throw ParserException(
                 "Conflicting activation suffix '${token.lexeme}'",
-                token.line, token.column);
+                token.line,
+                token.column);
           }
           targetEffect = s;
       }
@@ -2009,9 +2003,8 @@ class Parser {
       final formatted = levels != null
           ? levels.join('.')
           : _formatAutonumber(_autonumber.current, _autonumber.format);
-      _autonumber.lastDisplayed = levels != null
-          ? levels.join('.')
-          : _autonumber.current.toString();
+      _autonumber.lastDisplayed =
+          levels != null ? levels.join('.') : _autonumber.current.toString();
       final expanded = label == null ? null : _expandText(label);
       if (expanded == null || expanded.isEmpty) {
         finalLabel = formatted;
@@ -2103,8 +2096,7 @@ class Parser {
     // Extract the integer N (if any) and STRIP the `(...)` from the working
     // lexeme so the existing head/body decode logic runs unchanged.
     int? duration;
-    final durationMatch =
-        RegExp(r'\((\d+)\)').firstMatch(working);
+    final durationMatch = RegExp(r'\((\d+)\)').firstMatch(working);
     if (durationMatch != null) {
       duration = int.parse(durationMatch.group(1)!);
       working = working.substring(0, durationMatch.start) +
@@ -2162,8 +2154,8 @@ class Parser {
         while (afterClose < working.length && working[afterClose] == '-') {
           afterClose++;
         }
-        stripped = working.substring(0, openBracket) +
-            working.substring(afterClose);
+        stripped =
+            working.substring(0, openBracket) + working.substring(afterClose);
         if (modifier == 'hidden') {
           hidden = true;
         } else {
@@ -2221,8 +2213,7 @@ class Parser {
   }
 
   _DecodedArrow _decodeBareArrow(String lexeme, Token token) {
-    bool isBody(String ch) =>
-        ch == '-' || ch == '.' || ch == '\\' || ch == '/';
+    bool isBody(String ch) => ch == '-' || ch == '.' || ch == '\\' || ch == '/';
 
     var left = 0;
     var right = lexeme.length;
@@ -2324,8 +2315,8 @@ class Parser {
 
     // Half-arrow markers (`\`, `/`) at body edges act as a (forward/backward)
     // open arrowhead when no explicit head glyph is present.
-    final bodyStartsHalf = body.isNotEmpty &&
-        (body[0] == '\\' || body[0] == '/');
+    final bodyStartsHalf =
+        body.isNotEmpty && (body[0] == '\\' || body[0] == '/');
     final bodyEndsHalf = body.isNotEmpty &&
         (body[body.length - 1] == '\\' || body[body.length - 1] == '/');
     if (!rightIsHead && bodyEndsHalf) {
@@ -2347,18 +2338,15 @@ class Parser {
           tailDecoration: tailDecoration);
     }
     if (leftIsHead) {
-      return _DecodedArrow(
-          lineStyle, leftHead!, MessageDirection.backward,
+      return _DecodedArrow(lineStyle, leftHead!, MessageDirection.backward,
           tailDecoration: tailDecoration);
     }
     if (rightIsHead) {
-      return _DecodedArrow(
-          lineStyle, rightHead!, MessageDirection.forward,
+      return _DecodedArrow(lineStyle, rightHead!, MessageDirection.forward,
           tailDecoration: tailDecoration);
     }
     // No head glyphs at all — fallback forward filled.
-    return _DecodedArrow(
-        lineStyle, ArrowHead.filled, MessageDirection.forward,
+    return _DecodedArrow(lineStyle, ArrowHead.filled, MessageDirection.forward,
         tailDecoration: tailDecoration);
   }
 
@@ -2492,8 +2480,6 @@ class Parser {
     }
     return true;
   }
-
-
 
   MindmapDiagram _parseMindmapDiagram() {
     final root = _parseIndentedTree(
@@ -2764,7 +2750,8 @@ class Parser {
     // hierarchy). When we encounter additional depth-1 nodes after the first,
     // treat them as children of the prior depth-1 root instead of throwing —
     // this matches PlantUML's lenient handling for both WBS and mindmap.
-    final allowImpliedNesting = diagramName == 'wbs' || diagramName == 'mindmap';
+    final allowImpliedNesting =
+        diagramName == 'wbs' || diagramName == 'mindmap';
     final stack = <_MindmapBuilder>[];
     _MindmapBuilder? rootBuilder;
     for (final l in lines) {
@@ -2810,9 +2797,7 @@ class Parser {
           stack.add(rootBuilder);
         } else {
           throw ParserException(
-              '$label node depth jumps from 0 to ${l.depth}',
-              l.line,
-              l.column);
+              '$label node depth jumps from 0 to ${l.depth}', l.line, l.column);
         }
       }
       stack.last.children.add(node);
@@ -2856,217 +2841,19 @@ class Parser {
   }
 
   NetworkDiagram _parseNetworkDiagram() {
-    final rawLines = <_NwdiagSourceLine>[];
+    final lines = <SourceLine>[];
     while (!_check(TokenType.endNwdiag) && !_check(TokenType.eof)) {
-      if (_check(TokenType.newline)) {
-        _advance();
-        continue;
-      }
-      if (!_check(TokenType.text)) {
-        final t = _peek();
+      final t = _advance();
+      if (t.type == TokenType.newline) continue;
+      if (t.type != TokenType.text) {
         throw ParserException(
             'Expected nwdiag body line, got ${t.type}', t.line, t.column);
       }
-      final t = _advance();
-      rawLines.add(
-          _NwdiagSourceLine(raw: t.lexeme, line: t.line, column: t.column));
+      lines.add((text: t.lexeme, line: t.line, column: t.column));
     }
-    if (_check(TokenType.endNwdiag)) {
-      _advance();
-    }
-    return _buildNetworkDiagram(rawLines);
+    if (_check(TokenType.endNwdiag)) _advance();
+    return NetworkParser().parse(lines);
   }
-
-  NetworkDiagram _buildNetworkDiagram(List<_NwdiagSourceLine> rawLines) {
-    final segments = <NetworkSegment>[];
-    final networkOpenRe =
-        RegExp(r'^network(?:\s+([A-Za-z0-9_]+))?\s*\{?\s*$');
-    final groupOpenRe = RegExp(r'^group(?:\s+([A-Za-z0-9_]+))?\s*\{?\s*$');
-    final nwdiagWrapperRe = RegExp(r'^nwdiag\s*\{?\s*$');
-    final propertyRe =
-        RegExp(r'^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([^"]*)"\s*;?\s*$');
-    final nodeWithAttrsRe = RegExp(r'^([A-Za-z0-9_]+)\s*\[(.*)\]\s*;?\s*$');
-    final bareNodeRe = RegExp(r'^([A-Za-z0-9_]+)\s*;?\s*$');
-    final addressAttrRe = RegExp(r'address\s*=\s*"([^"]*)"');
-
-    // Context stack: 'root', 'wrapper', 'network', 'group'.
-    final contextStack = <String>['root'];
-
-    String? currentName;
-    String? currentAddress;
-    List<NetworkNode> currentNodes = [];
-    var inSegment = false;
-
-    void closeSegment() {
-      if (!inSegment) return;
-      segments.add(NetworkSegment(
-        name: currentName!,
-        address: currentAddress,
-        nodes: List.unmodifiable(currentNodes),
-      ));
-      currentName = null;
-      currentAddress = null;
-      currentNodes = [];
-      inSegment = false;
-    }
-
-    // Split a raw line on top-level statement separators, stripping `//`
-    // comments. Returns a list of individual statements (no semicolons).
-    List<String> normalize(String raw) {
-      // Strip `//` line comment (outside quotes).
-      final commentIdx = _findNwdiagCommentStart(raw);
-      final stripped =
-          commentIdx >= 0 ? raw.substring(0, commentIdx) : raw;
-      final out = <String>[];
-      final sb = StringBuffer();
-      var inString = false;
-      for (var k = 0; k < stripped.length; k++) {
-        final ch = stripped[k];
-        if (ch == '"') {
-          inString = !inString;
-          sb.write(ch);
-          continue;
-        }
-        if (!inString && ch == ';') {
-          final piece = sb.toString().trim();
-          if (piece.isNotEmpty) out.add(piece);
-          sb.clear();
-          continue;
-        }
-        sb.write(ch);
-      }
-      final tail = sb.toString().trim();
-      if (tail.isNotEmpty) out.add(tail);
-      return out;
-    }
-
-    for (final src in rawLines) {
-      for (final s in normalize(src.raw)) {
-        if (s.isEmpty) continue;
-        // Preprocessor directives (e.g. `!include <library/path>`) are
-        // consumed and ignored at the nwdiag body level — sprite-library
-        // resolution is not yet implemented.
-        if (s.startsWith('!')) continue;
-        if (s == '{') continue;
-        if (s == '}') {
-          final ctx = contextStack.isNotEmpty ? contextStack.last : 'root';
-          if (ctx == 'network') {
-            closeSegment();
-          }
-          if (contextStack.length > 1) {
-            contextStack.removeLast();
-          }
-          continue;
-        }
-        // Wrapper: `nwdiag {`
-        final wrapperMatch = nwdiagWrapperRe.firstMatch(s);
-        if (wrapperMatch != null) {
-          contextStack.add('wrapper');
-          continue;
-        }
-        // Network opener: `network NAME {`
-        final openMatch = networkOpenRe.firstMatch(s);
-        if (openMatch != null && openMatch.group(1) != null) {
-          // Implicitly close any prior network when we see a sibling network
-          // declaration without an explicit `}` (common in the test suite).
-          if (inSegment && contextStack.last == 'network') {
-            closeSegment();
-            contextStack.removeLast();
-          }
-          contextStack.add('network');
-          currentName = openMatch.group(1);
-          currentAddress = null;
-          currentNodes = [];
-          inSegment = true;
-          continue;
-        }
-        // Group opener: `group [NAME] {` — consumed as no-op container.
-        final groupMatch = groupOpenRe.firstMatch(s);
-        if (groupMatch != null) {
-          contextStack.add('group');
-          continue;
-        }
-        // Property: `key = "value"`
-        final propMatch = propertyRe.firstMatch(s);
-        if (propMatch != null) {
-          final key = propMatch.group(1)!;
-          final value = propMatch.group(2)!;
-          if (key == 'address' && inSegment &&
-              contextStack.last == 'network') {
-            currentAddress = value;
-          }
-          // Other properties (color, etc.) are accepted but not rendered.
-          continue;
-        }
-        // Node with attrs: `name [address = ".1"]`
-        // The attribute list may contain multiple comma-separated key=value
-        // pairs (e.g. `address = "X, Y", description = "..."`). We extract
-        // the `address` attribute when present and silently swallow any
-        // other keys (such as `description`, `color`, `shape`) so the
-        // verbatim source parses without throwing — sprite rendering and
-        // node descriptions are not yet implemented.
-        final nodeAttrs = nodeWithAttrsRe.firstMatch(s);
-        if (nodeAttrs != null) {
-          final name = nodeAttrs.group(1)!;
-          final attrs = nodeAttrs.group(2)!;
-          String? address;
-          final addrMatch = addressAttrRe.firstMatch(attrs);
-          if (addrMatch != null) {
-            address = addrMatch.group(1);
-          }
-          if (inSegment) {
-            currentNodes.add(NetworkNode(name: name, address: address));
-          }
-          continue;
-        }
-        // Bare node: `name`
-        final bare = bareNodeRe.firstMatch(s);
-        if (bare != null) {
-          if (inSegment) {
-            currentNodes.add(NetworkNode(name: bare.group(1)!));
-          }
-          // Bare node outside a network (e.g. inside a top-level group) is
-          // accepted as a member reference without producing a segment node.
-          continue;
-        }
-        // Unknown line — accept silently to keep parsing resilient.
-      }
-    }
-    closeSegment();
-
-    return NetworkDiagram(
-      networks: List.unmodifiable(segments),
-      decorations: _decorations.build(),
-    );
-  }
-
-  // Find start index of a `//` line comment, ignoring quoted regions.
-  int _findNwdiagCommentStart(String s) {
-    var inString = false;
-    for (var k = 0; k < s.length; k++) {
-      final ch = s[k];
-      if (ch == '"') {
-        inString = !inString;
-        continue;
-      }
-      if (!inString && ch == '/' && k + 1 < s.length && s[k + 1] == '/') {
-        return k;
-      }
-    }
-    return -1;
-  }
-}
-
-
-class _NwdiagSourceLine {
-  final String raw;
-  final int line;
-  final int column;
-  const _NwdiagSourceLine({
-    required this.raw,
-    required this.line,
-    required this.column,
-  });
 }
 
 class _MindmapLine {

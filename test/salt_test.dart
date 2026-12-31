@@ -173,6 +173,22 @@ void main() {
   });
 
   group('text', () {
+    test('sizes and colours icons', () {
+      for (final source in [
+        '<&cog*3,color=red>',
+        '<&cog{scale=3,color=red}>',
+      ]) {
+        TextStyle? found;
+        parseInlineMarkup(source, const TextStyle(fontSize: 12))
+            .visitChildren((span) {
+          if (span is TextSpan && span.text != null) found = span.style;
+          return found == null;
+        });
+        expect(found?.fontSize, 24, reason: source);
+        expect(found?.color, const Color(0xFFFF0000), reason: source);
+      }
+    });
+
     test('icons', () {
       final span = parseInlineMarkup('a <&person> b', const TextStyle());
       expect(span.toPlainText(), 'a ${openIconicGlyph('person')} b');

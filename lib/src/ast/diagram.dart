@@ -1931,32 +1931,97 @@ class GanttSection extends GanttItem {
   const GanttSection(this.title);
 }
 
+/// Connection of a server to a network.
 class NetworkNode {
   final String name;
+
+  /// Address in this network; several are separated by a comma.
   final String? address;
 
   const NetworkNode({required this.name, this.address});
 }
 
+/// Horizontal bar with servers connected to it.
 class NetworkSegment {
   final String name;
   final String? address;
+
+  /// Shown in place of [name].
+  final String? description;
+  final Color? color;
+
+  /// The bar spans the whole diagram, not only its servers.
+  final bool fullWidth;
+
+  /// False for the row of servers that have no network: nothing is drawn for
+  /// it but the [NetworkPeer]s.
+  final bool visible;
   final List<NetworkNode> nodes;
 
   const NetworkSegment({
     required this.name,
     this.address,
+    this.description,
+    this.color,
+    this.fullWidth = false,
+    this.visible = true,
     this.nodes = const [],
   });
 }
 
+/// Box of a [NetworkNode], the same in all of its networks.
+class NetworkServer {
+  final String name;
+  final String? description;
+  final ElementKind shape;
+  final Color? color;
+
+  const NetworkServer({
+    required this.name,
+    this.description,
+    this.shape = ElementKind.rectangle,
+    this.color,
+  });
+}
+
+class NetworkGroup {
+  final String? description;
+  final Color? color;
+
+  /// Names of the servers.
+  final List<String> members;
+
+  const NetworkGroup({this.description, this.color, this.members = const []});
+}
+
+/// Direct connection of two servers: `a -- b`.
+class NetworkPeer {
+  final String from;
+  final String to;
+
+  /// Index of the invisible network the connection runs through.
+  final int network;
+
+  const NetworkPeer(this.from, this.to, this.network);
+}
+
 class NetworkDiagram extends Diagram {
   final List<NetworkSegment> networks;
+
+  /// Every server of [networks], in the order of their first mention.
+  final List<NetworkServer> servers;
+  final List<NetworkGroup> groups;
+  final List<NetworkPeer> peers;
+  final StyleSheet? style;
   @override
   final DiagramDecorations decorations;
 
   const NetworkDiagram({
     this.networks = const [],
+    this.servers = const [],
+    this.groups = const [],
+    this.peers = const [],
+    this.style,
     this.decorations = const DiagramDecorations(),
   });
 }

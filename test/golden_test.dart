@@ -1272,19 +1272,34 @@ void main() {
       await expectPumlGolden(
         tester,
         '@startnwdiag\n'
-        'network dmz {\n'
-        '  address = "210.0.0.0/24"\n'
-        '  web01 [address = "210.0.0.1"]\n'
-        '  web02 [address = "210.0.0.2"]\n'
-        '}\n'
-        'network internal {\n'
-        '  address = "172.0.0.0/24"\n'
-        '  web01 [address = "172.0.0.1"]\n'
-        '  db01 [address = "172.0.0.100"]\n'
+        'nwdiag {\n'
+        '  internet [shape = cloud];\n'
+        '  internet -- web01;\n'
+        '  network dmz {\n'
+        '    address = "210.0.0.0/24"\n'
+        '    web01 [address = "210.0.0.1, 210.0.0.20"];\n'
+        '    web02 [address = "210.0.0.2"];\n'
+        '  }\n'
+        '  network internal {\n'
+        '    address = "172.0.0.0/24"\n'
+        '    color = palegreen\n'
+        '    web01;\n'
+        '    db01 [address = "172.0.0.100", shape = database];\n'
+        '  }\n'
+        '  network backup {\n'
+        '    web01;\n'
+        '    db01;\n'
+        '  }\n'
+        '  group {\n'
+        '    color = "#FFAAAA"\n'
+        '    description = "Nightly"\n'
+        '    web02;\n'
+        '    db01;\n'
+        '  }\n'
         '}\n'
         '@endnwdiag\n',
         'network_diagram',
-        size: const Size(720, 480),
+        size: const Size(620, 720),
       );
     });
 

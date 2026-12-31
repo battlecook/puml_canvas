@@ -43,6 +43,12 @@
   trees, tabs, menus, drop lists, spanning cells, sprites, separators and
   `<style> saltDiagram`; also inside actions and conditions of activity
   diagrams.
+- Network diagrams, rewritten: a server in several networks is one box,
+  groups, `a -- b`, shapes, descriptions, colours, `width = full` and
+  `<style> nwdiagDiagram`. `NetworkDiagram` has `servers`, `groups` and
+  `peers`; text that is no statement is an error now.
+- Icons with a size and colour: `<&cog*2,color=red>`,
+  `<&cog{scale=2,color=red}>`.
 - EBNF diagrams, rewritten: comments as notes, `{a}-`, `3 * a`, `a - b`,
   empty rules, names in any script and `<style>`. `EbnfDiagram.text` and
   `EbnfComment` are gone; comments are `EbnfRemark` and `EbnfAnnotated`

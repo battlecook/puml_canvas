@@ -152,7 +152,10 @@ class _Parser {
   static final _entity = RegExp(r'&#(\d{1,7});');
   static final _link = RegExp(
       r'\[\[\s*(?:"([^"\]]*)"|([^\s\]{}|]*))\s*(?:\{([^}]*)\})?[\s|]*([^\]]*)\]\]');
-  static final _icon = RegExp(r'<&([\w-]+)>');
+  static final _icon = RegExp(r'<&([\w-]+)(?:\*([\d.]+))?'
+      r'(?:,color=([#\w]+)|\{([^{}>]*)\})?>');
+  static final _iconScale = RegExp(r'scale=([\d.]+)');
+  static final _iconColor = RegExp(r'color=([#\w]+)');
   static final _glyph = RegExp(r'<U\+([0-9A-Fa-f]{1,6})>|<:([^:<>\s]+):>');
 
   static String _character(int code) =>
@@ -187,22 +190,30 @@ class _Parser {
   }
 
   /// `<&person>`: an icon of Open Iconic, two thirds of the font size high.
+  /// `<&person*2,color=red>` and `<&person{scale=2,color=red}>` change it.
   bool _tryConsumeIcon() {
     final m = _icon.matchAsPrefix(input, _pos);
     final glyph = m == null ? null : openIconicGlyph(m[1]!);
     if (glyph == null) return false;
+    final options = m![4] ?? '';
+    final color = m[3] ?? _iconColor.firstMatch(options)?[1];
+    final scale =
+        double.tryParse(m[2] ?? _iconScale.firstMatch(options)?[1] ?? '') ?? 1;
     _flushText();
     _appendSpan(TextSpan(
       text: glyph,
       style: TextStyle(
+        color: color == null ? null : tryParseColor(color),
         fontFamily: openIconicFamily,
-        fontSize: _currentSize * 2 / 3,
+        fontSize:
+            _currentSize * 2 / 3 * (scale > 0 ? scale.clamp(0.1, 100) : 1),
+        height: scale > 1 ? 1 : null,
         fontWeight: FontWeight.normal,
         fontStyle: FontStyle.normal,
         letterSpacing: 1,
       ),
     ));
-    _pos = m!.end;
+    _pos = m.end;
     return true;
   }
 

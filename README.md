@@ -685,54 +685,47 @@ Also supported: `requires`, `on {Resource:50%}`, `is N% completed`,
 
 ### Network diagrams
 
-Network (nwdiag-style) diagrams describe a set of network segments
-with attached nodes. They use a dedicated `@startnwdiag` /
-`@endnwdiag` boundary; each segment is opened with
-`network NAME { ... }` and each node line attaches a node to the
-current segment:
+`@startnwdiag` draws networks as bars with their servers below, like
+PlantUML does. A server that is in several networks is one box with a line to
+each of them; the `nwdiag { ... }` wrapper is optional:
 
 ```
 @startnwdiag
-network dmz {
-  address = "210.0.0.0/24"
-  web01 [address = "210.0.0.1"]
-  web02 [address = "210.0.0.2"]
-}
-network internal {
-  address = "172.0.0.0/24"
-  web01 [address = "172.0.0.1"]
-  db01 [address = "172.0.0.100"]
+nwdiag {
+  internet [shape = cloud];
+  internet -- web01;
+
+  network dmz {
+    address = "210.0.0.0/24"
+    web01 [address = "210.0.0.1, 210.0.0.20"];
+    web02 [address = "210.0.0.2", description = "<&cog*2>\nweb"];
+  }
+  network internal {
+    address = "172.0.0.0/24"
+    color = palegreen
+    web01;
+    db01 [address = "172.0.0.100", shape = database];
+  }
+  group {
+    color = "#FFAAAA"
+    description = "Restarted nightly"
+    web02;
+    db01;
+  }
 }
 @endnwdiag
 ```
 
-| Feature              | Syntax                                              |
-| -------------------- | --------------------------------------------------- |
-| Diagram boundary     | `@startnwdiag` / `@endnwdiag`                       |
-| Network segment      | `network NAME { ... }`                              |
-| Segment address      | `address = "x.y.z.w/nn"` (inside a segment body)    |
-| Node                 | `nodeName [address = "x.y.z.w"]` or bare `nodeName` |
+| Feature    | Syntax                                                         |
+| ---------- | -------------------------------------------------------------- |
+| Network    | `network NAME { ... }` with `address`, `description`, `color`, `width = full` |
+| Server     | `NAME [address = "...", description = "...", shape = ..., color = ...]` |
+| Group      | `group { ... }` with `description` and `color`, in or outside a network |
+| Connection | `a -- b`                                                       |
 
-PlantUML also embeds the same syntax inside `@startuml` using a
-`nwdiag { ... }` wrapper block; that embedded form is not
-supported in v1 — use the dedicated `@startnwdiag` /
-`@endnwdiag` boundary instead.
-
-Each network renders as a horizontal blue bus bar with the
-network name (and optional address, in a small gray font) in a
-left-hand label column. Each node renders below the bar as a
-small white `SceneBox` with the node name centered (and the
-node address printed in a smaller line below if present);
-nodes are evenly distributed along the bus width and each is
-joined to the bar by a vertical `SceneLine`. Multiple segments
-stack vertically with a fixed gap between rows.
-
-For v1 simplicity, a node that appears in multiple networks
-(same `nodeName` re-used across `network` blocks) is rendered
-once per segment as an independent node — i.e. it appears
-duplicated rather than as a single shared node vertically
-spanning all of its networks. "Shared node spanning" is a v2
-enhancement.
+Shapes are those of deployment diagrams (`cloud`, `database`, `node`, ...).
+Colours and fonts come from `<style> nwdiagDiagram` with `network`,
+`server`, `arrow` and `group`.
 
 ### Salt wireframes
 
