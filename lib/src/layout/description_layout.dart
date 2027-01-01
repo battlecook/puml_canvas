@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/painting.dart';
 
 import '../ast/diagram.dart';
+import '../parser/description_parser.dart' show elementKinds;
 import '../text/colors.dart' as text_colors;
 import '../text/style_block.dart';
 import 'decoration_wrapper.dart';
@@ -616,7 +617,8 @@ class _Drawing {
   _Folder _folder(DescriptionElement e, ElementKind kind) {
     final font = _font(e);
     final plain = font.copyWith(fontWeight: FontWeight.normal);
-    final classes = diagram.classes;
+    // The name of a shape as stereotype gives the look of components.
+    final classes = diagram.classes && !_namesShape(e);
     if (kind != ElementKind.package) {
       final title = _text(e);
       final name = TextBlock([(e.label, font)], measurer);
@@ -659,6 +661,9 @@ class _Drawing {
           math.max(2 * title.size.height + 20, band + 4 + body.size.height)),
     );
   }
+
+  static bool _namesShape(DescriptionElement e) =>
+      e.stereotypes.any((s) => elementKinds.containsKey(s.toLowerCase()));
 
   double _pictureHeight(DescriptionElement e) {
     final sprite = findSprite(e.sprite, diagram.sprites);
@@ -1424,7 +1429,8 @@ class _Drawing {
         radius: _radius(e),
         cut: _cut(e),
         tab: kind == ElementKind.package
-            ? text.size + Offset(diagram.classes ? -1 : 11, 0)
+            ? text.size +
+                Offset(diagram.classes && !_namesShape(e) ? -1 : 11, 0)
             : null);
     item.outline = [
       kind == ElementKind.usecase || kind == ElementKind.cloud

@@ -103,8 +103,11 @@ class _Wire {
   /// Marks the direction halfway along the longest run.
   final bool midHead;
   final _Turn turn;
+
+  /// Where the tip of [midHead] is; null for halfway.
+  double? mark;
   _Wire(this.points, this.fromLane, this.toLane, this.arrow, this.head,
-      this.midHead, this.turn);
+      this.midHead, this.turn, this.mark);
 }
 
 /// Wires between the side of a diamond and a branch; they go around the
@@ -136,6 +139,9 @@ class _ActivityBuilder {
 
   /// Vertical extent of the arrows drawn with [_slack].
   final _loose = <(double, double)>[];
+
+  /// Labels below conditions of loops, which get closer to these.
+  final _sunken = <SceneShape>{};
   String _lane = '';
 
   late final TextStyle _actionText;
@@ -363,7 +369,9 @@ class _ActivityBuilder {
   double _squeeze(double height) {
     final used = <(double, double)>[
       for (final (_, shape) in [..._shapes, ..._texts])
-        if (shape is ScenePath)
+        if (_sunken.contains(shape))
+          (_shapeBounds(shape).top + 10, _shapeBounds(shape).top + 12.1)
+        else if (shape is ScenePath)
           (shape.path.getBounds().top, shape.path.getBounds().bottom)
         else if (shape is SceneText)
           // Labels keep a little room above.
@@ -397,11 +405,16 @@ class _ActivityBuilder {
         final (lane, shape) = list[i];
         final top = shape is ScenePath
             ? shape.path.getBounds().top
-            : _shapeBounds(shape).top;
+            : _shapeBounds(shape).top + (_sunken.contains(shape) ? 10 : 0);
         list[i] = (lane, translateShape(shape, 0, map(top) - top));
       }
     }
     for (final wire in _wires) {
+      if (wire.midHead) {
+        if (wire.mark ?? _middleOf(wire.points) case final y?) {
+          wire.mark = map(y);
+        }
+      }
       for (var i = 0; i < wire.points.length; i++) {
         final p = wire.points[i];
         wire.points[i] = Offset(p.dx, map(p.dy));
@@ -436,17 +449,30 @@ class _ActivityBuilder {
       if (points[i].dy == points[i - 1].dy) yield (points[i].dy, points[i].dy);
     }
     if (!wire.midHead) return;
-    Offset? from, to;
+    final run = _longestOf(points);
+    if (run == null) return;
+    final y = wire.mark ?? (run.$1.dy + run.$2.dy) / 2;
+    yield run.$1.dy < run.$2.dy ? (y - 10, y) : (y, y + 10);
+  }
+
+  /// The longest vertical run, if it has room for an arrow head.
+  static (Offset, Offset)? _longestOf(List<Offset> points) {
+    (Offset, Offset)? longest;
     for (var i = 1; i < points.length; i++) {
       final a = points[i - 1], b = points[i];
       if (a.dx != b.dx) continue;
-      if (from == null || (b - a).distance > (to! - from).distance) {
-        (from, to) = (a, b);
+      final length = (b - a).distance;
+      if (length >= 30 &&
+          (longest == null || length > (longest.$2 - longest.$1).distance)) {
+        longest = (a, b);
       }
     }
-    if (from == null || (to! - from).distance < 30) return;
-    final y = (from.dy + to.dy) / 2;
-    yield from.dy < to.dy ? (y - 10, y) : (y, y + 10);
+    return longest;
+  }
+
+  static double? _middleOf(List<Offset> points) {
+    final run = _longestOf(points);
+    return run == null ? null : (run.$1.dy + run.$2.dy) / 2;
   }
 
   late final _laneText = _styled(
@@ -617,12 +643,20 @@ class _ActivityBuilder {
       if (longest < 30) marked = -1;
     }
     final head = _headless ? null : ArrowHead.filled;
+    var middle = Offset.zero;
+    if (marked > 0) {
+      final a = points[marked - 1], b = points[marked];
+      final y = wire.mark == null ? double.nan : wire.mark! + top;
+      middle = y > math.min(a.dy, b.dy) && y < math.max(a.dy, b.dy)
+          ? Offset(a.dx, y)
+          : Offset.lerp(a, b, 0.5)!;
+    }
     return [
       for (var i = 1; i < points.length; i++) ...[
         if (i == marked)
           SceneLine(
             from: points[i - 1],
-            to: Offset.lerp(points[i - 1], points[i], 0.5)!,
+            to: middle,
             head: head,
             stroke: color,
             strokeWidth: width,
@@ -630,9 +664,7 @@ class _ActivityBuilder {
             dash: dash,
           ),
         SceneLine(
-          from: i == marked
-              ? Offset.lerp(points[i - 1], points[i], 0.5)!
-              : points[i - 1],
+          from: i == marked ? middle : points[i - 1],
           to: points[i],
           head: wire.head && i == points.length - 1 ? head : null,
           stroke: color,
@@ -652,8 +684,9 @@ class _ActivityBuilder {
           {ActivityArrow? arrow,
           bool head = true,
           bool midHead = false,
-          _Turn turn = _Turn.none}) =>
-      _wires.add(_Wire(points, from, to, arrow, head, midHead, turn));
+          _Turn turn = _Turn.none,
+          double? mark}) =>
+      _wires.add(_Wire(points, from, to, arrow, head, midHead, turn, mark));
 
   void _label(String? text, String lane, Offset at) {
     if (text == null || text.isEmpty) return;
@@ -1171,7 +1204,7 @@ class _ActivityBuilder {
   TextBlock _actionBlock(Action a, String? kind) => _block(
       a.text,
       kind == 'icon' && RegExp(r'^\s*<:[\w+-]+:>\s*$').hasMatch(a.text)
-          ? _actionText.copyWith(fontSize: 29)
+          ? _actionText.copyWith(fontSize: 24)
           : _actionText);
 
   _Tile _action(Action a, {List<ActivityNoteAttachment>? notes}) {
@@ -2061,7 +2094,7 @@ class _ActivityBuilder {
     final half = size.width / 2;
     final bodyTop = size.height + _gapFor([label]) + _slack;
     final backTop = bodyTop + body.height + 10;
-    final lastTop = size.height + _gap;
+    final lastTop = size.height + _gap + _slack;
     final height = math.max(
         backTop + (tailLabel.height == 0 ? 12 : tailLabel.height + 4),
         last == null ? 0.0 : lastTop + last.height);
@@ -2084,10 +2117,16 @@ class _ActivityBuilder {
         final outlets = _collectBreaks(() => body.draw(at));
         _loosen(r.bottomCenter, at + body.entry);
         _connect(r.bottomCenter, lane, at + body.entry, body.inLane,
-            arrow: _plain(body.lead), label: label, head: !body.isEmpty);
+            arrow: _plain(body.lead), head: !body.isEmpty);
+        if (_labelSize(label).height > 0) {
+          _label(label, body.inLane,
+              Offset(at.dx + body.entry.dx + 4, r.bottom + 11));
+          _sunken.add(_texts.last.$2);
+        }
         if (body.exit != null) {
           _wireBack(at + body.exit!, body.outLane, top.dy + backTop,
-              top.dx + rightAxis, r.centerRight, lane, backward, body.tail);
+              top.dx + rightAxis, r.centerRight, lane, backward, body.tail,
+              mark: (r.bottom + 1 + top.dy + backTop) / 2);
           _label(body.tail?.label, body.outLane,
               Offset(at.dx + body.exit!.dx, top.dy + backTop));
         }
@@ -2095,6 +2134,7 @@ class _ActivityBuilder {
         if (last != null) {
           final at = Offset(x, top.dy + lastTop);
           last.draw(at);
+          _loosen(r.bottomLeft, at);
           _wire([r.centerLeft, Offset(x, r.center.dy), at], lane, lane);
         } else {
           final y = top.dy + height;
@@ -2103,7 +2143,8 @@ class _ActivityBuilder {
             Offset(x, r.center.dy),
             Offset(x, y),
             if (!leaves) Offset(top.dx, y),
-          ], lane, lane, head: false, midHead: true);
+          ], lane, lane,
+              head: false, midHead: true, mark: (r.bottom + 1 + y) / 2);
         }
         for (final (from, fromLane) in outlets) {
           _wire([from, Offset(from.dx, from.dy + 5), Offset(x, from.dy + 5)],
@@ -2237,11 +2278,12 @@ class _ActivityBuilder {
   /// Draws the way back of a loop: from [from] along [y] to the axis [x], up
   /// (through [backward]) and into [to].
   void _wireBack(Offset from, String fromLane, double y, double x, Offset to,
-      String lane, _Tile? backward, ActivityArrow? arrow) {
+      String lane, _Tile? backward, ActivityArrow? arrow,
+      {double? mark}) {
     final start = from.dy == y ? [from] : [from, Offset(from.dx, y)];
     if (backward == null) {
       _wire([...start, Offset(x, y), Offset(x, to.dy), to], fromLane, lane,
-          arrow: arrow, midHead: true, turn: _Turn.back);
+          arrow: arrow, midHead: true, turn: _Turn.back, mark: mark);
       return;
     }
     final top = Offset(x, (y + to.dy - backward.height) / 2);

@@ -214,6 +214,11 @@ void main() {
       expect(wide, greaterThan(box.width + 20));
     });
 
+    test('an empty package with a code names its shape', () {
+      final scene = _scene('class A\npackage "f name" <<Node>> as p1 {\n}');
+      expect(_texts(scene), containsAll(['p1', '«Node»', 'f name']));
+    });
+
     test('an empty package shows its code and its name', () {
       final body = 'package "long name" as p {\n}';
       final parts = _scene('rectangle r\n$body');

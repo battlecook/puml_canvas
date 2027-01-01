@@ -201,5 +201,12 @@ void main() {
       expect(gap(scene, 'b', 'c'), moreOrLessEquals(35, epsilon: 1));
       expect(_box(scene, 'a').top, greaterThan(_box(scene, 'b').bottom - 1));
     });
+
+    test('loops leave room for the heads beside them', () {
+      final scene = _draw('while (x)\n:a;\n:b;\nendwhile\n:c;');
+      expect(gap(scene, 'a', 'b'), moreOrLessEquals(35, epsilon: 1));
+      final x = _diamonds(scene).first.rect;
+      expect(_box(scene, 'a').top - x.bottom, moreOrLessEquals(20));
+    });
   });
 }

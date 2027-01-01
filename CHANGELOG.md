@@ -134,6 +134,10 @@
   as narrow as in PlantUML and clouds have uneven bumps. In activity diagrams
   arrows only get shorter where no other branch stands beside them, and a
   lone emoji in an `<<icon>>` action is drawn large.
+- Emoji (`<:sunny:>`) are 1.5 times as large as the text, and `<#red:sunny:>`
+  colours them where the font can. Loops with `while` have the spacing of
+  PlantUML, and empty packages with a code and a shape such as `<<Node>>`
+  show both in class diagrams.
 - **Breaking:** `UseCaseDiagram` and `ComponentDiagram` with their node,
   relation and container classes are replaced by `DescriptionDiagram`,
   `DescriptionElement` and `DescriptionLink`; `UseCaseLayout` and

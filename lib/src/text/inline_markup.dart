@@ -161,7 +161,8 @@ class _Parser {
       r'(?:,color=([#\w]+)|\{([^{}>]*)\})?>');
   static final _iconScale = RegExp(r'scale=([\d.]+)');
   static final _iconColor = RegExp(r'color=([#\w]+)');
-  static final _glyph = RegExp(r'<U\+([0-9A-Fa-f]{1,6})>|<:([^:<>\s]+):>');
+  static final _glyph =
+      RegExp(r'<U\+([0-9A-Fa-f]{1,6})>|<(#\w+)?:([^:<>\s]+):>');
 
   static String _character(int code) =>
       code <= 0x10FFFF ? String.fromCharCode(code) : '\uFFFD';
@@ -222,18 +223,36 @@ class _Parser {
     return true;
   }
 
-  /// `<U+221E>`, `<:1f600:>` and the named emoji in [emojiCodes].
+  /// `<U+221E>`, `<:1f600:>` and the named emoji in [emojiCodes], which are
+  /// larger than the text. `<#red:sunny:>` colours one where the font can.
   bool _tryConsumeGlyph() {
     final m = _glyph.matchAsPrefix(input, _pos);
     if (m == null) return false;
-    final name = m[2]?.toLowerCase();
+    final name = m[3]?.toLowerCase();
     final code = m[1] != null
         ? int.parse(m[1]!, radix: 16)
         : emojiCodes[name] ??
             (name!.length > 3 ? int.tryParse(name, radix: 16) : null);
     if (code == null) return false;
-    _buf.write(_character(code));
     _pos = m.end;
+    if (m[1] != null) {
+      _buf.write(_character(code));
+      return true;
+    }
+    final color = m[2] == null ? null : tryParseColor(m[2]!);
+    _flushText();
+    _appendSpan(TextSpan(
+      // The selector asks for a picture in one colour.
+      text: '${_character(code)}${color == null ? '' : '\uFE0E'}',
+      // Emoji are 1.25 times as wide as their font size.
+      style: TextStyle(
+        color: color,
+        fontSize: _currentSize * 1.2,
+        height: 1.625 / 1.2,
+        fontWeight: FontWeight.normal,
+        fontStyle: FontStyle.normal,
+      ),
+    ));
     return true;
   }
 

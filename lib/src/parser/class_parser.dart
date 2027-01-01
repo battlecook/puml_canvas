@@ -630,6 +630,11 @@ class ClassParser extends DescriptionParser {
   @override
   void _nameKinds(List<_Draft> all) {
     for (final e in all) {
+      if (e.shape case final shape?
+          when e.children.isEmpty && e.id.trim() != e.label) {
+        e.kind = ElementKind.package;
+        e.stereotypes.add(shape);
+      }
       e.kind ??= ElementKind.classifier;
       if (e.kind == ElementKind.classifier) _classifier(e);
     }

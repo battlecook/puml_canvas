@@ -195,6 +195,9 @@ class _Draft {
   /// Null until something tells what the element is.
   ElementKind? kind;
   final stereotypes = <String>{};
+
+  /// The stereotype that chose the shape of a package.
+  String? shape;
   final tags = <String>{};
   ElementStyle style = const ElementStyle();
   final children = <_Draft>[];
@@ -491,6 +494,7 @@ class DescriptionParser extends LineBodyParser {
         if (other != null) {
           kind = other;
           draft.stereotypes.remove(name);
+          changes.add((e) => e.shape = name);
         }
       }
     }
