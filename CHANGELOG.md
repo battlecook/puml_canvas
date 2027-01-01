@@ -142,6 +142,9 @@
   Graphviz more closely: the order within rows, the row of elements that fit
   in several, and the horizontal place of elements. Links between packages
   pass outside of them.
+- Long links take the shortest way around elements in one smooth curve, with
+  their text next to it, instead of winding from row to row. Links of
+  packages may point upwards when that suits the other links, as in PlantUML.
 - `goto` in activity diagrams leaves with an arrow. The line to the label,
   which PlantUML draws across the boxes, is not drawn.
 - **Breaking:** `UseCaseDiagram` and `ComponentDiagram` with their node,

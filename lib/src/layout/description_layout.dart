@@ -354,8 +354,10 @@ class _Drawing {
         continue;
       }
       final route = [for (final p in placed.edges[edge]) p + origin];
+      final curve = placed.curves[edge]?.map((p) => p + origin).toList();
       _drawLink(link, reversed ? route.reversed.toList() : route,
-          placed.labels[edge]?.shift(origin));
+          placed.labels[edge]?.shift(origin),
+          curve: reversed ? curve?.reversed.toList() : curve);
     }
     for (final item in _items.values) {
       if (item.element.kind == ElementKind.note) _drawNote(item);
@@ -908,7 +910,8 @@ class _Drawing {
     return Size(math.max(text.width, note.width), text.height + note.height);
   }
 
-  void _drawLink(DescriptionLink link, List<Offset> route, Rect? label) {
+  void _drawLink(DescriptionLink link, List<Offset> route, Rect? label,
+      {List<Offset>? curve}) {
     final from = _items[link.from]!, to = _items[link.to]!;
     if (link.hidden || from.element.hidden || to.element.hidden) return;
     if (_isBubble(from.element) || _isBubble(to.element)) return;
@@ -938,7 +941,22 @@ class _Drawing {
       if (middle(to, link.toMember) case final y?) {
         points.last = Offset(points.last.dx, to.rect.top + y);
       }
-      path = _curve(points);
+      final type = theme.any(['linetype'])?.toLowerCase();
+      if (curve != null && type != 'ortho' && type != 'polyline') {
+        final c = [...curve];
+        c[1] += points.first - c.first;
+        c.first = points.first;
+        c[c.length - 2] += points.last - c.last;
+        c.last = points.last;
+        path = Path()..moveTo(c.first.dx, c.first.dy);
+        if (_isStraight(c)) path.lineTo(c.last.dx, c.last.dy);
+        for (var i = 1; i < c.length && !_isStraight(c); i += 3) {
+          path.cubicTo(c[i].dx, c[i].dy, c[i + 1].dx, c[i + 1].dy, c[i + 2].dx,
+              c[i + 2].dy);
+        }
+      } else {
+        path = _curve(points);
+      }
     }
     final metric = path.computeMetrics().first;
     double clip(_Item item, bool start) {
@@ -1087,6 +1105,14 @@ class _Drawing {
     multiplicity(link.fromLabel, begin, start: true);
     multiplicity(link.toLabel, finish, start: false);
   }
+
+  static bool _isStraight(List<Offset> c) =>
+      c.length == 4 &&
+      (c[1] - c[0]).distance +
+              (c[2] - c[1]).distance +
+              (c[3] - c[2]).distance -
+              (c[3] - c[0]).distance <
+          0.01;
 
   Path _curve(List<Offset> p) {
     final path = Path()..moveTo(p.first.dx, p.first.dy);

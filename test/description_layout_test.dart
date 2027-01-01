@@ -241,6 +241,33 @@ void main() {
         expect(_box(scene, 'D').top, _box(scene, 'M').top);
       });
 
+      test('long links curve instead of winding', () {
+        final scene = _scene('class A\nclass B\nclass M\nclass D\n'
+            'A --> B\nB --> M\nM --> D\nA --> D');
+        final b = _box(scene, 'B');
+        final long = scene.shapes
+            .whereType<ScenePath>()
+            .map((p) => p.path.getBounds())
+            .reduce((x, y) => x.height > y.height ? x : y);
+        expect(long.left, greaterThan(b.right));
+        expect(long.width, lessThan(20));
+      });
+
+      test('straight links are straight', () {
+        final scene = _scene('class A\nclass B\nA --> B');
+        final link = scene.shapes
+            .whereType<ScenePath>()
+            .map((p) => p.path.getBounds())
+            .where((r) => r.height > 15 && r.width < 0.1);
+        expect(link, isNotEmpty);
+      });
+
+      test('links in a circle through a package find a place', () {
+        final scene = _scene('package p {\nclass A\nclass B\n}\nclass E\n'
+            'A --> E\nE --> A\nB --> E : x\nE --> B : y');
+        expect(_texts(scene), containsAll(['A', 'B', 'E', 'x', 'y']));
+      });
+
       test('a link that leaves a package does not widen it', () {
         double width(String more) {
           final scene = _scene('package p {\nclass A\nclass B\n}\n'
