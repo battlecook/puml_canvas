@@ -145,6 +145,10 @@
 - Long links take the shortest way around elements in one smooth curve, with
   their text next to it, instead of winding from row to row. Links of
   packages may point upwards when that suits the other links, as in PlantUML.
+- Ports, pins and entry and exit points stand where their links put them, and
+  the border of the container passes through those farthest out. `skinparam
+  linetype polyline` takes the shortest way around elements, and lines of
+  `linetype ortho` turn between elements, not inside them.
 - `goto` in activity diagrams leaves with an arrow. The line to the label,
   which PlantUML draws across the boxes, is not drawn.
 - **Breaking:** `UseCaseDiagram` and `ComponentDiagram` with their node,

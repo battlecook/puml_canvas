@@ -175,6 +175,9 @@ class _Item {
   /// Top left corner relative to the node when several items share it.
   Offset? offset;
   int? cluster;
+
+  /// The container of a port.
+  _Item? parent;
   Rect rect = Rect.zero;
 
   /// Where the node ended up.
@@ -313,6 +316,25 @@ class _Drawing {
     final placed = graph.layout();
 
     var bounds = placed.bounds;
+    for (final e in diagram.allElements) {
+      for (final child in e.children) {
+        _items[child.id]?.parent = _items[e.id];
+      }
+    }
+    for (final item in _items.values) {
+      if (item.cluster != null) {
+        item.rect = placed.clusters[item.cluster!];
+      }
+    }
+    for (final item in _items.values) {
+      if (item.node == null || !_isPort(_kindOf(item.element))) continue;
+      final r = _portName(item, placed.nodes[item.node!]);
+      bounds = bounds.expandToInclude(Rect.fromLTRB(
+          r.left + margin.left,
+          r.top + margin.top,
+          r.right + 6 - margin.right,
+          r.bottom + 6 - margin.bottom));
+    }
     for (final item in _items.values) {
       final kind = _kindOf(item.element);
       if (item.node == null ||
@@ -353,7 +375,12 @@ class _Drawing {
         _drawLink(link, [at], label);
         continue;
       }
-      final route = [for (final p in placed.edges[edge]) p + origin];
+      final bent = theme.any(['linetype'])?.toLowerCase() == 'polyline';
+      final route = [
+        for (final p
+            in (bent ? placed.corners[edge] : null) ?? placed.edges[edge])
+          p + origin
+      ];
       final curve = placed.curves[edge]?.map((p) => p + origin).toList();
       _drawLink(link, reversed ? route.reversed.toList() : route,
           placed.labels[edge]?.shift(origin),
@@ -442,7 +469,7 @@ class _Drawing {
         ..node = graph.addNode(
           extent: _roomWithLoops(item),
           cluster: parent,
-          placement: parent == null ? NodePlacement.inside : _placement(e.kind),
+          isPort: parent != null && _isPort(e.kind),
         );
       return;
     }
@@ -528,8 +555,7 @@ class _Drawing {
       graph.keepTogether([
         for (final e in siblings)
           if (e.children.isEmpty
-              ? !linked.contains(e.id) &&
-                  _placement(e.kind) == NodePlacement.inside
+              ? !linked.contains(e.id) && !_isPort(e.kind)
               : _standsAlone(e))
             _items[e.id]!.node!
       ], leading: true);
@@ -537,9 +563,7 @@ class _Drawing {
     }
     final loose = [
       for (final e in siblings)
-        if (!e.container &&
-            !linked.contains(e.id) &&
-            _placement(e.kind) == NodePlacement.inside)
+        if (!e.container && !linked.contains(e.id) && !_isPort(e.kind))
           _items[e.id]!.node!
     ];
     if (loose.length < 3) return;
@@ -712,18 +736,16 @@ class _Drawing {
             ElementKind.exitPoint ||
             ElementKind.expansionInput ||
             ElementKind.expansionOutput:
-        // The square sits on the border; the title of the container below.
-        final up = _placement(kind) == NodePlacement.entry;
+        // The name gets no room of its own above or below.
         final half = math.max(icon.width / 2, text.size.width / 2);
-        final near = text.size.height + 10;
         return _Item(
           e,
           text,
           icon,
           icon.center(Offset.zero),
           diagram.leftToRight
-              ? EdgeInsets.fromLTRB(up ? 6 : 30, near, up ? 30 : 6, 6)
-              : EdgeInsets.fromLTRB(half, up ? near : 6, half, up ? 26 : near),
+              ? const EdgeInsets.fromLTRB(6, 6, 10, 18)
+              : EdgeInsets.fromLTRB(half, 6, half, 18),
         );
       case ElementKind.circle || ElementKind.interface:
         // The label takes no room and may cover what is around.
@@ -752,6 +774,17 @@ class _Drawing {
       block(lines.take(n), item.rect.top - 8, true),
       block(lines.skip(n), item.rect.top + icon.height + 8, false)
     );
+  }
+
+  /// Place of the name of a port at [center]: outside of the near half of its
+  /// container.
+  Rect _portName(_Item item, Offset center) {
+    final size = item.text.size;
+    final up = item.parent == null || center.dy < item.parent!.rect.center.dy;
+    final half = item.size.height / 2;
+    return Offset(center.dx - size.width / 2,
+            up ? center.dy - half - 12 - size.height : center.dy + half) &
+        size;
   }
 
   double _stereotypeHeight(DescriptionElement e, TextBlock text) => text.lines
@@ -955,7 +988,7 @@ class _Drawing {
               c[i + 2].dy);
         }
       } else {
-        path = _curve(points);
+        path = _curve(points, from.rect, to.rect);
       }
     }
     final metric = path.computeMetrics().first;
@@ -1114,7 +1147,8 @@ class _Drawing {
               (c[3] - c[0]).distance <
           0.01;
 
-  Path _curve(List<Offset> p) {
+  /// Way through the points [p] from the element at [from] to the one at [to].
+  Path _curve(List<Offset> p, Rect from, Rect to) {
     final path = Path()..moveTo(p.first.dx, p.first.dy);
     final type = theme.any(['linetype'])?.toLowerCase();
     if (type == 'polyline' || p.length == 2 && type != 'ortho') {
@@ -1124,15 +1158,26 @@ class _Drawing {
       return path;
     }
     if (type == 'ortho') {
+      // Lines turn in the middle of the free room between elements.
+      double turn(int i, double a, double b, (double, double) leave,
+          (double, double) enter) {
+        final down = b > a;
+        final start = i > 1 ? a : (down ? leave.$2 : leave.$1);
+        final end = i + 1 < p.length ? b : (down ? enter.$1 : enter.$2);
+        return (end > start) == down ? (start + end) / 2 : (a + b) / 2;
+      }
+
       for (var i = 1; i < p.length; i++) {
         final a = p[i - 1], b = p[i];
         if (diagram.leftToRight) {
-          final x = (a.dx + b.dx) / 2;
+          final x =
+              turn(i, a.dx, b.dx, (from.left, from.right), (to.left, to.right));
           path
             ..lineTo(x, a.dy)
             ..lineTo(x, b.dy);
         } else {
-          final y = (a.dy + b.dy) / 2;
+          final y =
+              turn(i, a.dy, b.dy, (from.top, from.bottom), (to.top, to.bottom));
           path
             ..lineTo(a.dx, y)
             ..lineTo(b.dx, y);
@@ -1570,11 +1615,7 @@ class _Drawing {
         if (e.hidden) return;
         _paint(iconOutline(kind, box, ''),
             ShapeInk(ink.fill, ink.stroke, 1.5, ink.dash, ink.shadow));
-        final up = _placement(kind) == NodePlacement.entry;
-        text.paint(
-            _shapes,
-            Offset(box.center.dx - text.size.width / 2,
-                up ? box.top - text.size.height - 3 : box.bottom + 3));
+        text.paint(_shapes, _portName(item, box.center).topLeft);
       case ElementKind.start ||
             ElementKind.end ||
             ElementKind.branch ||

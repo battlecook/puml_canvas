@@ -17,17 +17,17 @@ class _InnerDrawing {
 }
 
 /// Side of the border of a container where an element sits.
-NodePlacement _placement(ElementKind kind) => switch (kind) {
+/// Stands on the border of its container if it can.
+bool _isPort(ElementKind kind) => switch (kind) {
       ElementKind.port ||
       ElementKind.portIn ||
-      ElementKind.entryPoint ||
-      ElementKind.expansionInput =>
-        NodePlacement.entry,
       ElementKind.portOut ||
+      ElementKind.entryPoint ||
       ElementKind.exitPoint ||
+      ElementKind.expansionInput ||
       ElementKind.expansionOutput =>
-        NodePlacement.exit,
-      _ => NodePlacement.inside,
+        true,
+      _ => false,
     };
 
 Set<String> _idsIn(DescriptionElement e) => {
@@ -47,8 +47,7 @@ extension on _Drawing {
     if (e.kind != ElementKind.state || e.children.isEmpty) return false;
     bool alone(DescriptionElement part) {
       final inside = _idsIn(part);
-      return !part.children
-              .any((c) => _placement(c.kind) != NodePlacement.inside) &&
+      return !part.children.any((c) => _isPort(c.kind)) &&
           diagram.links
               .every((l) => inside.contains(l.from) == inside.contains(l.to));
     }

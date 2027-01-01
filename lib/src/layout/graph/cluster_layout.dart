@@ -7,17 +7,6 @@ import 'crossings.dart';
 import 'network_simplex.dart';
 import 'router.dart';
 
-/// Where a node sits in its cluster.
-enum NodePlacement {
-  inside,
-
-  /// On the edge of the cluster where links enter.
-  entry,
-
-  /// On the edge of the cluster where links leave.
-  exit,
-}
-
 /// Placement of everything added to a [ClusterGraph], by index.
 class ClusterLayout {
   /// Anchor point of every node.
@@ -31,12 +20,15 @@ class ClusterLayout {
   /// edges that follow their way points.
   final List<List<Offset>?> curves;
 
+  /// Corners of the shortest way of the same edges.
+  final List<List<Offset>?> corners;
+
   /// Label area of every edge that has a label.
   final List<Rect?> labels;
   final Rect bounds;
 
   const ClusterLayout(this.nodes, this.clusters, this.edges, this.curves,
-      this.labels, this.bounds);
+      this.corners, this.labels, this.bounds);
 }
 
 /// Layered drawing of a directed graph with nested clusters.
@@ -89,16 +81,20 @@ class ClusterGraph {
   int addNode({
     required EdgeInsets extent,
     int? cluster,
-    NodePlacement placement = NodePlacement.inside,
+    bool isPort = false,
   }) {
-    _nodes.add(_Vertex(
-      leftToRight
-          ? EdgeInsets.fromLTRB(
-              extent.top, extent.left, extent.bottom, extent.right)
-          : extent,
-      cluster == null ? null : _clusters[cluster],
-      placement,
-    ));
+    var room = leftToRight
+        ? EdgeInsets.fromLTRB(
+            extent.top, extent.left, extent.bottom, extent.right)
+        : extent;
+    var lift = Offset.zero;
+    if (isPort) {
+      lift = Offset(room.left - room.right, room.top - room.bottom) / 2;
+      room = EdgeInsets.symmetric(
+          horizontal: room.horizontal / 2, vertical: room.vertical / 2);
+    }
+    _nodes.add(_Vertex(room, cluster == null ? null : _clusters[cluster],
+        isPort: isPort, lift: lift));
     return _nodes.length - 1;
   }
 
@@ -186,8 +182,10 @@ class ClusterGraph {
             !identical(e.from.itemIn(level), e.to.itemIn(level)))
           e
     ];
+    bool isLoose(_Edge e) =>
+        e.from.itemIn(level) is _Cluster || e.to.itemIn(level) is _Cluster;
     for (final e in links) {
-      if (!e.sameLayer) continue;
+      if (!e.sameLayer || isLoose(e)) continue;
       final (a, atA) = place(e.from);
       final (b, atB) = place(e.to);
       if (!identical(a, b)) parent[a] = (b, atB - atA);
@@ -237,21 +235,10 @@ class ClusterGraph {
     }
 
     for (final e in links) {
-      if (e.sameLayer) continue;
-      if (e.from.itemIn(level) is _Cluster || e.to.itemIn(level) is _Cluster) {
-        loosely(e.from, e.to, e.length * scale, e.weight);
-      } else {
+      if (isLoose(e)) {
+        loosely(e.from, e.to, e.sameLayer ? 0 : e.length * scale, e.weight);
+      } else if (!e.sameLayer) {
         below(e.from, e.to, e.length * scale, e.weight);
-      }
-    }
-    // Entry and exit nodes surround the other content of their cluster.
-    for (final v in nodes) {
-      if (v.placement == NodePlacement.inside || v.cluster != level) continue;
-      for (final w in nodes) {
-        if (w.placement == v.placement) continue;
-        v.placement == NodePlacement.entry
-            ? below(v, w, scale, 0)
-            : below(w, v, scale, 0);
       }
     }
     final edges = [..._withoutCycles(index.length, wanted), ...loose];
@@ -390,7 +377,6 @@ class ClusterGraph {
                       leftToRight ? 0 : label.width + 4,
                       label.height / 2),
           _around(a, b),
-          NodePlacement.inside,
           isBend: true,
           ends: (a, b),
         )..layer = layer;
@@ -411,9 +397,7 @@ class ClusterGraph {
           above = null;
           continue;
         }
-        final filler =
-            _Vertex(EdgeInsets.zero, c, NodePlacement.inside, isBend: true)
-              ..layer = layer;
+        final filler = _Vertex(EdgeInsets.zero, c, isBend: true)..layer = layer;
         above?.link(filler, 1);
         layers[layer].add(above = filler);
       }
@@ -1025,26 +1009,21 @@ class ClusterGraph {
       ];
       final top = layers[c.first].where((v) => v.isIn(c));
       final bottom = layers[c.last].where((v) => v.isIn(c));
-      final entries = top.any(
-          (v) => identical(v.cluster, c) && v.placement == NodePlacement.entry);
-      final exits = bottom.any(
-          (v) => identical(v.cluster, c) && v.placement == NodePlacement.exit);
-      c.reachUp = entries
-          ? 0
-          : c.margin.top +
-              most([
-                ...top.where((v) => identical(v.cluster, c)).map(above),
-                for (final k in inner)
-                  if (k.first == c.first) k.reachUp
-              ]);
-      c.reachDown = exits
-          ? 0
-          : c.margin.bottom +
-              most([
-                ...bottom.where((v) => identical(v.cluster, c)).map(below),
-                for (final k in inner)
-                  if (k.last == c.last) k.reachDown
-              ]);
+      double reach(Iterable<_Vertex> edge, double margin,
+              double Function(_Vertex) extent, Iterable<double> clusters) =>
+          most([
+            for (final v in edge)
+              if (identical(v.cluster, c)) margin + extent(v),
+            for (final inner in clusters) margin + inner,
+          ]);
+      c.reachUp = reach(top, c.margin.top, above, [
+        for (final k in inner)
+          if (k.first == c.first) k.reachUp
+      ]);
+      c.reachDown = reach(bottom, c.margin.bottom, below, [
+        for (final k in inner)
+          if (k.last == c.last) k.reachDown
+      ]);
     }
     List<double> place() {
       final y = <double>[];
@@ -1124,9 +1103,14 @@ class ClusterGraph {
 
   // --------------------------------------------------------------- curves
 
-  /// Smooth way through the nodes and bends of [chain], from top to bottom.
-  List<Offset> _curveAlong(List<_Vertex> chain, List<List<_Vertex>> layers,
-      List<double> y, List<double> up, List<double> down) {
+  /// Shortest and smooth way through the nodes and bends of [chain], from top
+  /// to bottom.
+  (List<Offset>, List<Offset>) _curveAlong(
+      List<_Vertex> chain,
+      List<List<_Vertex>> layers,
+      List<double> y,
+      List<double> up,
+      List<double> down) {
     final bands = <Band>[];
     for (var i = 0; i < chain.length; i++) {
       final v = chain[i], at = y[v.layer];
@@ -1147,9 +1131,9 @@ class ClusterGraph {
         right: right,
       ));
     }
-    Offset anchor(_Vertex v) => Offset(v.x, y[v.layer]);
-    return smoothPath(
-        shortestPath(anchor(chain.first), anchor(chain.last), bands), bands);
+    Offset anchor(_Vertex v) => Offset(v.x, y[v.layer]) + v.lift;
+    final path = shortestPath(anchor(chain.first), anchor(chain.last), bands);
+    return (path, smoothPath(path, bands));
   }
 
   /// How far an edge may move to both sides where it passes [v], the one at
@@ -1233,6 +1217,38 @@ class ClusterGraph {
     return result;
   }
 
+  /// The border of a cluster whose [ports] stand on it where they are farther
+  /// out than all that is [inside]. At a corner the border of the other side
+  /// passes beside them.
+  Rect _throughPorts(
+      Rect border, Rect? inside, List<Offset> ports, double minWidth) {
+    const aside = 18.0;
+    final xs = ports.map((p) => p.dx), ys = ports.map((p) => p.dy);
+    final left = xs.reduce(math.min), right = xs.reduce(math.max);
+    final top = ys.reduce(math.min), bottom = ys.reduce(math.max);
+    final onTop = inside == null || top < inside.top;
+    final onBottom = inside == null || bottom > inside.bottom;
+    // A single row of ports has the border on one side only.
+    final oneRow = inside == null && top == bottom;
+    final newTop = onTop && !(oneRow && !leftToRight) ? top : border.top;
+    final newBottom =
+        onBottom && !(oneRow && leftToRight) ? bottom : border.bottom;
+
+    bool atCorner(double x) => ports.any((p) =>
+        p.dx == x && (onTop && p.dy == top || onBottom && p.dy == bottom));
+    var newLeft = border.left, newRight = border.right;
+    if (left < right || inside != null) {
+      if (inside == null || left < inside.left) {
+        newLeft = atCorner(left) ? left - aside : left;
+      }
+      if (inside == null || right > inside.right) {
+        newRight = atCorner(right) ? right + aside : right;
+      }
+    }
+    if (!leftToRight) newRight = math.max(newRight, newLeft + minWidth);
+    return Rect.fromLTRB(newLeft, newTop, newRight, newBottom);
+  }
+
   // --------------------------------------------------------------- result
 
   ClusterLayout _result(List<List<_Vertex>> layers, List<double> y) {
@@ -1248,7 +1264,7 @@ class ClusterGraph {
     ];
 
     final reach = down;
-    Offset anchor(_Vertex v) => Offset(v.x, y[v.layer]);
+    Offset anchor(_Vertex v) => Offset(v.x, y[v.layer]) + v.lift;
     // Edges without bends between the same nodes are spread apart.
     final parallel = <(_Vertex, _Vertex), List<_Edge>>{};
     for (final e in _edges) {
@@ -1266,12 +1282,13 @@ class ClusterGraph {
 
     final routes = <List<Offset>>[];
     final curves = <List<Offset>?>[];
+    final corners = <List<Offset>?>[];
     final labels = <Rect?>[];
     for (final e in _edges) {
       final a = anchor(e.from), b = anchor(e.to);
       final points = [a];
       Rect? label;
-      List<Offset>? curve;
+      List<Offset>? curve, corner;
       if (e.from.layer == e.to.layer) {
         final low = math.min(e.from.position, e.to.position);
         final blocked = (e.from.position - e.to.position).abs() > 1 &&
@@ -1332,7 +1349,7 @@ class ClusterGraph {
         } else {
           final down = e.from.layer < e.to.layer;
           final chain = [e.from, ...e.bends, e.to];
-          curve = _curveAlong(
+          (corner, curve) = _curveAlong(
               down ? chain : chain.reversed.toList(), layers, y, up, reach);
           if (label != null && !e.labelOnLine) {
             label = _besideCurve(label, curve);
@@ -1347,12 +1364,16 @@ class ClusterGraph {
               reached.$2 + bend.extent.right,
             );
           }
-          if (!down) curve = curve.reversed.toList();
+          if (!down) {
+            curve = curve.reversed.toList();
+            corner = corner.reversed.toList();
+          }
         }
       }
       points.add(b);
       routes.add([for (final p in points) turn(p)]);
       curves.add(curve?.map(turn).toList());
+      corners.add(corner?.map(turn).toList());
       labels.add(label == null ? null : turnRect(label));
     }
 
@@ -1361,9 +1382,38 @@ class ClusterGraph {
       for (final c in _clusters)
         c.first > c.last
             ? Rect.zero
-            : turnRect(Rect.fromLTRB(c.left, y[c.first] - c.reachUp, c.right,
-                y[c.last] + c.reachDown))
+            : Rect.fromLTRB(c.left, y[c.first] - c.reachUp, c.right,
+                y[c.last] + c.reachDown)
     ];
+    final whole = [...clusters];
+    // Inner clusters come after the outer ones.
+    for (var i = _clusters.length - 1; i >= 0; i--) {
+      final c = _clusters[i];
+      final own = _nodes.where((v) => identical(v.cluster, c));
+      final ports = [
+        for (final v in own)
+          if (v.isPort) anchor(v)
+      ];
+      if (ports.isEmpty) continue;
+      Rect? inside;
+      void add(Rect r) => inside = inside?.expandToInclude(r) ?? r;
+      for (final v in own) {
+        if (v.isPort) continue;
+        final p = anchor(v);
+        add(Rect.fromLTRB(p.dx - v.extent.left, p.dy - v.extent.top,
+            p.dx + v.extent.right, p.dy + v.extent.bottom));
+      }
+      for (var k = 0; k < _clusters.length; k++) {
+        if (identical(_clusters[k].parent, c) && clusters[k] != Rect.zero) {
+          add(clusters[k]);
+        }
+      }
+      clusters[i] = _throughPorts(clusters[i], inside, ports, c.minWidth);
+    }
+    for (var i = 0; i < clusters.length; i++) {
+      if (clusters[i] != Rect.zero) clusters[i] = turnRect(clusters[i]);
+    }
+
     Rect? bounds;
     void include(Rect r) => bounds = bounds?.expandToInclude(r) ?? r;
     for (final v in _nodes) {
@@ -1371,8 +1421,8 @@ class ClusterGraph {
       include(turnRect(Rect.fromLTRB(p.dx - v.extent.left, p.dy - v.extent.top,
           p.dx + v.extent.right, p.dy + v.extent.bottom)));
     }
-    for (final c in clusters) {
-      if (c != Rect.zero) include(c);
+    for (final c in whole) {
+      if (c != Rect.zero) include(turnRect(c));
     }
     for (final l in labels) {
       if (l != null) include(l);
@@ -1383,7 +1433,7 @@ class ClusterGraph {
       }
     }
     return ClusterLayout(
-        nodes, clusters, routes, curves, labels, bounds ?? Rect.zero);
+        nodes, clusters, routes, curves, corners, labels, bounds ?? Rect.zero);
   }
 }
 
@@ -1427,7 +1477,12 @@ class _Cells {
 class _Vertex {
   final EdgeInsets extent;
   final _Cluster? cluster;
-  final NodePlacement placement;
+
+  /// The border of its cluster may run through a port.
+  final bool isPort;
+
+  /// Distance of the anchor from the middle of the place in the layer.
+  final Offset lift;
 
   /// Stands for an edge passing the layer, not for a node.
   final bool isBend;
@@ -1447,8 +1502,11 @@ class _Vertex {
   /// Ends of the edge that bends here.
   final (_Vertex, _Vertex)? ends;
 
-  _Vertex(this.extent, this.cluster, this.placement,
-      {this.isBend = false, this.ends});
+  _Vertex(this.extent, this.cluster,
+      {this.isPort = false,
+      this.lift = Offset.zero,
+      this.isBend = false,
+      this.ends});
 
   /// Whether the edge that bends here has an end in [c].
   bool touches(_Cluster c) =>

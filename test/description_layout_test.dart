@@ -282,6 +282,79 @@ void main() {
       });
     });
 
+    group('ports', () {
+      Rect square(Scene scene, String name) {
+        final text = scene.shapes
+            .whereType<SceneText>()
+            .firstWhere((t) => t.text == name);
+        final x = text.offset.dx + 6;
+        return scene.shapes
+            .whereType<ScenePath>()
+            .map((p) => p.path.getBounds())
+            .where((r) =>
+                (r.width - 12).abs() < 0.1 && (r.height - 12).abs() < 0.1)
+            .reduce((a, b) => (a.center - Offset(x, text.offset.dy)).distance <
+                    (b.center - Offset(x, text.offset.dy)).distance
+                ? a
+                : b);
+      }
+
+      test('stand where their links put them', () {
+        final scene = _scene('component c {\nportin i\nportin j\n[x]\n}\n'
+            'x --> i\nj --> x');
+        final x = _box(scene, 'x');
+        expect(square(scene, 'j').bottom, lessThan(x.top));
+        expect(square(scene, 'i').top, greaterThan(x.bottom));
+        expect(_text(scene, 'j').dy, lessThan(square(scene, 'j').top));
+        expect(_text(scene, 'i').dy,
+            greaterThanOrEqualTo(square(scene, 'i').bottom - 0.1));
+      });
+
+      test('the border passes through the middle', () {
+        final scene = _scene(
+            'component c {\nportin i\n[x]\nportout o\n}\ni --> x\nx --> o');
+        final border = scene.shapes
+            .whereType<ScenePath>()
+            .map((p) => p.path.getBounds())
+            .reduce((a, b) => a.width * a.height > b.width * b.height ? a : b);
+        expect(border.top,
+            moreOrLessEquals(square(scene, 'i').center.dy, epsilon: 1));
+        expect(border.bottom,
+            moreOrLessEquals(square(scene, 'o').center.dy, epsilon: 1));
+      });
+    });
+
+    test('links into a package may leave their row', () {
+      final scene = _scene('package foo {\nobject baz\n}\n'
+          'package bar {\nmap A {\nb *-> baz\nc =>\n}\n}\nA::c --> foo');
+      expect(_text(scene, 'baz').dy, greaterThan(_text(scene, 'c').dy));
+    });
+
+    test('orthogonal lines enter elements from above', () {
+      final scene = _scene('skinparam linetype ortho\nclass A\nclass B\n'
+          'class M\nclass D\nA --> B\nB --> M\nM --> D\nA --> D\n'
+          'A --> M : text');
+      final d = _box(scene, 'D');
+      final long = scene.shapes
+          .whereType<ScenePath>()
+          .where((p) => p.path.getBounds().height > 150)
+          .map((p) => p.path.computeMetrics().last)
+          .reduce((x, y) => x.length > y.length ? x : y);
+      final end = long.getTangentForOffset(long.length)!.position;
+      expect(end.dx, inExclusiveRange(d.left + 2, d.right - 2));
+      expect(end.dy, lessThanOrEqualTo(d.top));
+    });
+
+    test('polylines turn beside what is in between', () {
+      final scene = _scene('skinparam linetype polyline\nclass A\nclass B\n'
+          'class M\nclass D\nA --> B\nB --> M\nM --> D\nA --> D');
+      final long = scene.shapes
+          .whereType<ScenePath>()
+          .map((p) => p.path.getBounds())
+          .reduce((x, y) => x.height > y.height ? x : y);
+      expect(long.left, greaterThan(_box(scene, 'B').right));
+    });
+
     test('an empty package with a code names its shape', () {
       final scene = _scene('class A\npackage "f name" <<Node>> as p1 {\n}');
       expect(_texts(scene), containsAll(['p1', '«Node»', 'f name']));
