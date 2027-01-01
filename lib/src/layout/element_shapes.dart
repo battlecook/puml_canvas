@@ -321,13 +321,22 @@ ElementOutline elementOutline(ElementKind kind, Rect r,
         details: Path()..addArc(cap, math.pi / 2, math.pi)
       );
     case ElementKind.stack:
+      const round = Radius.circular(2.5);
+      final left = r.left + 15, right = r.right - 15;
       return (
         outline: Path()
-          ..addRect(Rect.fromLTRB(r.left + 15, r.top, r.right - 15, r.bottom)),
+          ..moveTo(left, r.top)
+          ..lineTo(left, r.bottom - 2.5)
+          ..arcToPoint(Offset(left + 2.5, r.bottom),
+              radius: round, clockwise: false)
+          ..lineTo(right - 2.5, r.bottom)
+          ..arcToPoint(Offset(right, r.bottom - 2.5),
+              radius: round, clockwise: false)
+          ..lineTo(right, r.top),
         details: Path()
           ..moveTo(r.left, r.top)
-          ..lineTo(r.left + 15, r.top)
-          ..moveTo(r.right - 15, r.top)
+          ..lineTo(left, r.top)
+          ..moveTo(right, r.top)
           ..lineTo(r.right, r.top)
       );
     case ElementKind.storage:
@@ -362,8 +371,13 @@ ElementOutline elementOutline(ElementKind kind, Rect r,
 }
 
 Path _cloud(Rect r) {
-  // Bumps of about 14 px all the way around a slightly smaller box.
-  final inner = r.deflate(5);
+  // Uneven bumps along the sides of a smaller box, which curve outwards.
+  final inner = Rect.fromLTRB(
+    r.left + math.min(8, r.width * 0.2),
+    r.top + math.min(8, r.height * 0.2),
+    r.right - math.min(8, r.width * 0.2),
+    r.bottom - math.min(8, r.height * 0.2),
+  );
   final corners = [
     inner.topLeft,
     inner.topRight,
@@ -371,19 +385,30 @@ Path _cloud(Rect r) {
     inner.bottomLeft,
     inner.topLeft,
   ];
-  final path = Path()..moveTo(inner.left, inner.top);
+  var n = 0;
+  // The same cloud looks the same every time.
+  double uneven(double size) => math.sin(++n * 12.9898 + r.width) * size;
+  var from = inner.topLeft;
+  final path = Path()..moveTo(from.dx, from.dy);
   for (var side = 0; side < 4; side++) {
     final a = corners[side], b = corners[side + 1];
     final length = (b - a).distance;
-    final count = math.max(2, (length / 14).round());
+    final count = math.max(2, (length / 12.5).round());
     final along = (b - a) / length;
-    final outward = Offset(along.dy, -along.dx) * 7;
+    final outward = Offset(along.dy, -along.dx);
+    final bulge = count == 2 ? 6.5 : 3.0;
     for (var i = 1; i <= count; i++) {
-      final from = Offset.lerp(a, b, (i - 1) / count)!;
-      final to = Offset.lerp(a, b, i / count)!;
-      final c1 = from + (to - from) * 0.1 + outward;
-      final c2 = from + (to - from) * 0.9 + outward;
+      final t = i / count;
+      final to = i == count
+          ? b
+          : a +
+              along * (length * t + uneven(1)) +
+              outward * (4 * t * (1 - t) * bulge + uneven(1));
+      final step = to - from;
+      final up = Offset(step.dy, -step.dx) * 0.5;
+      final c1 = from + step * 0.29 + up, c2 = from + step * 0.68 + up;
       path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, to.dx, to.dy);
+      from = to;
     }
   }
   return path..close();

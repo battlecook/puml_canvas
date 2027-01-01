@@ -111,8 +111,10 @@ void main() {
     expect(y('b1'), lessThan(y('a1')));
     expect(y('c1'), lessThan(y('b1')));
     final row = _scene('left to right direction\n(x1)\n(x2)');
-    expect(_text(row, 'x1').offset.dy,
-        lessThanOrEqualTo(_text(row, 'x2').offset.dy));
+    expect(_text(row, 'x2').offset.dy, lessThan(_text(row, 'x1').offset.dy));
+    // From three on they form a grid in the order of the source.
+    final grid = _scene('left to right direction\n(x1)\n(x2)\n(x3)');
+    expect(_text(grid, 'x1').offset.dy, lessThan(_text(grid, 'x2').offset.dy));
   });
 
   test('the name of an interface takes no room but stays in the picture', () {

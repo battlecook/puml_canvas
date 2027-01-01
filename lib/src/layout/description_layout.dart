@@ -476,14 +476,10 @@ class _Drawing {
     final cluster = graph.addCluster(
       parent: parent,
       margin: EdgeInsets.fromLTRB(
-        kind == ElementKind.stack ? 26 : 16,
+        16,
         titled ? room.top + text.size.height + room.below : 16 + extra,
         switch (kind) {
-          ElementKind.stack ||
-          ElementKind.node ||
-          ElementKind.action ||
-          ElementKind.queue =>
-            26,
+          ElementKind.node || ElementKind.action || ElementKind.queue => 26,
           _ => 16,
         },
         kind == ElementKind.node ? 20 : 16,
@@ -491,8 +487,8 @@ class _Drawing {
       minWidth: text.size.width +
           switch (kind) {
             ElementKind.component || ElementKind.artifact => 50,
-            ElementKind.stack || ElementKind.node => 40,
-            ElementKind.hexagon => 15,
+            ElementKind.node => 40,
+            ElementKind.stack || ElementKind.hexagon => 15,
             _ => 22,
           },
     );
@@ -543,6 +539,7 @@ class _Drawing {
             _placement(e.kind) == NodePlacement.inside)
           _items[e.id]!.node!
     ];
+    if (loose.length < 3) return;
     graph.keepTogether(loose);
     final columns = math.sqrt(loose.length).ceil();
     for (var i = 0; i + columns < loose.length; i++) {

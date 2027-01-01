@@ -184,4 +184,22 @@ void main() {
           const Color(0xFF0000FF));
     });
   });
+
+  group('room for arrows', () {
+    double gap(Scene scene, String above, String below) =>
+        _box(scene, below).top - _box(scene, above).bottom;
+
+    test('is less where no other branch stands beside', () {
+      expect(gap(_draw(':a;\n:b;'), 'a', 'b'), moreOrLessEquals(20));
+      final even = _draw('fork\n:a;\nfork again\n:b;\n:c;\n:d;\nend fork');
+      expect(gap(even, 'b', 'c'), moreOrLessEquals(20));
+    });
+
+    test('stays where one does', () {
+      final scene =
+          _draw('fork\n:a;\n:a2;\nfork again\n:b;\n:c;\n:d;\nend fork');
+      expect(gap(scene, 'b', 'c'), moreOrLessEquals(35, epsilon: 1));
+      expect(_box(scene, 'a').top, greaterThan(_box(scene, 'b').bottom - 1));
+    });
+  });
 }

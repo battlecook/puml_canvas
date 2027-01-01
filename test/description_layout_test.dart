@@ -191,6 +191,29 @@ void main() {
       expect(_text(scene, 'A').dx, lessThan(_text(scene, 'X').dx));
     });
 
+    test('the last element of a package comes first', () {
+      final scene = _scene('package p {\nA --> B\nC --> D\n}');
+      expect(_text(scene, 'C').dx, lessThan(_text(scene, 'A').dx));
+      final grid = _scene('package p {\nclass A\nclass B\nclass C\n}');
+      expect(_text(grid, 'A').dx, lessThan(_text(grid, 'B').dx));
+    });
+
+    test('a long link may pass through a package', () {
+      final scene = _scene('package p {\nA --> B\nB --> C\nA --> C\n}\n'
+          'X --> A\nX --> C\nA --> Y\nC --> Y');
+      expect(_texts(scene), containsAll(['A', 'B', 'C', 'X', 'Y']));
+    });
+
+    test('the box of a stack is narrower than its top', () {
+      final scene = _scene('stack s {\nrectangle r\n}');
+      final box = _box(scene, 'r');
+      final wide = scene.shapes
+          .whereType<ScenePath>()
+          .map((p) => p.path.getBounds().width)
+          .reduce(math.max);
+      expect(wide, greaterThan(box.width + 20));
+    });
+
     test('an empty package shows its code and its name', () {
       final body = 'package "long name" as p {\n}';
       final parts = _scene('rectangle r\n$body');

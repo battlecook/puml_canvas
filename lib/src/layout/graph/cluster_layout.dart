@@ -379,36 +379,46 @@ class ClusterGraph {
     final order = List.generate(layers.length, (_) => <_Vertex>[]);
     final part = <_Vertex, int>{};
     var parts = 0;
+    final groups = {
+      for (final nodes in _together)
+        for (final v in nodes) v: nodes
+    };
+    // To the right, the content of clusters keeps the order of the source.
+    final inClusters =
+        leftToRight ? const <_Cluster, List<_Vertex>>{} : _contentOrder(groups);
     void visit(_Vertex start) {
       if (seen.contains(start)) return;
       parts++;
       final stack = [start];
       while (stack.isNotEmpty) {
-        final v = stack.removeLast();
-        if (!seen.add(v)) continue;
-        order[v.layer].add(v);
-        part[v] = parts;
-        stack
-          ..addAll(v.above.map((l) => l.$1).toList().reversed)
-          ..addAll(v.below.map((l) => l.$1).toList().reversed)
-          ..addAll(v.besides.reversed);
+        final next = stack.removeLast();
+        if (seen.contains(next)) continue;
+        final inside = next.isBend ? null : inClusters[next.outermost];
+        for (final v in inside ?? [next]) {
+          if (!seen.add(v)) continue;
+          order[v.layer].add(v);
+          part[v] = parts;
+          stack
+            ..addAll(v.above.map((l) => l.$1).toList().reversed)
+            ..addAll(v.below.map((l) => l.$1).toList().reversed)
+            ..addAll(v.besides.reversed);
+        }
       }
     }
 
-    final groups = {
-      for (final nodes in _together)
-        for (final v in nodes) v: nodes
-    };
     _leading.forEach(visit);
-    for (final layer in layers) {
-      // What is in no cluster comes before the clusters.
-      for (final inside in [false, true]) {
-        for (final v in layer) {
-          if ((v.cluster != null) != inside) continue;
-          if (!seen.contains(v)) groups[v]?.forEach(visit);
-          visit(v);
-        }
-      }
+    // What is in no cluster comes before the clusters.
+    final all = [
+      ..._nodes.where((v) => v.cluster == null),
+      ..._nodes.where((v) => v.cluster != null),
+      for (final layer in layers) ...layer.where((v) => v.isBend),
+    ];
+    final tops = _topsOfParts(all);
+    for (final v in all) {
+      if (seen.contains(v)) continue;
+      groups[v]?.forEach(visit);
+      visit(tops[v]!);
+      visit(v);
     }
     if (leftToRight) _reverseParts(order, part);
     for (var i = 0; i < layers.length; i++) {
@@ -434,6 +444,33 @@ class ClusterGraph {
       for (final l in layers) [...l]
     ];
     var bestCrossings = _crossings(layers);
+    if (bestCrossings > 0 && inClusters.isNotEmpty) {
+      // Clusters keep their place when moving their content is enough.
+      final fixed = [...constraints];
+      for (final layer in layers) {
+        final items = {for (final v in layer) v.itemIn(null)}.toList();
+        for (var i = 1; i < items.length; i++) {
+          fixed.add((items[i - 1], items[i]));
+        }
+      }
+      for (var pass = 0; pass < 4 && bestCrossings > 0; pass++) {
+        final down = pass.isEven;
+        for (var k = 1; k < layers.length; k++) {
+          _sortByNeighbours(
+              layers[down ? k : layers.length - 1 - k], down, fixed);
+        }
+        settle();
+        if (_crossings(layers) > 0) continue;
+        bestCrossings = 0;
+        best = [
+          for (final l in layers) [...l]
+        ];
+      }
+      for (var i = 0; i < layers.length; i++) {
+        layers[i].setAll(0, best[i]);
+        _number(layers[i]);
+      }
+    }
     for (var pass = 0; pass < 16 && bestCrossings > 0; pass++) {
       final down = pass.isEven;
       for (var k = 1; k < layers.length; k++) {
@@ -454,6 +491,91 @@ class ClusterGraph {
       layers[i].setAll(0, best[i]);
       _number(layers[i]);
     }
+  }
+
+  /// For every vertex the first one of its connected part with nothing above.
+  static Map<_Vertex, _Vertex> _topsOfParts(List<_Vertex> all) {
+    final members = <_Cluster, List<_Vertex>>{};
+    for (final v in all) {
+      if (v.outermost case final c?) (members[c] ??= []).add(v);
+    }
+    final place = {for (var i = 0; i < all.length; i++) all[i]: i};
+    final tops = <_Vertex, _Vertex>{};
+    for (final start in all) {
+      if (tops.containsKey(start)) continue;
+      final found = <_Vertex>{};
+      final stack = [start];
+      while (stack.isNotEmpty) {
+        final v = stack.removeLast();
+        if (!found.add(v)) continue;
+        stack
+          ..addAll(v.above.map((l) => l.$1))
+          ..addAll(v.below.map((l) => l.$1))
+          ..addAll(v.besides)
+          ..addAll(members.remove(v.outermost) ?? const []);
+      }
+      var top = start;
+      for (final v in found) {
+        if (v.above.isNotEmpty) continue;
+        if (top.above.isNotEmpty || place[v]! < place[top]!) top = v;
+      }
+      for (final v in found) {
+        tops[v] = top;
+      }
+    }
+    return tops;
+  }
+
+  /// First order of everything inside the outermost clusters. As in Graphviz
+  /// the last element comes first, followed by what is linked below it, and
+  /// the last one of the inner clusters after all elements.
+  Map<_Cluster, List<_Vertex>> _contentOrder(
+      Map<_Vertex, List<_Vertex>> groups) {
+    final own = <_Cluster, List<_Vertex>>{};
+    final inner = <_Cluster, List<_Cluster>>{};
+    for (final c in _clusters) {
+      if (c.parent case final parent?) (inner[parent] ??= []).add(c);
+    }
+    for (final v in _nodes) {
+      if (v.cluster case final c?) (own[c] ??= []).add(v);
+    }
+    final found = <_Vertex>{};
+    List<_Vertex> contentOf(_Cluster c) {
+      final result = <_Vertex>[];
+      late final void Function(_Vertex) visit;
+      visit = (start) {
+        final stack = [start];
+        while (stack.isNotEmpty) {
+          final v = stack.removeLast();
+          if (!identical(v.cluster, c) || !found.add(v)) continue;
+          result.add(v);
+          stack
+            ..addAll(v.below.map((l) => l.$1).toList().reversed)
+            ..addAll(v.besides.reversed);
+        }
+      };
+      final mine = own[c] ?? const <_Vertex>[];
+      bool starts(_Vertex v) =>
+          v.above.every((l) => !identical(l.$1.cluster, c));
+      for (final v in mine.reversed) {
+        final group = groups[v];
+        if (group == null) {
+          if (starts(v)) visit(v);
+        } else if (identical(group.first, v)) {
+          group.forEach(visit);
+        }
+      }
+      mine.reversed.forEach(visit);
+      for (final k in (inner[c] ?? const <_Cluster>[]).reversed) {
+        result.addAll(contentOf(k));
+      }
+      return result;
+    }
+
+    return {
+      for (final c in _clusters)
+        if (c.parent == null) c: contentOf(c)
+    };
   }
 
   /// Unconnected [part]s stack upwards when the layers run to the right. A
@@ -1085,6 +1207,14 @@ class _Vertex {
   final besides = <_Vertex>[];
 
   _Vertex(this.extent, this.cluster, this.placement, {this.isBend = false});
+
+  _Cluster? get outermost {
+    var c = cluster;
+    while (c?.parent != null) {
+      c = c!.parent;
+    }
+    return c;
+  }
 
   bool isIn(_Cluster? c) {
     if (c == null) return true;
