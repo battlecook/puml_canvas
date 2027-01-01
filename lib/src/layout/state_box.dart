@@ -70,6 +70,7 @@ extension on _Drawing {
         ],
         leftToRight: diagram.leftToRight,
         unlinkedInRow: diagram.unlinkedInRow,
+        hideStereotypes: diagram.hideStereotypes,
         sprites: diagram.sprites,
         style: diagram.style,
         skinparams: diagram.skinparams,

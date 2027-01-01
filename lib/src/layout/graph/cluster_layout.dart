@@ -48,6 +48,7 @@ class ClusterGraph {
   final _nodes = <_Vertex>[];
   final _clusters = <_Cluster>[];
   final _edges = <_Edge>[];
+  final _together = <List<_Vertex>>[];
 
   ClusterGraph({
     this.nodeGap = 18,
@@ -90,6 +91,10 @@ class ClusterGraph {
     ));
     return _nodes.length - 1;
   }
+
+  /// Keeps the order of unconnected [nodes]; see [_orderLayers].
+  void keepTogether(List<int> nodes) =>
+      _together.add([for (final n in nodes) _nodes[n]]);
 
   /// Adds an edge that spans at least [length] layers.
   int addEdge(
@@ -361,12 +366,17 @@ class ClusterGraph {
     // Start in reading order, one connected part after the other.
     final seen = <_Vertex>{};
     final order = List.generate(layers.length, (_) => <_Vertex>[]);
+    final part = <_Vertex, int>{};
+    var parts = 0;
     void visit(_Vertex start) {
+      if (seen.contains(start)) return;
+      parts++;
       final stack = [start];
       while (stack.isNotEmpty) {
         final v = stack.removeLast();
         if (!seen.add(v)) continue;
         order[v.layer].add(v);
+        part[v] = parts;
         stack
           ..addAll(v.above.map((l) => l.$1).toList().reversed)
           ..addAll(v.below.map((l) => l.$1).toList().reversed)
@@ -377,6 +387,7 @@ class ClusterGraph {
     for (final layer in layers) {
       layer.forEach(visit);
     }
+    if (leftToRight) _reverseParts(order, part);
     for (var i = 0; i < layers.length; i++) {
       layers[i].setAll(0, order[i]);
     }
@@ -419,6 +430,52 @@ class ClusterGraph {
     for (var i = 0; i < layers.length; i++) {
       layers[i].setAll(0, best[i]);
       _number(layers[i]);
+    }
+  }
+
+  /// Unconnected [part]s stack upwards when the layers run to the right. A
+  /// cluster belongs to one part with everything linked to its content.
+  void _reverseParts(List<List<_Vertex>> order, Map<_Vertex, int> part) {
+    final parent = <int, int>{};
+    int find(int p) {
+      while (parent[p] != null) {
+        p = parent[p]!;
+      }
+      return p;
+    }
+
+    void join(int a, int b) {
+      a = find(a);
+      b = find(b);
+      if (a != b) parent[math.max(a, b)] = math.min(a, b);
+    }
+
+    final firstIn = <_Cluster, int>{};
+    for (final v in _nodes) {
+      var top = v.cluster;
+      if (top == null) continue;
+      while (top!.parent != null) {
+        top = top.parent;
+      }
+      join(firstIn.putIfAbsent(top, () => part[v]!), part[v]!);
+    }
+    for (final nodes in _together) {
+      for (final v in nodes.skip(1)) {
+        join(part[nodes.first]!, part[v]!);
+      }
+    }
+    // Parts without clusters count as the first ones.
+    final clustered = {for (final p in firstIn.values) find(p)};
+    int rank(int p) => clustered.contains(p) ? p + part.length : p;
+    for (final layer in order) {
+      final groups = <int, List<_Vertex>>{};
+      for (final v in layer) {
+        (groups[find(part[v]!)] ??= []).add(v);
+      }
+      final keys = groups.keys.toList()..sort((a, b) => rank(b) - rank(a));
+      layer
+        ..clear()
+        ..addAll([for (final k in keys) ...groups[k]!]);
     }
   }
 
@@ -671,7 +728,10 @@ class ClusterGraph {
       for (var i = 0; i < layer.length; i++) {
         final v = layer[i], x = index[v]!;
         if (v.cluster case final c?) {
-          apart(index[c]!, x, c.margin.left + v.extent.left);
+          // A label above a line may come closer to the title.
+          final near = leftToRight && v.isBend ? 8 : 0;
+          apart(
+              index[c]!, x, math.max(0, c.margin.left - near) + v.extent.left);
           apart(x, right[c]!, c.margin.right + v.extent.right);
         }
         if (i + 1 == layer.length) continue;

@@ -95,7 +95,8 @@ extension on _Drawing {
     }
     return TextBlock([
       if (c.showStereotypes)
-        for (final s in e.stereotypes) ('«$s»', small),
+        if (!diagram.hideStereotypes)
+          for (final s in e.stereotypes) ('«$s»', small),
       (e.label, font),
     ], measurer);
   }

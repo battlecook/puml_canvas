@@ -95,10 +95,20 @@ bool hasTab(ElementKind kind) =>
 /// Draws an element into [r]. [tab] is the size of the title of containers
 /// with a tab, null for childless elements.
 ElementOutline elementOutline(ElementKind kind, Rect r,
-    {Size? tab, bool container = false, double radius = 2.5}) {
+    {Size? tab, bool container = false, double radius = 2.5, double cut = 0}) {
   Path polygon(List<Offset> points) => Path()..addPolygon(points, true);
-  final rounded = Path()
-    ..addRRect(RRect.fromRectAndRadius(r, Radius.circular(radius)));
+  final rounded = cut > 0
+      ? polygon([
+          Offset(r.left + cut, r.top),
+          Offset(r.right - cut, r.top),
+          Offset(r.right, r.top + cut),
+          Offset(r.right, r.bottom - cut),
+          Offset(r.right - cut, r.bottom),
+          Offset(r.left + cut, r.bottom),
+          Offset(r.left, r.bottom - cut),
+          Offset(r.left, r.top + cut),
+        ])
+      : (Path()..addRRect(RRect.fromRectAndRadius(r, Radius.circular(radius))));
 
   switch (kind) {
     case ElementKind.action:

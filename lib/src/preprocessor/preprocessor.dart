@@ -152,9 +152,7 @@ class Preprocessor implements ExpressionScope {
       if (open != null) out.writeln('@end${open[1]}');
     }
     final result = out.toString();
-    if (source.isNotEmpty &&
-        !source.endsWith('\n') &&
-        result.endsWith('\n')) {
+    if (source.isNotEmpty && !source.endsWith('\n') && result.endsWith('\n')) {
       return result.substring(0, result.length - 1);
     }
     return result;
@@ -200,9 +198,8 @@ class Preprocessor implements ExpressionScope {
         }
         continue;
       }
-      final m = trimmed.startsWith('!!')
-          ? null
-          : _directiveRe.firstMatch(trimmed);
+      final m =
+          trimmed.startsWith('!!') ? null : _directiveRe.firstMatch(trimmed);
       if (m == null) {
         body.add(_Text(raw, n));
         continue;
@@ -480,9 +477,7 @@ class Preprocessor implements ExpressionScope {
     if (_includeStack.contains(path)) {
       throw PreprocessorException('circular include of "$path"', d.line);
     }
-    if (subId == null &&
-        d.name == 'include_once' &&
-        _included.contains(path)) {
+    if (subId == null && d.name == 'include_once' && _included.contains(path)) {
       return;
     }
     final content = _load(path, d);
@@ -493,9 +488,8 @@ class Preprocessor implements ExpressionScope {
       _run(_parse(content, path), inner);
       if (subId == null) {
         // Included diagrams contribute their body only.
-        out.write(inner
-            .toString()
-            .replaceAll(RegExp(r'^\s*@(start|end)\w+.*\n', multiLine: true), ''));
+        out.write(inner.toString().replaceAll(
+            RegExp(r'^\s*@(start|end)\w+.*\n', multiLine: true), ''));
       } else {
         final sub = _subs[subId];
         if (sub == null) {
@@ -686,7 +680,7 @@ class Preprocessor implements ExpressionScope {
       for (final part in parts) {
         final key = RegExp(r'^(\$\w+)\s*=(?!=)\s*(.*)$').firstMatch(part);
         Object value(String s) =>
-            callables.first.unquoted ? _expand(s) : _argument(s);
+            callables.first.unquoted ? _unquote(_expand(s)) : _argument(s);
         if (key != null) {
           named[key[1]!] = value(key[2]!);
         } else {

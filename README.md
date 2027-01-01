@@ -378,6 +378,7 @@ a `DescriptionDiagram`.
 | Filters              | `hide`, `remove`, `restore` with names, `$tags`, `<<stereotypes>>`, `@unlinked` |
 | Data                 | `json J { ... }`                                    |
 | Direction            | `left to right direction`                           |
+| Sprites              | `sprite $s [16x16/16] { ... }`, `<$s*2,color=red>` in texts, `<<$s>>`; `archimate/business-process` and the other ArchiMate symbols are built in |
 
 Elements are placed in layers like Graphviz does, with containers kept
 apart, so the arrangement is close to PlantUML's but not always the same.
@@ -793,7 +794,8 @@ PlantUML's `%builtin()` functions. `%date()` names months in English, and
 `$variables` and calls are expanded everywhere; `!define` macros are left
 alone inside double quotes.
 
-`!include <archimate/Archimate>` is built in. Other `<library/...>` includes
+`!include <archimate/Archimate>` is built in, with element, group,
+junction and relation macros. Other `<library/...>` includes
 are passed to the `FileLoader` with their angle brackets.
 
 `!include` resolves paths through a pluggable `FileLoader`:

@@ -10,6 +10,7 @@ import 'element_shapes.dart';
 import 'graph/cluster_layout.dart';
 import 'layout.dart';
 import 'scene.dart';
+import 'sprites.dart';
 import 'text_block.dart';
 import 'text_measurer.dart';
 
@@ -299,7 +300,28 @@ class _Drawing {
     final edges = _addLinks(graph);
     final placed = graph.layout();
 
-    final origin = Offset(margin.left, margin.top) - placed.bounds.topLeft;
+    var bounds = placed.bounds;
+    for (final item in _items.values) {
+      final kind = _kindOf(item.element);
+      if (item.node == null ||
+          item.cluster != null ||
+          item.text.lines.isEmpty ||
+          kind != ElementKind.circle && kind != ElementKind.interface) {
+        continue;
+      }
+      item.rect = placed.nodes[item.node!] - item.anchor & item.size;
+      final (above, below) = _labelsAround(item);
+      for (final r in [above, below]) {
+        if (r.isEmpty) continue;
+        bounds = Rect.fromLTRB(
+          math.min(bounds.left, r.left + margin.left),
+          math.min(bounds.top, r.top + margin.top),
+          math.max(bounds.right, r.right + 6 - margin.right),
+          math.max(bounds.bottom, r.bottom + 6 - margin.bottom),
+        );
+      }
+    }
+    final origin = Offset(margin.left, margin.top) - bounds.topLeft;
     for (final item in _items.values) {
       if (item.node != null) item.point = placed.nodes[item.node!] + origin;
       item.rect = item.cluster != null
@@ -326,14 +348,15 @@ class _Drawing {
     for (final item in _items.values) {
       if (item.element.kind == ElementKind.note) _drawNote(item);
     }
-    return Scene(size: margin.inflateSize(placed.bounds.size), shapes: _shapes);
+    return Scene(size: margin.inflateSize(bounds.size), shapes: _shapes);
   }
 
   // ------------------------------------------------------------ measuring
 
   TextStyle _font(DescriptionElement e, {bool inline = true}) {
     final base = theme.font(
-      e.kind == ElementKind.note || e.kind == ElementKind.activity
+      theme.any(['defaultfontsize']) == null &&
+              (e.kind == ElementKind.note || e.kind == ElementKind.activity)
           ? _baseFont.copyWith(fontSize: e.kind == ElementKind.note ? 13 : 12)
           : _baseFont,
       color: theme.of(e.kind, e.stereotypes, 'fontcolor'),
@@ -352,10 +375,12 @@ class _Drawing {
 
   /// A sprite takes the place of the stereotypes; those of states select a
   /// shape or a style.
-  List<String> _shownStereotypes(DescriptionElement e) =>
-      e.sprite != null || diagram.unlinkedInRow || e.kind == ElementKind.state
-          ? const []
-          : e.stereotypes;
+  List<String> _shownStereotypes(DescriptionElement e) => e.sprite != null ||
+          diagram.hideStereotypes ||
+          diagram.unlinkedInRow ||
+          e.kind == ElementKind.state
+      ? const []
+      : e.stereotypes;
 
   TextBlock _text(DescriptionElement e) {
     final font = _font(e);
@@ -495,6 +520,7 @@ class _Drawing {
             _placement(e.kind) == NodePlacement.inside)
           _items[e.id]!.node!
     ];
+    graph.keepTogether(loose);
     final columns = math.sqrt(loose.length).ceil();
     for (var i = 0; i + columns < loose.length; i++) {
       graph.addEdge(loose[i], loose[i + columns]);
@@ -519,21 +545,24 @@ class _Drawing {
       final size = Size(width, title.size.height + 4 + table.size.height);
       return _Item(e, title, size, size.center(Offset.zero));
     }
-    final text = _text(e);
+    var text = _text(e);
+    final least = _minWidth(e);
+    if (text.size.width < least &&
+        !isIcon(kind) &&
+        kind != ElementKind.usecase) {
+      text = TextBlock.raw(text.lines, Size(least, text.size.height));
+    }
     if (kind == ElementKind.note) {
       final size =
           const EdgeInsets.fromLTRB(6, 5, 15, 5).inflateSize(text.size);
       return _Item(e, text, size, size.center(Offset.zero));
     }
-    final sprite = diagram.sprites[e.sprite];
-    final spriteSize = sprite == null || sprite.rows.isEmpty
-        ? Size.zero
-        : Size(
-            sprite.rows.first.length.toDouble(), sprite.rows.length.toDouble());
+    final sprite = findSprite(e.sprite, diagram.sprites);
+    final picture = sprite == null ? Size.zero : spriteSize(sprite);
     if (isIcon(kind)) return _measureIcon(e, kind, text);
 
-    final content = Size(math.max(text.size.width, spriteSize.width),
-        text.size.height + spriteSize.height);
+    final content = Size(math.max(text.size.width, picture.width),
+        text.size.height + picture.height);
     if (kind == ElementKind.usecase) {
       // Smallest ellipse of the text's proportions around the text.
       final ratio =
@@ -603,11 +632,33 @@ class _Drawing {
               ? EdgeInsets.fromLTRB(up ? 6 : 30, near, up ? 30 : 6, 6)
               : EdgeInsets.fromLTRB(half, up ? near : 6, half, up ? 26 : near),
         );
+      case ElementKind.circle || ElementKind.interface:
+        // The label takes no room and may cover what is around.
+        final size = Size(icon.width, icon.height + (e.label.isEmpty ? 0 : 6));
+        return _Item(e, text, size, size.center(Offset.zero));
       default:
         final width = math.max(icon.width, text.size.width);
         final size = Size(width, icon.height + 6 + text.size.height);
         return _Item(e, text, size, Offset(width / 2, icon.height / 2));
     }
+  }
+
+  /// Places of the stereotypes and the name of an interface.
+  (Rect, Rect) _labelsAround(_Item item) {
+    final lines = item.text.lines;
+    final n = _shownStereotypes(item.element).length;
+    Rect block(Iterable<TextLine> part, double edge, bool up) {
+      final width = part.fold(0.0, (w, l) => math.max(w, l.size.width));
+      final height = part.fold(0.0, (h, l) => h + l.size.height);
+      return Rect.fromLTWH(item.rect.center.dx - width / 2,
+          up ? edge - height : edge, width, height);
+    }
+
+    final icon = _iconSize(_kindOf(item.element));
+    return (
+      block(lines.take(n), item.rect.top - 8, true),
+      block(lines.skip(n), item.rect.top + icon.height + 8, false)
+    );
   }
 
   double _stereotypeHeight(DescriptionElement e, TextBlock text) => text.lines
@@ -680,8 +731,13 @@ class _Drawing {
         )
       ], measurer);
 
-  TextBlock _linkNote(DescriptionLink link) =>
-      TextBlock([(link.note!, _baseFont.copyWith(fontSize: 13))], measurer);
+  TextBlock _linkNote(DescriptionLink link) => TextBlock([
+        (
+          link.note!,
+          _baseFont.copyWith(
+              fontSize: theme.any(['defaultfontsize']) == null ? 13 : null)
+        )
+      ], measurer);
 
   /// Room for the icon and the reading arrow in front of a label.
   static double _labelIndent(DescriptionLink link) =>
@@ -1161,6 +1217,17 @@ class _Drawing {
     return (double.tryParse(raw ?? '') ?? 5) / 2;
   }
 
+  /// Length cut off the corners.
+  double _cut(DescriptionElement e) =>
+      double.tryParse(
+          theme.of(e.kind, e.stereotypes, 'diagonalcorner') ?? '') ??
+      0;
+
+  /// Least room for the label of an element.
+  double _minWidth(DescriptionElement e) =>
+      double.tryParse(theme.of(e.kind, e.stereotypes, 'minimumwidth') ?? '') ??
+      0;
+
   void _paint(ElementOutline o, ShapeInk ink, {bool filledDetails = false}) {
     _shapes.add(ScenePath(
       path: o.outline,
@@ -1192,7 +1259,10 @@ class _Drawing {
     }
     _paint(
         elementOutline(kind, r,
-            container: true, tab: item.text.size, radius: _radius(e)),
+            container: true,
+            tab: item.text.size,
+            radius: _radius(e),
+            cut: _cut(e)),
         ink);
     final x = hasTab(kind)
         ? r.left + 4
@@ -1227,6 +1297,7 @@ class _Drawing {
     }
     final o = elementOutline(kind, r,
         radius: _radius(e),
+        cut: _cut(e),
         tab: kind == ElementKind.package
             ? text.size + const Offset(6, 0)
             : null);
@@ -1262,18 +1333,23 @@ class _Drawing {
     var origin = kind == ElementKind.usecase
         ? r.center - text.size.center(Offset.zero)
         : r.topLeft + _insets(kind).topLeft;
-    if (diagram.sprites[e.sprite] case final sprite?) {
-      final at = kind == ElementKind.usecase
-          ? Offset(r.center.dx, origin.dy)
-          : Offset(r.left + r.width / 2, origin.dy);
-      _drawSprite(sprite, at, ink.stroke);
-      origin = origin.translate(0, sprite.rows.length.toDouble());
+    if (findSprite(e.sprite, diagram.sprites) case final sprite?) {
+      final size = spriteSize(sprite);
+      final right =
+          theme.any(['stereotypealignment'])?.toLowerCase() == 'right';
+      final x = right && kind != ElementKind.usecase
+          ? r.right - _insets(kind).right - size.width
+          : r.center.dx - size.width / 2;
+      drawSprite(_shapes, sprite, Offset(x, origin.dy),
+          _font(e).color ?? const Color(0xFF000000));
+      origin = origin.translate(0, size.height);
     }
     // Labels sit left in their box, except below a stereotype.
     text.paint(
       _shapes,
       origin,
       centered: _shownStereotypes(e).isNotEmpty ||
+          _minWidth(e) > 0 ||
           kind == ElementKind.usecase ||
           kind == ElementKind.storage,
       span: kind == ElementKind.usecase ? null : (r.left, r.right),
@@ -1351,6 +1427,19 @@ class _Drawing {
             fill: _Theme.color(theme.any(['stateendcolor'])) ?? _dark,
           ));
         }
+      case ElementKind.circle || ElementKind.interface:
+        final circle = (r.topLeft & icon);
+        item.outline = [
+          if (e.label.isEmpty) Path()..addOval(circle) else Path()..addRect(r)
+        ];
+        if (e.hidden) return;
+        _paint(iconOutline(kind, circle, ''), ink);
+        final (above, below) = _labelsAround(item);
+        final n = _shownStereotypes(e).length;
+        TextBlock.raw(text.lines.take(n).toList(), above.size)
+            .paint(_shapes, above.topLeft, centered: true);
+        TextBlock.raw(text.lines.skip(n).toList(), below.size)
+            .paint(_shapes, below.topLeft, centered: true);
       default:
         final label = Offset(
             r.center.dx - text.size.width / 2, r.bottom - text.size.height);
@@ -1363,25 +1452,6 @@ class _Drawing {
             filledDetails: kind == ElementKind.control);
         text.paint(_shapes, label, centered: true);
     }
-  }
-
-  void _drawSprite(Sprite sprite, Offset topCenter, Color color) {
-    if (sprite.rows.isEmpty) return;
-    final left = topCenter.dx - sprite.rows.first.length / 2;
-    final byLevel = <double, Path>{};
-    for (var y = 0; y < sprite.rows.length; y++) {
-      final row = sprite.rows[y];
-      for (var x = 0; x < row.length; x++) {
-        if (row[x] <= 0) continue;
-        (byLevel[row[x]] ??= Path())
-            .addRect(Rect.fromLTWH(left + x, topCenter.dy + y, 1, 1));
-      }
-    }
-    byLevel.forEach((level, path) => _shapes.add(ScenePath(
-          path: path,
-          fill: color.withValues(alpha: level),
-          stroke: _clear,
-        )));
   }
 
   void _drawData(_Item item, ShapeInk ink) {

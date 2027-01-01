@@ -22,6 +22,9 @@ class DiagramDecorations {
   /// `scale 2`, `scale 350 width`: factor, or size to scale to.
   final Scale? scale;
 
+  /// Pictures for `<$name>` in texts.
+  final Map<String, Sprite> sprites;
+
   const DiagramDecorations({
     this.title,
     this.caption,
@@ -31,6 +34,7 @@ class DiagramDecorations {
     this.skin = const SkinParams(),
     this.mainframe,
     this.scale,
+    this.sprites = const {},
   });
 }
 
@@ -1036,7 +1040,10 @@ class DescriptionLink {
 /// A `sprite` drawn as rows of grey levels from 0 (clear) to 1 (dark).
 class Sprite {
   final List<List<double>> rows;
-  const Sprite(this.rows);
+
+  /// Name of a built-in picture instead, such as `archimate/process`.
+  final String? icon;
+  const Sprite(this.rows, {this.icon});
 }
 
 /// Class, object, state, component, deployment, use case and legacy activity
@@ -1048,6 +1055,9 @@ class DescriptionDiagram extends Diagram {
 
   /// Elements without links form one row instead of a grid.
   final bool unlinkedInRow;
+
+  /// `hide stereotype`.
+  final bool hideStereotypes;
   final Map<String, Sprite> sprites;
   final StyleSheet? style;
 
@@ -1061,6 +1071,7 @@ class DescriptionDiagram extends Diagram {
     this.links = const [],
     this.leftToRight = false,
     this.unlinkedInRow = false,
+    this.hideStereotypes = false,
     this.sprites = const {},
     this.style,
     this.skinparams = const {},

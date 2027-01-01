@@ -10,6 +10,7 @@ import 'regex_layout.dart';
 import 'salt_layout.dart';
 import 'scene.dart';
 import 'sequence_layout.dart';
+import 'sprites.dart';
 import 'text_measurer.dart';
 import 'timing_layout.dart';
 import 'wbs_layout.dart';
@@ -23,6 +24,8 @@ class AutoLayout implements DiagramLayout {
 
   @override
   Scene layout(Diagram diagram, TextMeasurer measurer) {
+    final sprites = diagram.decorations.sprites;
+    if (sprites.isNotEmpty) measurer = SpriteMeasurer(measurer, sprites);
     final scene = switch (diagram) {
       SequenceDiagram() => const SequenceLayout().layout(diagram, measurer),
       ActivityDiagram() => const ActivityLayout().layout(diagram, measurer),

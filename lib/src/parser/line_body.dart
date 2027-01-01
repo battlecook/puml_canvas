@@ -4,6 +4,7 @@ import 'package:flutter/painting.dart';
 
 import '../ast/diagram.dart';
 import '../text/colors.dart' as text_colors;
+import '../text/sprite_codec.dart';
 import '../text/style_block.dart';
 import 'parser.dart' show ParserException;
 
@@ -29,6 +30,7 @@ abstract class LineBodyParser {
   Legend? legend;
   String? mainframe;
   Scale? scale;
+  final sprites = <String, Sprite>{};
 
   ParserException error(String message) {
     if (lines.isEmpty) return ParserException(message, 0, 0);
@@ -74,7 +76,7 @@ abstract class LineBodyParser {
       mainframe = m[1]!.trim();
       return true;
     }
-    if (_readScale(s)) return true;
+    if (_readScale(s) || _readSprite(s)) return true;
     m = _re(r'skinparam\s+((?:<<.*?>>|\S)+?)?\s*\{\s*$').firstMatch(s);
     if (m != null) {
       final prefix = [m[1] ?? ''];
@@ -115,6 +117,37 @@ abstract class LineBodyParser {
       'height' => Scale(height: a, max: max),
       _ => Scale(factor: a, max: max),
     };
+    return true;
+  }
+
+  static final _sprite = _re(
+      r'sprite\s+\$?([\w/-]+)\s*(?:\[(\d+)x(\d+)(?:/(\d+)(z)?)?\])?\s*(.*)$');
+
+  /// `sprite $name { rows }`, `sprite $name [48x48/16z] data` or
+  /// `sprite $name jar:archimate/process`.
+  bool _readSprite(String s) {
+    final m = _sprite.firstMatch(s);
+    if (m == null) return false;
+    final rest = m[6]!.trim();
+    if (rest.startsWith('jar:')) {
+      sprites[m[1]!] = Sprite(const [], icon: rest.substring(4));
+      return true;
+    }
+    final block = rest == '{';
+    final levels = int.tryParse(m[4] ?? '') ?? 16;
+    // Vector and external pictures are not read.
+    if (!block && m[5] == null || !const {4, 8, 16}.contains(levels)) {
+      if (block) readBlock(RegExp(r'^\}$'));
+      return true;
+    }
+    final rows = decodeSprite(
+      block ? readBlock(RegExp(r'^\}$')) : [rest],
+      width: int.tryParse(m[2] ?? ''),
+      height: int.tryParse(m[3] ?? ''),
+      levels: levels,
+      packed: m[5] != null,
+    );
+    if (rows != null) sprites[m[1]!] = Sprite(rows);
     return true;
   }
 
@@ -211,6 +244,7 @@ abstract class LineBodyParser {
       footer: footer,
       legend: legend,
       mainframe: mainframe,
+      sprites: sprites,
       scale:
           scale ?? (dpi == null || dpi <= 0 ? null : Scale(factor: dpi / 96)),
       skin: SkinParams(

@@ -34,8 +34,16 @@
   default and keyword arguments, `!while`, `!foreach`, `!ifdef` /
   `!ifndef`, `!definelong`, `!include_once`, `!assert`, `!local` /
   `!global`, JSON values and most of the `%builtin()` functions.
-  The macros of `<archimate/Archimate>` are built in, drawn as plain
-  boxes without icons; other standard libraries go through `FileLoader`.
+  Other standard libraries than ArchiMate go through `FileLoader`.
+- ArchiMate: the macros of `<archimate/Archimate>` are built in and draw
+  elements with their symbol, corners and colours, groups and junctions.
+  The symbols also work as `archimate/...` sprites and with the
+  `archimate` keyword.
+- Sprites in any text (`<$name>`, `<$name*2,color=red>`), with 4, 8 or 16
+  grey levels, packed (`[48x48/16z]`) or not. SVG and image sprites are
+  skipped.
+- With `left to right direction`, unconnected parts stack upwards, and the
+  name of an interface or circle no longer takes up room, as in PlantUML.
 - Inline markup: `[[url label]]` links (drawn, not clickable),
   `<U+221E>`, `&#8734;`, common `<:emoji:>` names and `~` escapes.
 - Component, deployment and use case diagrams: every element shape, ports,

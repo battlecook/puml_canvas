@@ -6,6 +6,7 @@ import '../text/colors.dart' as text_colors;
 import 'decoration_wrapper.dart';
 import 'embedded_diagram.dart';
 import 'scene.dart';
+import 'sprites.dart';
 import 'text_measurer.dart';
 
 const textBlockInk = Color(0xFF181818);
@@ -152,13 +153,15 @@ class TextBlock {
                 indent *= level;
               }
             }
-            final text = measurer.measure(shown.isEmpty ? ' ' : shown, font);
+            final picture = lineWithSprites(shown, font, measurer);
+            final text = picture?.size ??
+                measurer.measure(shown.isEmpty ? ' ' : shown, font);
             lines.add((
-              text: shown,
+              text: picture == null ? shown : '',
               style: font,
               size: Size(text.width + indent, text.height),
               rule: null,
-              scene: null,
+              scene: picture,
               indent: indent,
               level: item?[1]!.length ?? 0,
               marker: marker

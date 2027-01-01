@@ -89,8 +89,6 @@ final _noteRe = _re(r'note\b\s*(left|right|top|bottom)?\s*(on\s+link)?'
 final _namedNoteRe = _re('note\\s+(?:"([^"]*)"\\s+)?as\\s+($_word)'
     r'\s*(#\S+)?\s*$');
 final _filterRe = _re(r'(hide|remove|restore)\s+(.+)$');
-final _spriteRe =
-    _re(r'sprite\s+\$?([\w/-]+)\s*(?:\[(\d+)x(\d+)(?:/(\d+))?z?\])?\s*(.*)$');
 
 /// Statements of a `@startuml` body that tell its type: no comments,
 /// decorations, skin parameters or text blocks.
@@ -137,6 +135,9 @@ Iterable<String> _telling(Iterable<String> body) sync* {
 bool looksLikeDescription(Iterable<String> body) {
   var found = false;
   var weak = false, links = false;
+  // Sequence diagrams know no interfaces and no direction, class diagrams no
+  // boundaries.
+  var notClass = false, notSequence = false;
   for (final s in _telling(body)) {
     if (_re(r'(participant|class|enum|annotation|exception|object|map|record|'
                 r'state|robust|concise|clock|binary|analog|abstract(?:\s+class)?|'
@@ -159,6 +160,10 @@ bool looksLikeDescription(Iterable<String> body) {
               e.endsWith('/'));
       continue;
     }
+    notClass |= _re(r'(boundary|control)\s+["\w]').hasMatch(s);
+    notSequence |=
+        _re(r'(interface\s+["\w]|(left to right|top to bottom) direction)')
+            .hasMatch(s);
     weak |= _re(r'(package\b.*\{$|'
             r'(left to right|top to bottom) direction)')
         .hasMatch(s);
@@ -171,7 +176,7 @@ bool looksLikeDescription(Iterable<String> body) {
         _re(r'(actor/?\s*)?:[^:]+:(/|\s*(as\b.*|[$<#].*)?$)').hasMatch(s);
   }
   // Links between plain names make these a class or sequence diagram.
-  return found || weak && !links;
+  return found || notClass && notSequence || weak && !links;
 }
 
 class _Draft {
@@ -233,7 +238,7 @@ class DescriptionParser extends LineBodyParser {
   final _byId = <String, _Draft>{};
   final _links = <DescriptionLink>[];
   final _filters = <(String, String)>[];
-  final _sprites = <String, Sprite>{};
+  var _hideStereotypes = false;
   _Draft? _last;
 
   /// Container for new elements in place of the innermost open one.
@@ -288,11 +293,15 @@ class DescriptionParser extends LineBodyParser {
     }
     final filter = _filterRe.firstMatch(s);
     if (filter != null) {
+      if (RegExp(r'^stereotypes?$', caseSensitive: false)
+          .hasMatch(filter[2]!.trim())) {
+        _hideStereotypes = filter[1]!.toLowerCase() != 'restore';
+        return true;
+      }
       _filters.add((filter[1]!.toLowerCase(), filter[2]!.trim()));
       return true;
     }
-    return _sprite(s) ||
-        _note(s) ||
+    return _note(s) ||
         _json(s) ||
         _link(s) ||
         _declaration(s) ||
@@ -632,7 +641,7 @@ class DescriptionParser extends LineBodyParser {
     return search(_root) ?? _root;
   }
 
-  // -------------------------------------------------------- data, sprites
+  // -------------------------------------------------------- data
 
   bool _json(String s) {
     final m = _re('json\\s+(?:"([^"]*)"\\s+as\\s+)?($_word)\\s*(#\\S+)?\\s*'
@@ -662,23 +671,6 @@ class DescriptionParser extends LineBodyParser {
     return true;
   }
 
-  bool _sprite(String s) {
-    final m = _spriteRe.firstMatch(s);
-    if (m == null) return false;
-    final rest = m[5]!.trim();
-    if (rest != '{') return true; // Packed or external sprites are not read.
-    final rows = [
-      for (final line in readBlock(RegExp(r'^\}$')))
-        if (line.trim().isNotEmpty)
-          [
-            for (final c in line.trim().split(''))
-              1 - (int.tryParse(c, radix: 16) ?? 15) / 15
-          ]
-    ];
-    _sprites[m[1]!] = Sprite(rows);
-    return true;
-  }
-
   // --------------------------------------------------------------- result
 
   DescriptionDiagram _build() {
@@ -697,7 +689,8 @@ class DescriptionParser extends LineBodyParser {
       ],
       leftToRight: _leftToRight,
       unlinkedInRow: _unlinkedInRow,
-      sprites: _sprites,
+      hideStereotypes: _hideStereotypes,
+      sprites: sprites,
       style: style,
       skinparams: skinparams,
       decorations: buildDecorations(),
