@@ -16,6 +16,9 @@ enum TokenType {
   /// Untouched text of a timing diagram.
   timingBody,
 
+  /// Whole text of a sequence diagram, which is what nothing else claims.
+  sequenceBody,
+
   /// Untouched text between `@startregex` and `@endregex`.
   regexBody,
 
@@ -38,34 +41,9 @@ enum TokenType {
   endGantt,
   startNwdiag,
   endNwdiag,
-  identifier,
-  stringLiteral,
-  arrow,
-  colon,
-  comma,
+
+  /// A line inside a diagram, or a stray one outside.
   text,
-  stereotype,
-  generics,
-  plusPlus,
-  minusMinus,
-  starStar,
-  bangBang,
-  hashColor,
-  doubleEquals,
-  doublePipe,
-  dotDotDot,
-  equals,
-  mapArrow,
-  atTime,
-  leftBrace,
-  rightBrace,
-  leftParen,
-  rightParen,
-  leftBracket,
-  rightBracket,
-  amp,
-  slash,
-  newline,
   eof,
 }
 

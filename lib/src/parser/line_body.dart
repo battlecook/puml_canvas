@@ -130,6 +130,16 @@ abstract class LineBodyParser {
     throw error('Unterminated "{" block');
   }
 
+  /// Whether an `end [keyword]` follows that no later line opens.
+  bool _closes(String keyword) {
+    for (final line in lines.skip(pos + 1)) {
+      final text = line.text.trim();
+      if (_re('end\\s*$keyword\$').hasMatch(text)) return true;
+      if (_re('$keyword\\b').hasMatch(text)) return false;
+    }
+    return false;
+  }
+
   bool _parseDecoration(String s) {
     final m = _re(r'(title|caption|header|footer|legend|'
             r'(?:left|right|center)\s+(?:header|footer))\b\s*(.*)$')
@@ -151,6 +161,10 @@ abstract class LineBodyParser {
     if (rest.isEmpty || keyword == 'legend') {
       rest =
           readBlock(_re('end\\s*$keyword\$')).map((l) => l.trim()).join('\n');
+    } else if (_closes(keyword)) {
+      // The block may start on the line of the keyword.
+      final more = readBlock(_re('end\\s*$keyword\$')).map((l) => l.trim());
+      rest = [rest, ...more].join('\n');
     }
     rest = rest.replaceAll(r'\n', '\n');
     TextAlign align(TextAlign fallback) => switch (alignment) {

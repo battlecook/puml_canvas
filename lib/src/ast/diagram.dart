@@ -92,6 +92,14 @@ class SequenceDiagram extends Diagram {
   final String? mainframeLabel;
   @override
   final DiagramDecorations decorations;
+  final StyleSheet? style;
+
+  /// Lower-cased `skinparam` settings.
+  final Map<String, String> skinparams;
+
+  /// Aliases in the order the source mentions them, which is that of the life
+  /// lines. Empty when unknown.
+  final List<String> mentioned;
 
   const SequenceDiagram({
     this.participants = const [],
@@ -104,6 +112,9 @@ class SequenceDiagram extends Diagram {
     this.actorStyle,
     this.mainframeLabel,
     this.decorations = const DiagramDecorations(),
+    this.style,
+    this.skinparams = const {},
+    this.mentioned = const [],
   });
 
   /// Returns the set of participant aliases that are referenced as the source
@@ -130,6 +141,7 @@ class SequenceDiagram extends Diagram {
           case Destroy():
           case Separator():
           case NewPage():
+          case DurationArrow():
             break;
         }
       }
@@ -141,10 +153,10 @@ class SequenceDiagram extends Diagram {
 
   /// Returns participants in the order they should appear left-to-right.
   ///
-  /// Boxed participants come first (in box declaration order, then by their
-  /// declaration order within each box), followed by any top-level
-  /// participants not contained in a box, followed by aliases referenced by
-  /// events but not declared anywhere.
+  /// That is the order of [mentioned]. Without it, boxed participants come
+  /// first (in box declaration order, then by their declaration order within
+  /// each box), followed by any top-level participants not contained in a box,
+  /// followed by aliases referenced by events but not declared anywhere.
   List<Participant> participantsInOrder() {
     final byAlias = <String, Participant>{
       for (final p in participants) p.alias: p,
@@ -152,6 +164,12 @@ class SequenceDiagram extends Diagram {
     final order = <Participant>[];
     final seen = <String>{};
 
+    for (final alias in mentioned) {
+      if (seen.add(alias)) {
+        order.add(byAlias[alias] ??
+            Participant(alias: alias, displayName: aliasDisplayNames[alias]));
+      }
+    }
     for (final box in boxes) {
       for (final p in box.allParticipants()) {
         if (seen.add(p.alias)) {
@@ -206,28 +224,21 @@ class SequenceDiagram extends Diagram {
           case Separator():
             break;
           case NewPage():
+          case DurationArrow():
             break;
         }
       }
     }
 
     visit(events);
-    // Stable sort by explicit `order N` directive when any participant
-    // declared one; undeclared participants keep their relative position.
-    final anyOrdered = order.any((p) => p.order != null);
-    if (anyOrdered) {
-      final indexed = [
-        for (var i = 0; i < order.length; i++) (i, order[i]),
-      ];
-      indexed.sort((a, b) {
-        final ao = a.$2.order;
-        final bo = b.$2.order;
-        if (ao != null && bo != null) return ao.compareTo(bo);
-        if (ao != null) return -1;
-        if (bo != null) return 1;
-        return a.$1.compareTo(b.$1);
-      });
-      return [for (final e in indexed) e.$2];
+    // `order N`, zero by default, comes before the position in the source.
+    if (order.any((p) => p.order != null)) {
+      final indexed = order.indexed.toList()
+        ..sort((a, b) {
+          final byOrder = (a.$2.order ?? 0).compareTo(b.$2.order ?? 0);
+          return byOrder != 0 ? byOrder : a.$1.compareTo(b.$1);
+        });
+      return [for (final (_, p) in indexed) p];
     }
     return order;
   }
@@ -374,6 +385,13 @@ class Participant {
   final Color? color;
   final String? stereotype;
 
+  /// Letter and colour of the circle given by `<< (C,#ADD1B2) name >>`.
+  final String? spot;
+  final Color? spotColor;
+
+  /// Creole lines of a `participant A [ ... ]` declaration.
+  final List<String>? body;
+
   const Participant({
     required this.alias,
     this.displayName,
@@ -382,6 +400,9 @@ class Participant {
     this.labelSections,
     this.color,
     this.stereotype,
+    this.spot,
+    this.spotColor,
+    this.body,
   });
 
   String get label => displayName ?? alias;
@@ -451,6 +472,9 @@ enum ActivationSuffix {
 /// computed X coordinate instead. Same for [Message.toExternal] / [Message.to].
 enum MessageExternal { fromEdge, fromShort, toEdge, toShort }
 
+/// Which side of the line an arrow head is drawn on.
+enum HeadPart { both, upper, lower }
+
 class Message extends SequenceEvent {
   final String from;
   final String to;
@@ -491,6 +515,18 @@ class Message extends SequenceEvent {
   /// group parallel messages that arrive at slightly different times).
   final bool synchronized;
 
+  /// `>>` instead of `>`, also behind a circle.
+  final bool thin;
+  final HeadPart headPart;
+  final bool dotted;
+  final double? thickness;
+
+  /// The automatic number [label] starts with, when it has the default look.
+  final String? number;
+
+  /// `{name}` in front of the message, for a [DurationArrow].
+  final String? anchor;
+
   const Message({
     required this.from,
     required this.to,
@@ -506,7 +542,21 @@ class Message extends SequenceEvent {
     this.tailDecoration,
     this.duration,
     this.synchronized = false,
+    this.thin = false,
+    this.headPart = HeadPart.both,
+    this.dotted = false,
+    this.thickness,
+    this.number,
+    this.anchor,
   });
+}
+
+/// `{from} <-> {to} : label`: the time between two marked messages.
+class DurationArrow extends SequenceEvent {
+  final String from;
+  final String to;
+  final String? label;
+  const DurationArrow(this.from, this.to, this.label);
 }
 
 class Activate extends SequenceEvent {
@@ -534,8 +584,7 @@ enum NotePosition { leftOf, rightOf, over }
 
 /// Visible outline shape for a [Note]. Defaults to [rectangle]; PlantUML's
 /// `hnote` keyword selects [hexagon] and `rnote` selects [rectangle]
-/// explicitly. Layout currently renders both as rectangles (hexagon
-/// rendering deferred).
+/// explicitly.
 enum NoteShape { rectangle, hexagon }
 
 class Note extends SequenceEvent {
@@ -545,12 +594,20 @@ class Note extends SequenceEvent {
   final Color? color;
   final NoteShape shape;
 
+  /// `rnote`: without the folded corner.
+  final bool plain;
+
+  /// On the same row as the note before it (`&`).
+  final bool parallel;
+
   const Note({
     required this.position,
     required this.participants,
     required this.text,
     this.color,
     this.shape = NoteShape.rectangle,
+    this.plain = false,
+    this.parallel = false,
   });
 }
 
@@ -604,7 +661,19 @@ class Group extends SequenceEvent {
   /// PlantUML syntax: `alt#Tab` — colour attached directly to the keyword.
   final Color? tabColor;
 
-  const Group({required this.kind, required this.branches, this.tabColor});
+  /// Text of the tab when it is not the name of [kind].
+  final String? title;
+
+  /// `partition`: a titled frame as wide as the diagram.
+  final bool isPartition;
+
+  const Group({
+    required this.kind,
+    required this.branches,
+    this.tabColor,
+    this.title,
+    this.isPartition = false,
+  });
 }
 
 enum ClassKind {

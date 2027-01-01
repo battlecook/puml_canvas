@@ -22,9 +22,20 @@ const TextStyle _textStyle = TextStyle(color: Color(0xFF000000), fontSize: 14);
 /// footer below it. The `mainframe` goes around [innerScene] alone.
 Scene wrapWithDecorations(
     Scene innerScene, DiagramDecorations dec, TextMeasurer measurer,
-    {TextStyle? legendStyle, bool drawMainframe = true}) {
+    {TextStyle? legendStyle,
+    bool drawMainframe = true,
+    double inset = 0,
+    Offset extra = Offset.zero}) {
+  if (inset > 0) {
+    // This much of the margin of [innerScene] lies outside the decorations.
+    final scene = wrapWithDecorations(_pad(innerScene, -inset), dec, measurer,
+        legendStyle: legendStyle,
+        drawMainframe: drawMainframe,
+        extra: const Offset(16, -8));
+    return _pad(scene, inset);
+  }
   if (dec.mainframe case final label? when drawMainframe) {
-    innerScene = _mainframe(innerScene, label, measurer);
+    innerScene = _mainframe(innerScene, label, measurer, extra);
   }
   final background = dec.skin.backgroundColor ?? innerScene.background;
   final fontSize = dec.skin.defaultFontSize;
@@ -83,16 +94,33 @@ Scene wrapWithDecorations(
     });
   }
 
-  final legendBox = dec.legend == null ? null : legend(dec.legend!);
-  final legendAtTop = dec.legend?.atTop ?? false;
+  // The legend is aligned with the diagram, everything else with both.
+  if (dec.legend case final given?) {
+    final box = legend(given)!;
+    final width = math.max(innerScene.size.width, box.size.width);
+    final height = innerScene.size.height;
+    final x = switch (given.align) {
+      TextAlign.left || TextAlign.start => 0.0,
+      TextAlign.right || TextAlign.end => width - box.size.width,
+      _ => (width - box.size.width) / 2,
+    };
+    innerScene = Scene(
+      size: Size(width, height + box.size.height + 1),
+      shapes: [
+        ...box.draw(Offset(x, given.atTop ? 0 : height)),
+        for (final s in innerScene.shapes)
+          translateShape(s, (width - innerScene.size.width) / 2,
+              given.atTop ? box.size.height + 1 : 0),
+      ],
+      background: innerScene.background,
+    );
+  }
   final above = [
     text(dec.header?.text, small, align: dec.header?.align ?? TextAlign.right),
     text(dec.title, _titleStyle, margin: _titleMargin),
-    if (legendAtTop) legendBox,
   ].nonNulls.toList();
   final below = [
-    if (!legendAtTop) legendBox,
-    text(dec.caption, normal),
+    text(dec.caption, normal, margin: 1),
     text(dec.footer?.text, small, align: dec.footer?.align ?? TextAlign.center),
   ].nonNulls.toList();
   if (above.isEmpty && below.isEmpty) {
@@ -116,7 +144,7 @@ Scene wrapWithDecorations(
       _ => (width - d.size.width) / 2,
     };
     shapes.addAll(d.draw(Offset(x, y)));
-    y += d.size.height;
+    y += d.size.height + 1;
   }
 
   above.forEach(add);
@@ -127,14 +155,22 @@ Scene wrapWithDecorations(
   return Scene(size: Size(width, y), shapes: shapes, background: background);
 }
 
-Scene _mainframe(Scene scene, String label, TextMeasurer measurer) {
+Scene _pad(Scene scene, double by) => Scene(
+      size: Size(scene.size.width + 2 * by, scene.size.height + 2 * by),
+      shapes: [for (final s in scene.shapes) translateShape(s, by, by)],
+      background: scene.background,
+      scale: scene.scale,
+    );
+
+Scene _mainframe(
+    Scene scene, String label, TextMeasurer measurer, Offset extra) {
   const ink = Color(0xFF181818);
   final title = TextBlock.plain(label, _textStyle, measurer);
   final r = Rect.fromLTWH(
       5,
       10,
-      math.max(scene.size.width, title.size.width + 20),
-      scene.size.height + title.size.height + 29.5);
+      math.max(scene.size.width + extra.dx, title.size.width + 20),
+      scene.size.height + title.size.height + 29.5 + extra.dy);
   final x = r.left + title.size.width + 10, y = r.top + title.size.height + 3;
   final shapes = <SceneShape>[
     ScenePath(
@@ -196,6 +232,7 @@ SceneShape translateShape(SceneShape shape, double dx, double dy) {
         strokeWidth: shape.strokeWidth,
         cornerRadius: shape.cornerRadius,
         notch: shape.notch,
+        labelInset: shape.labelInset,
       );
     case SceneNote():
       return SceneNote(
@@ -224,6 +261,7 @@ SceneShape translateShape(SceneShape shape, double dx, double dy) {
         stroke: shape.stroke,
         strokeWidth: shape.strokeWidth,
         style: shape.style,
+        labelOnTop: shape.labelOnTop,
       );
     case SceneEllipse():
       return SceneEllipse(

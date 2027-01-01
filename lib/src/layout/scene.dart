@@ -35,9 +35,13 @@ class SceneBox extends SceneShape {
   /// Cuts the bottom-right corner by this much, as on frame title tabs.
   final double notch;
 
+  /// Distance of the label from the left; centred when null.
+  final double? labelInset;
+
   const SceneBox({
     this.cornerRadius = 0,
     this.notch = 0,
+    this.labelInset,
     required this.rect,
     this.label,
     required this.textStyle,
@@ -89,11 +93,11 @@ class SceneSymbol extends SceneShape {
   final Color fill;
   final Color stroke;
   final double strokeWidth;
-  // Optional rendering variant hint. Currently consumed by the actor
-  // renderer to switch between the default stick figure (`null`) and the
-  // `awesome` cartoonier figure used by sequence diagrams when
-  // `skinparam actorStyle awesome` is set.
+  /// Variant of the actor: `awesome`, `hollow`, or null for the stick figure.
   final String? style;
+
+  /// Puts the label above the icon, as at the foot of a life line.
+  final bool labelOnTop;
 
   const SceneSymbol({
     required this.rect,
@@ -104,6 +108,7 @@ class SceneSymbol extends SceneShape {
     this.stroke = const Color(0xFF000000),
     this.strokeWidth = 1.0,
     this.style,
+    this.labelOnTop = false,
   });
 }
 

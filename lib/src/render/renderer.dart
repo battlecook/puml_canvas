@@ -230,7 +230,8 @@ class Renderer {
   }
 
   void _drawRoundedBox(Canvas canvas, SceneRoundedBox b) {
-    final rrect = RRect.fromRectAndRadius(b.rect, Radius.circular(b.cornerRadius));
+    final rrect =
+        RRect.fromRectAndRadius(b.rect, Radius.circular(b.cornerRadius));
     if (b.fill.a > 0) {
       canvas.drawRRect(
         rrect,
@@ -263,300 +264,182 @@ class Renderer {
     }
   }
 
-  void _drawSymbol(Canvas canvas, SceneSymbol symbol) {
-    switch (symbol.kind) {
-      case ParticipantKind.participant:
-        _drawSymbolRect(canvas, symbol);
-      case ParticipantKind.actor:
-        _drawActor(canvas, symbol);
-      case ParticipantKind.boundary:
-        _drawBoundary(canvas, symbol);
-      case ParticipantKind.control:
-        _drawControl(canvas, symbol);
-      case ParticipantKind.entity:
-        _drawEntity(canvas, symbol);
-      case ParticipantKind.database:
-        _drawDatabase(canvas, symbol);
-      case ParticipantKind.collections:
-        _drawCollections(canvas, symbol);
-      case ParticipantKind.queue:
-        _drawQueue(canvas, symbol);
+  void _drawSymbol(Canvas canvas, SceneSymbol s) {
+    final fill = Paint()..color = s.fill;
+    final stroke = Paint()
+      ..color = s.stroke
+      ..strokeWidth = s.strokeWidth
+      ..style = PaintingStyle.stroke;
+    void draw(Path path, {bool filled = true}) {
+      if (filled) canvas.drawPath(path, fill);
+      canvas.drawPath(path, stroke);
     }
-  }
 
-  Paint _fillPaint(SceneSymbol s) => Paint()
-    ..color = s.fill
-    ..style = PaintingStyle.fill;
-
-  Paint _strokePaint(SceneSymbol s) => Paint()
-    ..color = s.stroke
-    ..strokeWidth = s.strokeWidth
-    ..style = PaintingStyle.stroke;
-
-  void _paintLabel(Canvas canvas, SceneSymbol s, Rect labelRect,
-      {double maxWidth = double.infinity}) {
-    final painter = TextPainter(
+    final label = TextPainter(
       text: _span(s.label, s.labelStyle),
       textDirection: TextDirection.ltr,
-    )..layout(maxWidth: maxWidth);
-    painter.paint(
-      canvas,
-      Offset(
-        labelRect.center.dx - painter.width / 2,
-        labelRect.center.dy - painter.height / 2,
-      ),
-    );
-  }
-
-  void _drawSymbolRect(Canvas canvas, SceneSymbol s) {
-    canvas.drawRect(s.rect, _fillPaint(s));
-    canvas.drawRect(s.rect, _strokePaint(s));
-    _paintLabel(canvas, s, s.rect);
-  }
-
-  void _drawActor(Canvas canvas, SceneSymbol s) {
-    if (s.style?.toLowerCase() == 'awesome') {
-      _drawAwesomeActor(canvas, s);
+      textAlign: TextAlign.center,
+    )..layout();
+    final r = s.rect;
+    // Box shapes carry their label inside.
+    final inside = switch (s.kind) {
+      ParticipantKind.participant => r,
+      ParticipantKind.collections =>
+        Rect.fromLTRB(r.left, r.top + 4, r.right - 4, r.bottom),
+      ParticipantKind.queue =>
+        Rect.fromLTRB(r.left + 5, r.top, r.right - 15, r.bottom),
+      _ => null,
+    };
+    if (inside != null) {
+      switch (s.kind) {
+        case ParticipantKind.collections:
+          draw(Path()..addRect(inside.translate(4, -4)));
+          draw(Path()..addRect(inside));
+        case ParticipantKind.queue:
+          _drawQueue(draw, r);
+        default:
+          draw(Path()..addRect(r));
+      }
+      label.paint(
+          canvas,
+          Offset(inside.center.dx - label.width / 2,
+              inside.center.dy - label.height / 2));
       return;
     }
-    final r = s.rect;
-    final labelHeight = _measureLabelHeight(s);
-    final iconBottom = r.bottom - labelHeight;
-    final iconTop = r.top + 2;
-    final iconHeight = iconBottom - iconTop;
-    final cx = r.center.dx;
-    final headRadius = math.min(iconHeight * 0.18, r.width * 0.18);
-    final headCenter = Offset(cx, iconTop + headRadius);
 
-    final fill = _fillPaint(s);
-    final stroke = _strokePaint(s);
-
-    canvas.drawCircle(headCenter, headRadius, fill);
-    canvas.drawCircle(headCenter, headRadius, stroke);
-
-    final bodyTop = headCenter.dy + headRadius;
-    final bodyBottom = iconTop + iconHeight * 0.75;
-    canvas.drawLine(Offset(cx, bodyTop), Offset(cx, bodyBottom), stroke);
-
-    final armY = bodyTop + (bodyBottom - bodyTop) * 0.25;
-    final armSpan = math.min(iconHeight * 0.28, r.width * 0.4);
-    canvas.drawLine(
-        Offset(cx - armSpan, armY), Offset(cx + armSpan, armY), stroke);
-
-    final legSpan = math.min(iconHeight * 0.28, r.width * 0.4);
-    canvas.drawLine(Offset(cx, bodyBottom),
-        Offset(cx - legSpan, iconBottom - 1), stroke);
-    canvas.drawLine(Offset(cx, bodyBottom),
-        Offset(cx + legSpan, iconBottom - 1), stroke);
-
-    _paintLabel(
-        canvas, s, Rect.fromLTRB(r.left, iconBottom, r.right, r.bottom),
-        maxWidth: r.width);
+    final top = s.labelOnTop ? r.top + label.height : r.top;
+    label.paint(
+        canvas,
+        Offset(r.center.dx - label.width / 2,
+            s.labelOnTop ? r.top : r.bottom - label.height));
+    canvas
+      ..save()
+      ..translate(r.center.dx, top);
+    switch (s.kind) {
+      case ParticipantKind.actor:
+        _drawActor(draw, s.style?.toLowerCase());
+      case ParticipantKind.boundary:
+        draw(
+            Path()
+              ..moveTo(-20.5, 4)
+              ..lineTo(-20.5, 28)
+              ..moveTo(-20.5, 16)
+              ..lineTo(-3.5, 16),
+            filled: false);
+        draw(Path()
+          ..addOval(
+              Rect.fromCircle(center: const Offset(8.5, 16), radius: 12)));
+      case ParticipantKind.control:
+        draw(Path()
+          ..addOval(Rect.fromCircle(center: const Offset(0, 16), radius: 12)));
+        final arrow = Path()
+          ..addPolygon(const [
+            Offset(-4, 4),
+            Offset(2, -1),
+            Offset(0, 4),
+            Offset(2, 9),
+          ], true);
+        canvas.drawPath(arrow, Paint()..color = s.stroke);
+        canvas.drawPath(arrow, stroke);
+      case ParticipantKind.entity:
+        draw(Path()
+          ..addOval(Rect.fromCircle(center: const Offset(0, 16), radius: 12)));
+        draw(
+            Path()
+              ..moveTo(-12, 30)
+              ..lineTo(12, 30),
+            filled: false);
+      default:
+        draw(Path()
+          ..moveTo(-18, 10)
+          ..cubicTo(-18, 0, 0, 0, 0, 0)
+          ..cubicTo(0, 0, 18, 0, 18, 10)
+          ..lineTo(18, 36)
+          ..cubicTo(18, 46, 0, 46, 0, 46)
+          ..cubicTo(0, 46, -18, 46, -18, 36)
+          ..close());
+        draw(
+            Path()
+              ..moveTo(-18, 10)
+              ..cubicTo(-18, 20, 0, 20, 0, 20)
+              ..cubicTo(0, 20, 18, 20, 18, 10),
+            filled: false);
+    }
+    canvas.restore();
   }
 
-  // Renders the `skinparam actorStyle awesome` variant: a slightly larger,
-  // filled head plus a curved trapezoidal body. Visually distinct from the
-  // default stick figure but uses the same bounding rect so layout math
-  // (centers, lifelines, foot row) stays unchanged.
-  void _drawAwesomeActor(Canvas canvas, SceneSymbol s) {
-    final r = s.rect;
-    final labelHeight = _measureLabelHeight(s);
-    final iconBottom = r.bottom - labelHeight;
-    final iconTop = r.top + 2;
-    final iconHeight = iconBottom - iconTop;
-    final cx = r.center.dx;
-    final headRadius = math.min(iconHeight * 0.26, r.width * 0.26);
-    final headCenter = Offset(cx, iconTop + headRadius);
-
-    final fill = _fillPaint(s);
-    final stroke = _strokePaint(s);
-    // Solid-filled head (using the stroke colour) distinguishes the awesome
-    // variant from the hollow circle of the default stick figure.
-    final headFill = Paint()
-      ..color = s.stroke
-      ..style = PaintingStyle.fill;
-
-    canvas.drawCircle(headCenter, headRadius, headFill);
-
-    // Trapezoidal body, wider at the shoulders than the waist.
-    final shoulderY = headCenter.dy + headRadius + 1;
-    final waistY = iconBottom - 2;
-    final shoulderHalf = math.min(iconHeight * 0.32, r.width * 0.4);
-    final waistHalf = shoulderHalf * 0.55;
-    final body = Path()
-      ..moveTo(cx - shoulderHalf, shoulderY)
-      ..lineTo(cx + shoulderHalf, shoulderY)
-      ..lineTo(cx + waistHalf, waistY)
-      ..lineTo(cx - waistHalf, waistY)
-      ..close();
-    canvas.drawPath(body, fill);
-    canvas.drawPath(body, stroke);
-
-    _paintLabel(
-        canvas, s, Rect.fromLTRB(r.left, iconBottom, r.right, r.bottom),
-        maxWidth: r.width);
+  void _drawActor(void Function(Path, {bool filled}) draw, String? style) {
+    switch (style) {
+      case 'awesome':
+        draw(Path()
+          ..moveTo(0, 36.5)
+          ..cubicTo(4, 36.5, 7, 36.5, 11, 32.5)
+          ..cubicTo(19, 32.5, 27, 40.5, 27, 48.5)
+          ..lineTo(27, 52.5)
+          ..cubicTo(27, 56.5, 23, 60.5, 19, 60.5)
+          ..lineTo(-19, 60.5)
+          ..cubicTo(-23, 60.5, -27, 56.5, -27, 52.5)
+          ..lineTo(-27, 48.5)
+          ..cubicTo(-27, 40.5, -19, 32.5, -11, 32.5)
+          ..cubicTo(-7, 36.5, -4, 36.5, 0, 36.5)
+          ..close());
+        draw(Path()
+          ..addOval(
+              Rect.fromCircle(center: const Offset(0, 16.5), radius: 16)));
+      case 'hollow':
+        draw(Path()
+          ..addPolygon(const [
+            Offset(-12.5, 11.5),
+            Offset(-12.5, 16.5),
+            Offset(-3, 16.5),
+            Offset(-3, 18.757),
+            Offset(-12.5, 28.257),
+            Offset(-8.257, 32.5),
+            Offset(0, 24.243),
+            Offset(8.257, 32.5),
+            Offset(12.5, 28.257),
+            Offset(3, 18.757),
+            Offset(3, 16.5),
+            Offset(12.5, 16.5),
+            Offset(12.5, 11.5),
+          ], true));
+        draw(Path()
+          ..addOval(Rect.fromCircle(center: const Offset(0, 5), radius: 4.5)));
+      default:
+        draw(Path()
+          ..addOval(Rect.fromCircle(center: const Offset(0, 8.5), radius: 8)));
+        draw(
+            Path()
+              ..moveTo(0, 16.5)
+              ..lineTo(0, 43.5)
+              ..moveTo(-13, 24.5)
+              ..lineTo(13, 24.5)
+              ..moveTo(0, 43.5)
+              ..lineTo(-13, 58.5)
+              ..moveTo(0, 43.5)
+              ..lineTo(13, 58.5),
+            filled: false);
+    }
   }
 
-  void _drawBoundary(Canvas canvas, SceneSymbol s) {
-    final r = s.rect;
-    final labelHeight = _measureLabelHeight(s);
-    final iconBottom = r.bottom - labelHeight;
-    final iconTop = r.top + 2;
-    final iconHeight = iconBottom - iconTop;
-    final radius = math.min(iconHeight * 0.4, 10.0);
-    final cx = r.center.dx;
-    final cy = iconTop + iconHeight / 2;
-
-    final fill = _fillPaint(s);
-    final stroke = _strokePaint(s);
-
-    final circleCenter = Offset(cx + radius / 2, cy);
-    canvas.drawCircle(circleCenter, radius, fill);
-    canvas.drawCircle(circleCenter, radius, stroke);
-
-    final tickX = cx - radius;
-    canvas.drawLine(Offset(tickX, cy - radius),
-        Offset(tickX, cy + radius), stroke);
-    canvas.drawLine(
-        Offset(tickX, cy), Offset(circleCenter.dx - radius, cy), stroke);
-
-    _paintLabel(
-        canvas, s, Rect.fromLTRB(r.left, iconBottom, r.right, r.bottom),
-        maxWidth: r.width);
-  }
-
-  void _drawControl(Canvas canvas, SceneSymbol s) {
-    final r = s.rect;
-    final labelHeight = _measureLabelHeight(s);
-    final iconBottom = r.bottom - labelHeight;
-    final iconTop = r.top + 2;
-    final iconHeight = iconBottom - iconTop;
-    final radius = math.min(iconHeight * 0.4, 10.0);
-    final cx = r.center.dx;
-    final cy = iconTop + iconHeight / 2 + 2;
-
-    final fill = _fillPaint(s);
-    final stroke = _strokePaint(s);
-
-    canvas.drawCircle(Offset(cx, cy), radius, fill);
-    canvas.drawCircle(Offset(cx, cy), radius, stroke);
-
-    final tipX = cx;
-    final tipY = cy - radius;
-    canvas.drawLine(Offset(tipX - 3, tipY - 3), Offset(tipX, tipY), stroke);
-    canvas.drawLine(Offset(tipX - 3, tipY + 3), Offset(tipX, tipY), stroke);
-
-    _paintLabel(
-        canvas, s, Rect.fromLTRB(r.left, iconBottom, r.right, r.bottom),
-        maxWidth: r.width);
-  }
-
-  void _drawEntity(Canvas canvas, SceneSymbol s) {
-    final r = s.rect;
-    final labelHeight = _measureLabelHeight(s);
-    final iconBottom = r.bottom - labelHeight;
-    final iconTop = r.top + 2;
-    final iconHeight = iconBottom - iconTop;
-    final radius = math.min((iconHeight - 4) * 0.5, 10.0);
-    final cx = r.center.dx;
-    final cy = iconTop + radius;
-
-    final fill = _fillPaint(s);
-    final stroke = _strokePaint(s);
-
-    canvas.drawCircle(Offset(cx, cy), radius, fill);
-    canvas.drawCircle(Offset(cx, cy), radius, stroke);
-
-    final underlineY = cy + radius + 2;
-    canvas.drawLine(Offset(cx - radius, underlineY),
-        Offset(cx + radius, underlineY), stroke);
-
-    _paintLabel(
-        canvas, s, Rect.fromLTRB(r.left, iconBottom, r.right, r.bottom),
-        maxWidth: r.width);
-  }
-
-  void _drawDatabase(Canvas canvas, SceneSymbol s) {
-    final r = s.rect;
-    const capHeight = 12.0;
-    final fill = _fillPaint(s);
-    final stroke = _strokePaint(s);
-
-    final body = Rect.fromLTRB(
-        r.left, r.top + capHeight / 2, r.right, r.bottom - capHeight / 2);
-    canvas.drawRect(body, fill);
-
-    canvas.drawLine(Offset(body.left, body.top),
-        Offset(body.left, body.bottom), stroke);
-    canvas.drawLine(Offset(body.right, body.top),
-        Offset(body.right, body.bottom), stroke);
-
-    final topOval = Rect.fromLTRB(
-        r.left, r.top, r.right, r.top + capHeight);
-    final bottomOval = Rect.fromLTRB(
-        r.left, r.bottom - capHeight, r.right, r.bottom);
-
-    canvas.drawOval(bottomOval, fill);
-    canvas.drawOval(bottomOval, stroke);
-    canvas.drawOval(topOval, fill);
-    canvas.drawOval(topOval, stroke);
-
-    _paintLabel(canvas, s, body, maxWidth: r.width);
-  }
-
-  void _drawCollections(Canvas canvas, SceneSymbol s) {
-    final r = s.rect;
-    const offset = 6.0;
-    final fill = _fillPaint(s);
-    final stroke = _strokePaint(s);
-
-    final back = Rect.fromLTRB(
-        r.left + offset, r.top, r.right, r.bottom - offset);
-    final front = Rect.fromLTRB(
-        r.left, r.top + offset, r.right - offset, r.bottom);
-
-    canvas.drawRect(back, fill);
-    canvas.drawRect(back, stroke);
-    canvas.drawRect(front, fill);
-    canvas.drawRect(front, stroke);
-
-    _paintLabel(canvas, s, front, maxWidth: front.width);
-  }
-
-  void _drawQueue(Canvas canvas, SceneSymbol s) {
-    final r = s.rect;
-    final capWidth = math.min(8.0, r.width / 4);
-    final fill = _fillPaint(s);
-    final stroke = _strokePaint(s);
-
-    final body =
-        Rect.fromLTRB(r.left + capWidth / 2, r.top, r.right - capWidth / 2, r.bottom);
-    canvas.drawRect(body, fill);
-
-    canvas.drawLine(Offset(body.left, body.top),
-        Offset(body.right, body.top), stroke);
-    canvas.drawLine(Offset(body.left, body.bottom),
-        Offset(body.right, body.bottom), stroke);
-
-    final leftCap = Rect.fromLTRB(
-        r.left, r.top, r.left + capWidth, r.bottom);
-    final rightCap = Rect.fromLTRB(
-        r.right - capWidth, r.top, r.right, r.bottom);
-
-    canvas.drawOval(leftCap, fill);
-    canvas.drawOval(leftCap, stroke);
-    canvas.drawOval(rightCap, fill);
-    canvas.drawOval(rightCap, stroke);
-
-    _paintLabel(canvas, s, body, maxWidth: body.width);
-  }
-
-  double _measureLabelHeight(SceneSymbol s) {
-    final painter = TextPainter(
-      text: _span(s.label, s.labelStyle),
-      textDirection: TextDirection.ltr,
-    )..layout(maxWidth: s.rect.width);
-    return painter.height;
+  void _drawQueue(void Function(Path, {bool filled}) draw, Rect r) {
+    final middle = r.center.dy;
+    final from = r.left + 5, to = r.right - 5;
+    draw(Path()
+      ..moveTo(from, r.top)
+      ..lineTo(to, r.top)
+      ..cubicTo(r.right, r.top, r.right, middle, r.right, middle)
+      ..cubicTo(r.right, middle, r.right, r.bottom, to, r.bottom)
+      ..lineTo(from, r.bottom)
+      ..cubicTo(r.left, r.bottom, r.left, middle, r.left, middle)
+      ..cubicTo(r.left, middle, r.left, r.top, from, r.top)
+      ..close());
+    draw(
+        Path()
+          ..moveTo(to, r.top)
+          ..cubicTo(to - 5, r.top, to - 5, middle, to - 5, middle)
+          ..cubicTo(to - 5, r.bottom, to, r.bottom, to, r.bottom),
+        filled: false);
   }
 
   void _drawText(Canvas canvas, SceneText text) {
@@ -653,7 +536,9 @@ class Renderer {
         textAlign: TextAlign.center,
       )..layout();
       final offset = Offset(
-        box.rect.center.dx - painter.width / 2,
+        box.labelInset == null
+            ? box.rect.center.dx - painter.width / 2
+            : box.rect.left + box.labelInset!,
         box.rect.center.dy - painter.height / 2,
       );
       painter.paint(canvas, offset);
@@ -900,8 +785,7 @@ class Renderer {
     canvas.drawPath(path, stroke);
   }
 
-  void _drawDiamondHead(
-      Canvas canvas, Offset from, Offset to, Paint paint,
+  void _drawDiamondHead(Canvas canvas, Offset from, Offset to, Paint paint,
       {required bool filled}) {
     final length = _arrowHeadLength + 2;
     final halfWidth = 5.0;

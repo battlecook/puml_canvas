@@ -149,10 +149,13 @@ Within that scope:
 | Optional          | `opt label` … `end`                                    |
 | Loop              | `loop label` … `end`                                   |
 | Parallel          | `par label` … `else label` … `end`                     |
+| Group             | `group Name [label]` … `end`, also `break`, `critical`, `partition` |
+| Notes side by side | `& note right of B : text`                            |
+| Duration          | `{a} A -> B` … `{b} B -> A`, then `{a} <-> {b} : text`  |
 | Participant box   | `box "Label" [#color]` … participant decls … `end box` |
 | Separator (title) | `== Title ==`                                          |
-| Separator (delay) | `\|\|n\|\|` (n pixels of vertical gap, with a small zigzag) |
-| Separator (skip)  | `...` (drawn as centered `...`)                        |
+| Separator (delay) | `\|\|n\|\|` (n pixels of vertical gap) |
+| Separator (skip)  | `...` / `... text ...` (dots the lifelines)           |
 | Separator (dash)  | `--` (dashed horizontal line across all lifelines)     |
 | Autonumber        | `autonumber` / `autonumber 10` / `autonumber 10 5` / `autonumber "[%03d]"` / `autonumber stop` / `autonumber resume [n]` |
 | Title             | `title My Title` / `title` … `end title`               |
@@ -251,12 +254,9 @@ source. Each page shares the diagram's participants, header, footer, legend,
 caption, and (diagram-level) title. An optional per-page title can be
 supplied directly after the keyword (`newpage Section Two`).
 
-This renderer treats `newpage` as a **visual marker only**: pages are stacked
-vertically inside the same diagram surface, separated by a thick horizontal
-divider line (and the optional title above the line). Lifelines, activation
-stacks, and actor boxes are not re-printed between pages — they continue
-through the divider. This is a simplification of PlantUML's paginated PDF
-output but renders cleanly in a single scrollable widget.
+PlantUML makes an image of every page. Here the pages stand below each other
+in the same diagram, each with its own participants, title, header and
+footer; `%page%` and `%lastpage%` count them.
 
 Anything outside this table is not yet implemented.
 
@@ -311,7 +311,7 @@ forms as arrow `[#color]` modifiers; `defaultFontSize` accepts an integer.
 | `backgroundColor`                  | color | Diagram canvas fill                                 |
 | `defaultFontSize`                  | int   | Base font size for labels / notes / text regions    |
 | `sequenceArrowColor`               | color | Default message arrow stroke (no explicit `[#color]`) |
-| `sequenceLifeLineBackgroundColor`  | color | Lifeline stroke color                               |
+| `sequenceLifeLineBackgroundColor`  | color | Activation bar fill                                 |
 | `participantBackgroundColor`       | color | Actor box fill                                      |
 | `participantBorderColor`           | color | Actor box stroke                                    |
 | `noteBackgroundColor`              | color | Note fill                                           |
@@ -818,7 +818,7 @@ source ─▶ preprocessor ─▶ lexer ─▶ parser ─▶ ast ─▶ layout �
 
 - **`preprocessor`** — handles `!define` / `!if` / `!include` / `!startsub`
   before the lexer ever runs. Pure Dart, no Flutter, no `dart:io`.
-- **`lexer`** — tokenizes the PUML source. Pure Dart, no Flutter.
+- **`lexer`** — finds the diagrams in the source and tells their types apart. Pure Dart, no Flutter.
 - **`parser`** — recursive-descent parse into a typed AST. Pure Dart.
 - **`ast`** — sealed `Diagram` / `SequenceEvent` hierarchy.
 - **`layout`** — assigns positions and sizes via a pluggable `TextMeasurer`.

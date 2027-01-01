@@ -204,7 +204,7 @@ void main() {
         final m = d.events.single as Message;
         expect(m.hidden, isTrue);
         expect(m.color, isNull);
-        expect(m.lineStyle, LineStyle.solid);
+        expect(m.lineStyle, LineStyle.dashed);
         expect(m.head, ArrowHead.filled);
         expect(m.direction, MessageDirection.forward);
       });
@@ -214,7 +214,7 @@ void main() {
         final m = d.events.single as Message;
         expect(m.color, const Color(0xFFFF8800));
         expect(m.hidden, isFalse);
-        expect(m.lineStyle, LineStyle.solid);
+        expect(m.lineStyle, LineStyle.dashed);
       });
 
       test('named color is decoded case-insensitively', () {
@@ -239,11 +239,11 @@ void main() {
         expect(m.color, const Color(0xFFFF0000));
       });
 
-      test('backward solid colored', () {
+      test('a dash on either side of the brackets makes a dashed line', () {
         final d = parseSequence('@startuml\nA <-[#blue]- B\n@enduml\n');
         final m = d.events.single as Message;
         expect(m.direction, MessageDirection.backward);
-        expect(m.lineStyle, LineStyle.solid);
+        expect(m.lineStyle, LineStyle.dashed);
         expect(m.color, const Color(0xFF0000FF));
       });
 
@@ -1792,10 +1792,16 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         // = 8 messages total.
         final messages = d.events.whereType<Message>().toList();
         expect(messages, hasLength(8));
-        // The double space + color-after-suffix line must keep the color.
+        // A colour after `++` is that of the activation, not of the arrow.
         expect(messages[2].from, 'bob');
         expect(messages[2].to, 'bib');
-        expect(messages[2].color, const Color(0xFF005500));
+        expect(messages[2].color, isNull);
+        expect(
+            d.events
+                .whereType<Activate>()
+                .singleWhere((e) => e.participant == 'bib')
+                .color,
+            const Color(0xFF005500));
         expect(messages[2].activation, ActivationSuffix.activateTarget);
         // The three `return`s should unwind in LIFO order:
         //   stack just before first return: (alice,bob),(bob,bob),(bob,bib)
@@ -2456,16 +2462,15 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         expect(d.boxes.single.color, const Color(0xFFADD8E6));
       });
 
-      test('message inside box throws ParserException', () {
-        expect(
-          () => parseSequence('@startuml\n'
-              'box "L"\n'
-              'participant A\n'
-              'A -> A\n'
-              'end box\n'
-              '@enduml\n'),
-          throwsA(isA<ParserException>()),
-        );
+      test('message inside box is part of the diagram', () {
+        final d = parseSequence('@startuml\n'
+            'box "L"\n'
+            'participant A\n'
+            'A -> A\n'
+            'end box\n'
+            '@enduml\n');
+        expect(d.boxes.single.participants.single.alias, 'A');
+        expect(d.events.single, isA<Message>());
       });
 
       test('missing end box throws ParserException', () {
@@ -2478,15 +2483,13 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         );
       });
 
-      test('box without label string throws ParserException', () {
-        expect(
-          () => parseSequence('@startuml\n'
-              'box\n'
-              'participant A\n'
-              'end box\n'
-              '@enduml\n'),
-          throwsA(isA<ParserException>()),
-        );
+      test('box needs no label', () {
+        final d = parseSequence('@startuml\n'
+            'box\n'
+            'participant A\n'
+            'end box\n'
+            '@enduml\n');
+        expect(d.boxes.single.label, isEmpty);
       });
 
       test('multiple boxes are kept in declaration order', () {
@@ -2700,10 +2703,10 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         expect(d.events.single, isA<Message>());
       });
 
-      test('unterminated <style> block throws LexerException', () {
+      test('unterminated <style> block throws ParserException', () {
         expect(
-          () => Lexer().tokenize('@startuml\n<style>\nincomplete\n@enduml\n'),
-          throwsA(isA<LexerException>()),
+          () => parseSequence('@startuml\n<style>\nincomplete\n@enduml\n'),
+          throwsA(isA<ParserException>()),
         );
       });
     });
@@ -2856,10 +2859,10 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         expect(d.decorations.caption, 'Figure 1');
       });
 
-      test('single-line header default center', () {
+      test('single-line header default right', () {
         final d = parseSequence('@startuml\nheader Top Bar\nA -> B\n@enduml\n');
         expect(d.decorations.header!.text, 'Top Bar');
-        expect(d.decorations.header!.align, TextAlign.center);
+        expect(d.decorations.header!.align, TextAlign.right);
       });
 
       test('single-line footer with right alignment', () {
@@ -2909,44 +2912,36 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         expect(d.decorations.footer!.align, TextAlign.center);
       });
 
-      test('duplicate title throws', () {
-        expect(
-          () => parseSequence('@startuml\n'
-              'title First\n'
-              'title Second\n'
-              '@enduml\n'),
-          throwsA(isA<ParserException>()),
-        );
+      test('the last title wins', () {
+        final d = parseSequence('@startuml\n'
+            'title First\n'
+            'title Second\n'
+            '@enduml\n');
+        expect(d.decorations.title, 'Second');
       });
 
-      test('duplicate header throws', () {
-        expect(
-          () => parseSequence('@startuml\n'
-              'header One\n'
-              'header Two\n'
-              '@enduml\n'),
-          throwsA(isA<ParserException>()),
-        );
+      test('the last header wins', () {
+        final d = parseSequence('@startuml\n'
+            'header One\n'
+            'header Two\n'
+            '@enduml\n');
+        expect(d.decorations.header!.text, 'Two');
       });
 
-      test('duplicate footer throws', () {
-        expect(
-          () => parseSequence('@startuml\n'
-              'footer One\n'
-              'footer Two\n'
-              '@enduml\n'),
-          throwsA(isA<ParserException>()),
-        );
+      test('the last footer wins', () {
+        final d = parseSequence('@startuml\n'
+            'footer One\n'
+            'footer Two\n'
+            '@enduml\n');
+        expect(d.decorations.footer!.text, 'Two');
       });
 
-      test('duplicate caption throws', () {
-        expect(
-          () => parseSequence('@startuml\n'
-              'caption One\n'
-              'caption Two\n'
-              '@enduml\n'),
-          throwsA(isA<ParserException>()),
-        );
+      test('the last caption wins', () {
+        final d = parseSequence('@startuml\n'
+            'caption One\n'
+            'caption Two\n'
+            '@enduml\n');
+        expect(d.decorations.caption, 'Two');
       });
 
       test('missing end title throws', () {
@@ -3131,18 +3126,16 @@ Alice -> Bob : ""->"" \\nfrom actor1 to actor2
         expect(d.decorations.legend!.text, 'body');
       });
 
-      test('duplicate legend throws', () {
-        expect(
-          () => parseSequence('@startuml\n'
-              'legend\n'
-              'first\n'
-              'endlegend\n'
-              'legend\n'
-              'second\n'
-              'endlegend\n'
-              '@enduml\n'),
-          throwsA(isA<ParserException>()),
-        );
+      test('the last legend wins', () {
+        final d = parseSequence('@startuml\n'
+            'legend\n'
+            'first\n'
+            'endlegend\n'
+            'legend\n'
+            'second\n'
+            'endlegend\n'
+            '@enduml\n');
+        expect(d.decorations.legend!.text, 'second');
       });
 
       test('missing endlegend throws', () {

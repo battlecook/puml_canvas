@@ -492,7 +492,7 @@ void main() {
                 l.strokeWidth == 0.5 &&
                 (l.from.dx - aSymbols.first.rect.center.dx).abs() < 0.01)
             .single;
-        expect(lifeline.from.dy, aSymbols.first.rect.bottom);
+        expect(lifeline.from.dy, aSymbols.first.rect.bottom + 1);
         expect(lifeline.to.dy, aSymbols.last.rect.top);
       });
     });
@@ -521,14 +521,14 @@ void main() {
         expect(messageLine(scene).head, ArrowHead.open);
       });
 
-      test('openCircle and cross heads propagate', () {
+      test('openCircle and cross are drawn at the end', () {
         final circleScene = layout.layout(
           const SequenceDiagram(events: [
             Message(from: 'A', to: 'B', head: ArrowHead.openCircle),
           ]),
           measurer,
         );
-        expect(messageLine(circleScene).head, ArrowHead.openCircle);
+        expect(circleScene.shapes.whereType<ScenePath>(), hasLength(1));
 
         final crossScene = layout.layout(
           const SequenceDiagram(events: [
@@ -536,7 +536,11 @@ void main() {
           ]),
           measurer,
         );
-        expect(messageLine(crossScene).head, ArrowHead.cross);
+        expect(
+            crossScene.shapes
+                .whereType<SceneLine>()
+                .where((l) => l.strokeWidth == 2),
+            hasLength(2));
       });
 
       test('backward direction sets headAtFrom=true', () {
@@ -552,7 +556,7 @@ void main() {
       test('self-message reuses configured head', () {
         final scene = layout.layout(
           const SequenceDiagram(events: [
-            Message(from: 'A', to: 'A', head: ArrowHead.cross),
+            Message(from: 'A', to: 'A', head: ArrowHead.open),
           ]),
           measurer,
         );
@@ -561,7 +565,7 @@ void main() {
             .where((l) => l.head != null)
             .toList();
         expect(heads, hasLength(1));
-        expect(heads.single.head, ArrowHead.cross);
+        expect(heads.single.head, ArrowHead.open);
       });
     });
 
@@ -655,7 +659,7 @@ void main() {
         expect(cBoxes.first.rect.top, greaterThan(aTopY));
       });
 
-      test('Destroy omits the bottom actor box and emits an X mark', () {
+      test('Destroy emits an X mark on the life line', () {
         final scene = layout.layout(
           const SequenceDiagram(events: [
             Message(from: 'A', to: 'B'),
@@ -668,13 +672,8 @@ void main() {
             .whereType<SceneBox>()
             .where((b) => b.label == 'A')
             .toList();
-        expect(aBoxes, hasLength(1));
-        final aBoxes2 = scene.shapes
-            .whereType<SceneBox>()
-            .where((b) => b.label == 'B')
-            .toList();
-        expect(aBoxes2, hasLength(2));
-        final aTopCenter = aBoxes.single.rect.center.dx;
+        expect(aBoxes, hasLength(2));
+        final aTopCenter = aBoxes.first.rect.center.dx;
         final crossLines = scene.shapes
             .whereType<SceneLine>()
             .where((l) =>
@@ -780,7 +779,7 @@ void main() {
         );
         final coloredBoxes = scene.shapes
             .whereType<SceneBox>()
-            .where((b) => b.fill == blue && b.stroke == blue)
+            .where((b) => b.fill == blue)
             .toList();
         expect(coloredBoxes, hasLength(1));
       });
@@ -1124,7 +1123,7 @@ void main() {
     });
 
     group('newpage', () {
-      test('NewPage between two messages emits a thick horizontal divider', () {
+      test('NewPage between two messages ends the page with a dashed line', () {
         final scene = layout.layout(
           const SequenceDiagram(events: [
             Message(from: 'A', to: 'B'),
@@ -1135,12 +1134,7 @@ void main() {
         );
         final dividers = scene.shapes
             .whereType<SceneLine>()
-            .where((l) =>
-                !l.dashed &&
-                l.head == null &&
-                l.from.dy == l.to.dy &&
-                l.strokeWidth > 2.0 &&
-                (l.to.dx - l.from.dx).abs() > 50)
+            .where((l) => l.dashed && l.from.dy == l.to.dy)
             .toList();
         expect(dividers, hasLength(1));
       });
@@ -1156,12 +1150,7 @@ void main() {
         );
         final dividers = scene.shapes
             .whereType<SceneLine>()
-            .where((l) =>
-                !l.dashed &&
-                l.head == null &&
-                l.from.dy == l.to.dy &&
-                l.strokeWidth > 2.0 &&
-                (l.to.dx - l.from.dx).abs() > 50)
+            .where((l) => l.dashed && l.from.dy == l.to.dy)
             .toList();
         expect(dividers, hasLength(1));
         final titleText = scene.shapes
@@ -1169,7 +1158,8 @@ void main() {
             .where((t) => t.text == 'Page Two')
             .toList();
         expect(titleText, hasLength(1));
-        expect(titleText.single.offset.dy, lessThan(dividers.single.from.dy));
+        expect(
+            titleText.single.offset.dy, greaterThan(dividers.single.from.dy));
       });
 
       test('NewPage increases scene height vs. no page break', () {
@@ -1323,25 +1313,19 @@ void main() {
         expect(messageLine.stroke, explicit);
       });
 
-      test('sequenceLifeLineBackgroundColor sets lifeline stroke', () {
+      test('sequenceLifeLineBackgroundColor fills activations', () {
         const life = Color(0xFF998877);
         final scene = layout.layout(
           const SequenceDiagram(
             decorations: DiagramDecorations(
               skin: SkinParams(sequenceLifeLineBackgroundColor: life),
             ),
-            events: [Message(from: 'A', to: 'B')],
+            events: [Message(from: 'A', to: 'B'), Activate('B')],
           ),
           measurer,
         );
-        final lifelines = scene.shapes
-            .whereType<SceneLine>()
-            .where((l) => l.dashed && l.head == null)
-            .toList();
-        expect(lifelines, isNotEmpty);
-        for (final l in lifelines) {
-          expect(l.stroke, life);
-        }
+        expect(scene.shapes.whereType<SceneBox>().where((b) => b.fill == life),
+            hasLength(1));
       });
 
       test('defaultFontSize is applied to actor labels', () {

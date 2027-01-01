@@ -13,6 +13,12 @@
   `group ... end group`, several notes per action, lists, rules and tables
   in actions and notes, the `skinparam activity...` settings and
   `<style> activityDiagram`. Sizes and routes follow PlantUML.
+- Sequence diagrams: duration arrows (`{a} <-> {b}`), notes side by side
+  (`& note`), `hnote` / `rnote`, `partition`, colours of groups and their
+  tabs, spots and stereotypes of participants, multi-line participants,
+  `maxMessageSize`, message and note alignment, `skinparam` by stereotype,
+  `style strictuml` and `<style> sequenceDiagram`. A participant can be
+  created again after its end.
 - Creole tables (`|= head | cell |`) in texts that show lists and
   separators, such as actions and their notes.
 - Gantt diagrams: closed and open days, resources, pauses, split tasks,
@@ -110,6 +116,16 @@
   `DescriptionDiagram`, and the new layout does what the flag was for.
 - **Breaking:** `SaltDiagram` has a `root` cell instead of `rows`, and
   `SaltRow` is gone.
+- **Breaking:** the `Lexer` hands a sequence diagram to its parser as one
+  `TokenType.sequenceBody`; the token types for names, arrows, keywords and
+  line ends are gone.
+- Sequence diagrams are laid out by PlantUML's rules. Participants stand in
+  the order the source mentions them, frames and notes push others aside,
+  `newpage` starts a page with its own participants instead of drawing a
+  thick line, `-[#red]->` is dashed, a colour after `++` is that of the
+  activation, and destroyed participants keep their foot box.
+- A header is right-aligned by default, and a second `title`, `header`,
+  `footer`, `caption` or `legend` replaces the first instead of throwing.
 - JSON and YAML diagrams look like in PlantUML: no quotes, colours by type
   or list positions, and tables sit next to the row they belong to.
 - Numbers in JSON and words in YAML keep their spelling (`1E5`, `False`),
