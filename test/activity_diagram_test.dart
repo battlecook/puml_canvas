@@ -208,5 +208,14 @@ void main() {
       final x = _diamonds(scene).first.rect;
       expect(_box(scene, 'a').top - x.bottom, moreOrLessEquals(20));
     });
+
+    test('goto leaves with an arrow', () {
+      final scene = _draw(':a;\ngoto x\n:b;');
+      final a = _box(scene, 'a');
+      final heads = _lines(scene).where((l) => l.head != null).toList();
+      expect(heads, hasLength(1));
+      expect(heads.single.to.dy, moreOrLessEquals(a.bottom + 20));
+      expect(gap(scene, 'a', 'b'), moreOrLessEquals(30));
+    });
   });
 }

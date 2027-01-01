@@ -389,7 +389,7 @@ class _Builder {
           weight: 1
         ));
     }
-    final centers = networkSimplex(count, edges, balance: true);
+    final centers = networkSimplex(count, edges, balance: Balance.centred);
     var top = double.infinity;
     for (final (i, t) in tables.indexed) {
       t.y = centers[i] - t.size.height / 2;

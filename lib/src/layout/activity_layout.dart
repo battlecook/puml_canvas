@@ -819,6 +819,20 @@ class _ActivityBuilder {
           _lane = id;
         case ActivityLabel():
           break;
+        case ActivityGoto() when tiles.isNotEmpty && tiles.last.exit != null:
+          // An arrow that leads away; the jump itself is not drawn.
+          tiles.add(_Tile(
+            left: 0,
+            right: 0,
+            height: 0,
+            exit: null,
+            inLane: _lane,
+            outLane: _lane,
+            draw: (_) {},
+          ));
+          arrows.add(pending);
+          pending = null;
+          ended = true;
         case Detach() || Kill() || ActivityGoto() when tiles.isNotEmpty:
           tiles.last = _ending(tiles.last);
           ended = true;

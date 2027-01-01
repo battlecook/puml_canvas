@@ -214,6 +214,47 @@ void main() {
       expect(wide, greaterThan(box.width + 20));
     });
 
+    group('as in Graphviz', () {
+      double x(Scene scene, String name) => _box(scene, name).center.dx;
+
+      test('links are followed in the order of the elements', () {
+        final scene = _scene('class A\nclass B\nclass D\nA --> D\nA --> B');
+        expect(x(scene, 'B'), lessThan(x(scene, 'D')));
+      });
+
+      test('the order of a row does not follow links from below', () {
+        final scene = _scene('A <|-- B\nA <|-- M\nA <|-- D\n'
+            'B --> E\nD --> E\nD --> F');
+        expect(x(scene, 'B'), lessThan(x(scene, 'M')));
+        expect(x(scene, 'M'), lessThan(x(scene, 'D')));
+      });
+
+      test('neighbours change places to avoid crossings', () {
+        final scene = _scene('class A\nclass B\nclass M\nclass D\n'
+            'A --> B\nA --> M\nB --> D\nB --> M');
+        expect(x(scene, 'M'), lessThan(x(scene, 'D')));
+      });
+
+      test('elements with room take the emptier row', () {
+        final scene = _scene('class A\nclass B\nclass M\nclass D\nclass E\n'
+            'class F\nA --> B\nA --> F\nB --> M\nM --> E\nA --> D\nD --> E');
+        expect(_box(scene, 'D').top, _box(scene, 'M').top);
+      });
+
+      test('a link that leaves a package does not widen it', () {
+        double width(String more) {
+          final scene = _scene('package p {\nclass A\nclass B\n}\n'
+              'class M\nA --> B\nB --> M\n$more');
+          return scene.shapes
+              .whereType<ScenePath>()
+              .map((s) => s.path.getBounds().width)
+              .reduce(math.max);
+        }
+
+        expect(width('A --> M'), width(''));
+      });
+    });
+
     test('an empty package with a code names its shape', () {
       final scene = _scene('class A\npackage "f name" <<Node>> as p1 {\n}');
       expect(_texts(scene), containsAll(['p1', '«Node»', 'f name']));

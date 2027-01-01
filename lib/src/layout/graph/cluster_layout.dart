@@ -1,7 +1,9 @@
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/painting.dart';
 
+import 'crossings.dart';
 import 'network_simplex.dart';
 
 /// Where a node sits in its cluster.
@@ -218,7 +220,8 @@ class ClusterGraph {
       }
     }
     final edges = _withoutCycles(index.length, wanted);
-    final layer = networkSimplex(index.length, edges);
+    final layer =
+        networkSimplex(index.length, edges, balance: Balance.evenRanks);
 
     final part = List.generate(index.length, (i) => i);
     int partOf(int i) {
@@ -304,7 +307,27 @@ class ClusterGraph {
     for (final v in _nodes) {
       layers[v.layer].add(v);
     }
-    for (final e in _edges) {
+    // Graphviz follows links in the order in which their ends were declared.
+    final place = <_Vertex, int>{};
+    for (final v in [
+      ..._nodes.where((v) => v.cluster == null),
+      ..._nodes.where((v) => v.cluster != null),
+    ]) {
+      place[v] = place.length;
+    }
+    (int, int, int) rank(int i) {
+      final e = _edges[i];
+      final a = place[e.from]!, b = place[e.to]!;
+      return e.from.layer <= e.to.layer ? (a, b, i) : (b, a, i);
+    }
+
+    final ranks = [for (var i = 0; i < _edges.length; i++) rank(i)]
+      ..sort((x, y) => x.$1 != y.$1
+          ? x.$1 - y.$1
+          : x.$2 != y.$2
+              ? x.$2 - y.$2
+              : x.$3 - y.$3);
+    for (final e in ranks.map((r) => _edges[r.$3])) {
       if (e.from.layer == e.to.layer) {
         if (!identical(e.from, e.to)) e.from.besides.add(e.to);
         continue;
@@ -328,9 +351,10 @@ class ClusterGraph {
                       label.height / 2,
                       leftToRight ? 0 : label.width + 4,
                       label.height / 2),
-          _passing(a, b, layer),
+          _around(a, b),
           NodePlacement.inside,
           isBend: true,
+          ends: (a, b),
         )..layer = layer;
         if (label != null) e.labelBend = bend;
         e.bends.add(bend);
@@ -359,72 +383,19 @@ class ClusterGraph {
     return layers;
   }
 
-  /// Cluster in which the edge from [a] down to [b] passes [layer]: it leaves
-  /// the clusters of [a] at their bottom and enters those of [b] at the top.
-  _Cluster? _passing(_Vertex a, _Vertex b, int layer) {
-    for (_Cluster? c = a.cluster; c != null; c = c.parent) {
-      if (b.isIn(c) || layer <= c.last) return c;
+  /// Innermost cluster around both [a] and [b]. Edges between clusters pass
+  /// outside of them.
+  static _Cluster? _around(_Vertex a, _Vertex b) {
+    var c = a.cluster;
+    while (c != null && !b.isIn(c)) {
+      c = c.parent;
     }
-    for (_Cluster? c = b.cluster; c != null; c = c.parent) {
-      if (layer >= c.first) return c;
-    }
-    return null;
+    return c;
   }
 
   // ------------------------------------------------------------- ordering
 
   void _orderLayers(List<List<_Vertex>> layers) {
-    // Start in reading order, one connected part after the other.
-    final seen = <_Vertex>{};
-    final order = List.generate(layers.length, (_) => <_Vertex>[]);
-    final part = <_Vertex, int>{};
-    var parts = 0;
-    final groups = {
-      for (final nodes in _together)
-        for (final v in nodes) v: nodes
-    };
-    // To the right, the content of clusters keeps the order of the source.
-    final inClusters =
-        leftToRight ? const <_Cluster, List<_Vertex>>{} : _contentOrder(groups);
-    void visit(_Vertex start) {
-      if (seen.contains(start)) return;
-      parts++;
-      final stack = [start];
-      while (stack.isNotEmpty) {
-        final next = stack.removeLast();
-        if (seen.contains(next)) continue;
-        final inside = next.isBend ? null : inClusters[next.outermost];
-        for (final v in inside ?? [next]) {
-          if (!seen.add(v)) continue;
-          order[v.layer].add(v);
-          part[v] = parts;
-          stack
-            ..addAll(v.above.map((l) => l.$1).toList().reversed)
-            ..addAll(v.below.map((l) => l.$1).toList().reversed)
-            ..addAll(v.besides.reversed);
-        }
-      }
-    }
-
-    _leading.forEach(visit);
-    // What is in no cluster comes before the clusters.
-    final all = [
-      ..._nodes.where((v) => v.cluster == null),
-      ..._nodes.where((v) => v.cluster != null),
-      for (final layer in layers) ...layer.where((v) => v.isBend),
-    ];
-    final tops = _topsOfParts(all);
-    for (final v in all) {
-      if (seen.contains(v)) continue;
-      groups[v]?.forEach(visit);
-      visit(tops[v]!);
-      visit(v);
-    }
-    if (leftToRight) _reverseParts(order, part);
-    for (var i = 0; i < layers.length; i++) {
-      layers[i].setAll(0, order[i]);
-    }
-
     final constraints = <(Object, Object)>[];
     for (final v in _nodes) {
       for (final w in v.besides) {
@@ -432,98 +403,247 @@ class ClusterGraph {
         if (pair != null) constraints.add(pair);
       }
     }
-    void settle() {
-      _alignClusters(layers, constraints);
-      for (final layer in layers) {
-        _number(layer);
+    final isBefore = _reachable(constraints);
+    final groups = {
+      for (final nodes in _together)
+        for (final v in nodes) v: nodes
+    };
+
+    // First with the outermost clusters closed, one connected part after the
+    // other.
+    final closed = {
+      for (final c in _clusters)
+        if (c.parent == null && c.first <= c.last) c
+    };
+    final rows = [
+      for (final layer in layers)
+        {for (final v in layer) v.itemIn(null)}.toList()
+    ];
+    var cells = _cellsOf(rows, layers, closed);
+    final all = [
+      for (final v in _nodes)
+        if (v.cluster == null) cells.at(v, v.layer),
+      for (final c in closed) cells.at(c, c.first),
+      for (final layer in cells.layers) ...layer,
+    ];
+    final first = _firstOrder(all, groups, cells);
+    for (var y = 0; y < rows.length; y++) {
+      cells.layers[y].setAll(0, first[y]);
+    }
+    for (final part in _parts(all)) {
+      final own = [
+        for (final layer in cells.layers) layer.where(part.contains).toList()
+      ];
+      CrossingReducer(own, isBefore).reduce(
+          other: () => _spread(all.where(part.contains), layers.length, cells,
+              down: false));
+      // Parts take the places they had.
+      for (var y = 0; y < rows.length; y++) {
+        var next = 0;
+        final layer = cells.layers[y];
+        for (var i = 0; i < layer.length; i++) {
+          if (part.contains(layer[i])) layer[i] = own[y][next++];
+        }
       }
     }
 
-    settle();
-    var best = [
-      for (final l in layers) [...l]
-    ];
-    var bestCrossings = _crossings(layers);
-    if (bestCrossings > 0 && inClusters.isNotEmpty) {
-      // Clusters keep their place when moving their content is enough.
-      final fixed = [...constraints];
-      for (final layer in layers) {
-        final items = {for (final v in layer) v.itemIn(null)}.toList();
-        for (var i = 1; i < items.length; i++) {
-          fixed.add((items[i - 1], items[i]));
-        }
-      }
-      for (var pass = 0; pass < 4 && bestCrossings > 0; pass++) {
-        final down = pass.isEven;
-        for (var k = 1; k < layers.length; k++) {
-          _sortByNeighbours(
-              layers[down ? k : layers.length - 1 - k], down, fixed);
-        }
-        settle();
-        if (_crossings(layers) > 0) continue;
-        bestCrossings = 0;
-        best = [
-          for (final l in layers) [...l]
+    // Then open one cluster after the other, from the outside inwards.
+    final content = _contentOrder(groups);
+    final waiting = [...closed];
+    while (waiting.isNotEmpty) {
+      final c = waiting.removeAt(0);
+      final inner = [
+        for (final k in _clusters)
+          if (identical(k.parent, c) && k.first <= k.last) k
+      ];
+      closed
+        ..remove(c)
+        ..addAll(inner);
+      waiting.insertAll(0, inner);
+      for (var y = c.first; y <= c.last; y++) {
+        final items = {
+          for (final v in content[c.top]!)
+            if (v.layer == y && v.isIn(c)) v.itemIn(c),
+          for (final v in layers[y])
+            if (v.isIn(c)) v.itemIn(c),
+        };
+        rows[y] = [
+          for (final cell in cells.layers[y])
+            if (identical(cell.item, c)) ...items else cell.item
         ];
       }
-      for (var i = 0; i < layers.length; i++) {
-        layers[i].setAll(0, best[i]);
-        _number(layers[i]);
+      for (var y = 0; y < rows.length; y++) {
+        if (y < c.first || y > c.last) {
+          rows[y] = [for (final cell in cells.layers[y]) cell.item];
+        }
       }
+      cells = _cellsOf(rows, layers, closed);
+      CrossingReducer(cells.layers, isBefore, only: c).reduce();
     }
-    for (var pass = 0; pass < 16 && bestCrossings > 0; pass++) {
-      final down = pass.isEven;
-      for (var k = 1; k < layers.length; k++) {
-        final layer = layers[down ? k : layers.length - 1 - k];
-        _sortByNeighbours(layer, down, constraints);
-      }
-      settle();
-      _swapNeighbours(layers);
-      final crossings = _crossings(layers);
-      if (crossings < bestCrossings) {
-        bestCrossings = crossings;
-        best = [
-          for (final l in layers) [...l]
-        ];
-      }
+    CrossingReducer(cells.layers, isBefore).reduce();
+    for (var y = 0; y < layers.length; y++) {
+      layers[y].setAll(0, cells.layers[y].map((c) => c.item as _Vertex));
     }
-    for (var i = 0; i < layers.length; i++) {
-      layers[i].setAll(0, best[i]);
-      _number(layers[i]);
-    }
+    _alignClusters(layers, constraints);
+    layers.forEach(_number);
   }
 
-  /// For every vertex the first one of its connected part with nothing above.
-  static Map<_Vertex, _Vertex> _topsOfParts(List<_Vertex> all) {
-    final members = <_Cluster, List<_Vertex>>{};
-    for (final v in all) {
-      if (v.outermost case final c?) (members[c] ??= []).add(v);
+  /// Whether the first item comes before the second one in [pairs].
+  static bool Function(Object, Object) _reachable(
+      List<(Object, Object)> pairs) {
+    final next = <Object, Set<Object>>{};
+    for (final (a, b) in pairs) {
+      (next[a] ??= {}).add(b);
     }
-    final place = {for (var i = 0; i < all.length; i++) all[i]: i};
-    final tops = <_Vertex, _Vertex>{};
+    final found = <Object, Set<Object>>{};
+    return (a, b) {
+      if (!next.containsKey(a)) return false;
+      final after = found[a] ??= () {
+        final seen = <Object>{};
+        final stack = [...next[a]!];
+        while (stack.isNotEmpty) {
+          final item = stack.removeLast();
+          if (seen.add(item)) stack.addAll(next[item] ?? const {});
+        }
+        return seen;
+      }();
+      return after.contains(b);
+    };
+  }
+
+  /// Cells for the items of [rows], where the clusters of [closed] count as
+  /// one item per layer.
+  _Cells _cellsOf(List<List<Object>> rows, List<List<_Vertex>> layers,
+      Set<_Cluster> closed) {
+    final cells = _Cells();
+    for (var y = 0; y < rows.length; y++) {
+      cells.layers.add([
+        for (final item in rows[y])
+          cells.all[(item, y)] = Cell(item,
+              item is _Cluster ? item.parent : (item as _Vertex).cluster, y)
+      ]);
+    }
+    Cell cellOf(_Vertex v) {
+      Object item = v;
+      for (_Cluster? c = v.cluster; c != null; c = c.parent) {
+        if (closed.contains(c)) item = c;
+      }
+      return cells.at(item, v.layer);
+    }
+
+    for (final c in closed) {
+      for (var y = c.first; y < c.last; y++) {
+        cells.at(c, y).link(cells.at(c, y + 1), 1000);
+      }
+    }
+    for (final v in [
+      ..._nodes,
+      ...layers.expand((l) => l.where((v) => v.isBend))
+    ]) {
+      final from = cellOf(v);
+      for (final (w, _) in v.below) {
+        final to = cellOf(w);
+        if (!identical(from.item, to.item)) from.link(to, 1);
+      }
+      for (final w in v.besides) {
+        final to = cellOf(w);
+        if (identical(from, to)) continue;
+        from.besides.add(to);
+        to.before.add(from);
+      }
+    }
+    return cells;
+  }
+
+  /// The connected parts of [all].
+  static List<Set<Cell>> _parts(List<Cell> all) {
+    final seen = <Cell>{};
+    final parts = <Set<Cell>>[];
     for (final start in all) {
-      if (tops.containsKey(start)) continue;
-      final found = <_Vertex>{};
+      if (seen.contains(start)) continue;
+      final part = <Cell>{};
       final stack = [start];
       while (stack.isNotEmpty) {
-        final v = stack.removeLast();
-        if (!found.add(v)) continue;
+        final c = stack.removeLast();
+        if (!part.add(c)) continue;
         stack
-          ..addAll(v.above.map((l) => l.$1))
-          ..addAll(v.below.map((l) => l.$1))
-          ..addAll(v.besides)
-          ..addAll(members.remove(v.outermost) ?? const []);
+          ..addAll(c.above.map((l) => l.$1))
+          ..addAll(c.below.map((l) => l.$1))
+          ..addAll(c.before)
+          ..addAll(c.besides);
       }
-      var top = start;
-      for (final v in found) {
-        if (v.above.isNotEmpty) continue;
-        if (top.above.isNotEmpty || place[v]! < place[top]!) top = v;
-      }
-      for (final v in found) {
-        tops[v] = top;
+      seen.addAll(part);
+      parts.add(part);
+    }
+    return parts;
+  }
+
+  /// Order of [from] and everything linked below (above) them, row by row
+  /// from those with nothing above (below).
+  static List<List<Cell>> _spread(Iterable<Cell> from, int count, _Cells cells,
+      {bool down = true, Set<Cell>? seen}) {
+    final order = List.generate(count, (_) => <Cell>[]);
+    final found = seen ?? <Cell>{};
+    List<(Cell, int)> next(Cell c) => down ? c.below : c.above;
+    void visit(Cell start) {
+      final queue = Queue.of([start]);
+      while (queue.isNotEmpty) {
+        final c = queue.removeFirst();
+        if (found.contains(c)) continue;
+        final whole = c.item is _Cluster ? cells.layersOf(c.item) : [c];
+        for (final part in whole) {
+          found.add(part);
+          order[part.layer].add(part);
+          for (final w in part.besides.reversed) {
+            queue.addFirst(w);
+          }
+          queue.addAll(next(part).map((l) => l.$1));
+        }
       }
     }
-    return tops;
+
+    bool isEnd(Cell c) => (c.item is _Cluster ? cells.layersOf(c.item) : [c])
+        .every((part) => (down ? part.above : part.below)
+            .every((l) => identical(l.$1.item, c.item)));
+    from.where(isEnd).forEach(visit);
+    from.forEach(visit);
+    return order;
+  }
+
+  List<List<Cell>> _firstOrder(
+      List<Cell> all, Map<_Vertex, List<_Vertex>> groups, _Cells cells) {
+    final count = cells.layers.length;
+    final result = List.generate(count, (_) => <Cell>[]);
+    final seen = <Cell>{};
+    final partOf = <Cell, int>{};
+    final parts = _parts(all);
+    for (final (i, part) in parts.indexed) {
+      for (final c in part) {
+        partOf[c] = i;
+      }
+    }
+    final number = <Cell, int>{};
+    var numbers = 0;
+    void add(Iterable<Cell> from) {
+      final order = _spread(from, count, cells, seen: seen);
+      for (var y = 0; y < count; y++) {
+        for (final c in order[y]) {
+          number[c] = numbers;
+        }
+        result[y].addAll(order[y]);
+      }
+    }
+
+    Cell cellOf(_Vertex v) => cells.at(v.itemIn(null), v.layer);
+    final inPart = [for (final part in parts) all.where(part.contains).toSet()];
+    for (final c in [..._leading.map(cellOf), ...all]) {
+      if (seen.contains(c)) continue;
+      numbers++;
+      if (groups[c.item] case final group?) add(group.map(cellOf));
+      add(inPart[partOf[c]!]);
+    }
+    if (leftToRight) _reverseParts(result, number);
+    return result;
   }
 
   /// First order of everything inside the outermost clusters. As in Graphviz
@@ -540,24 +660,28 @@ class ClusterGraph {
       if (v.cluster case final c?) (own[c] ??= []).add(v);
     }
     final found = <_Vertex>{};
+    // To the right, the order of the source stays.
+    Iterable<T> turned<T>(List<T> items) =>
+        leftToRight ? items : items.reversed;
     List<_Vertex> contentOf(_Cluster c) {
       final result = <_Vertex>[];
       late final void Function(_Vertex) visit;
       visit = (start) {
-        final stack = [start];
-        while (stack.isNotEmpty) {
-          final v = stack.removeLast();
+        final queue = Queue.of([start]);
+        while (queue.isNotEmpty) {
+          final v = queue.removeFirst();
           if (!identical(v.cluster, c) || !found.add(v)) continue;
           result.add(v);
-          stack
-            ..addAll(v.below.map((l) => l.$1).toList().reversed)
-            ..addAll(v.besides.reversed);
+          for (final w in v.besides.reversed) {
+            queue.addFirst(w);
+          }
+          queue.addAll(v.below.map((l) => l.$1));
         }
       };
-      final mine = own[c] ?? const <_Vertex>[];
+      final mine = turned(own[c] ?? const <_Vertex>[]);
       bool starts(_Vertex v) =>
           v.above.every((l) => !identical(l.$1.cluster, c));
-      for (final v in mine.reversed) {
+      for (final v in mine) {
         final group = groups[v];
         if (group == null) {
           if (starts(v)) visit(v);
@@ -565,8 +689,8 @@ class ClusterGraph {
           group.forEach(visit);
         }
       }
-      mine.reversed.forEach(visit);
-      for (final k in (inner[c] ?? const <_Cluster>[]).reversed) {
+      mine.forEach(visit);
+      for (final k in turned(inner[c] ?? const <_Cluster>[])) {
         result.addAll(contentOf(k));
       }
       return result;
@@ -580,7 +704,7 @@ class ClusterGraph {
 
   /// Unconnected [part]s stack upwards when the layers run to the right. A
   /// cluster belongs to one part with everything linked to its content.
-  void _reverseParts(List<List<_Vertex>> order, Map<_Vertex, int> part) {
+  void _reverseParts(List<List<Cell>> order, Map<Cell, int> part) {
     final parent = <int, int>{};
     int find(int p) {
       while (parent[p] != null) {
@@ -589,33 +713,31 @@ class ClusterGraph {
       return p;
     }
 
-    void join(int a, int b) {
-      a = find(a);
-      b = find(b);
+    final firstOf = <Object, int>{};
+    void join(Object item, int p) {
+      final a = find(firstOf.putIfAbsent(item, () => p)), b = find(p);
       if (a != b) parent[math.max(a, b)] = math.min(a, b);
     }
 
-    final firstIn = <_Cluster, int>{};
-    for (final v in _nodes) {
-      var top = v.cluster;
-      if (top == null) continue;
-      while (top!.parent != null) {
-        top = top.parent;
+    final together = {
+      for (final nodes in _together)
+        for (final v in nodes) v.itemIn(null): nodes
+    };
+    final clusters = <int>{};
+    part.forEach((c, p) {
+      if (c.item is _Cluster) {
+        clusters.add(p);
+        join(c.item, p);
       }
-      join(firstIn.putIfAbsent(top, () => part[v]!), part[v]!);
-    }
-    for (final nodes in _together) {
-      for (final v in nodes.skip(1)) {
-        join(part[nodes.first]!, part[v]!);
-      }
-    }
+      if (together[c.item] case final nodes?) join(nodes, p);
+    });
     // Parts without clusters count as the first ones.
-    final clustered = {for (final p in firstIn.values) find(p)};
+    final clustered = {for (final p in clusters) find(p)};
     int rank(int p) => clustered.contains(p) ? p + part.length : p;
     for (final layer in order) {
-      final groups = <int, List<_Vertex>>{};
-      for (final v in layer) {
-        (groups[find(part[v]!)] ??= []).add(v);
+      final groups = <int, List<Cell>>{};
+      for (final c in layer) {
+        (groups[find(part[c]!)] ??= []).add(c);
       }
       final keys = groups.keys.toList()..sort((a, b) => rank(b) - rank(a));
       layer
@@ -632,10 +754,7 @@ class ClusterGraph {
 
   /// The two items holding [v] and [w] directly below their common cluster.
   static (Object, Object)? _siblings(_Vertex v, _Vertex w) {
-    _Cluster? common = v.cluster;
-    while (common != null && !w.isIn(common)) {
-      common = common.parent;
-    }
+    final common = _around(v, w);
     final a = v.itemIn(common), b = w.itemIn(common);
     return identical(a, b) ? null : (a, b);
   }
@@ -691,53 +810,6 @@ class ClusterGraph {
     return result;
   }
 
-  void _sortByNeighbours(
-      List<_Vertex> layer, bool down, List<(Object, Object)> constraints) {
-    final keys = <_Vertex, double>{};
-    for (final v in layer) {
-      final links = down ? v.above : v.below;
-      if (links.isEmpty) continue;
-      final p = [for (final l in links) l.$1.position]..sort();
-      final m = p.length ~/ 2;
-      keys[v] = p.length.isOdd ? p[m].toDouble() : (p[m - 1] + p[m]) / 2;
-    }
-    for (final v in layer) {
-      for (final w in v.besides) {
-        if (keys[v] case final k? when !keys.containsKey(w)) {
-          keys[w] = k + 0.01;
-        } else if (keys[w] case final k? when !keys.containsKey(v)) {
-          keys[v] = k - 0.01;
-        }
-      }
-    }
-    final sorted = _arrange(layer, null, (items, groups) {
-      final itemKeys = <Object, double>{};
-      for (final item in items) {
-        final known = [
-          for (final v in groups[item]!)
-            if (keys[v] case final k?) k
-        ];
-        if (known.isNotEmpty) {
-          itemKeys[item] = known.reduce((a, b) => a + b) / known.length;
-        }
-      }
-      // Items without neighbours stay in their place.
-      final movable = items.where(itemKeys.containsKey).toList();
-      final before = {for (var i = 0; i < movable.length; i++) movable[i]: i};
-      movable.sort((a, b) {
-        final c = itemKeys[a]!.compareTo(itemKeys[b]!);
-        return c != 0 ? c : before[a]!.compareTo(before[b]!);
-      });
-      var next = 0;
-      final merged = [
-        for (final i in items) itemKeys.containsKey(i) ? movable[next++] : i
-      ];
-      return _respect(merged, constraints);
-    });
-    layer.setAll(0, sorted);
-    _number(layer);
-  }
-
   /// Gives sibling clusters the same left-to-right order in every layer.
   void _alignClusters(
       List<List<_Vertex>> layers, List<(Object, Object)> constraints) {
@@ -777,61 +849,11 @@ class ClusterGraph {
     }
   }
 
-  static int _crossings(List<List<_Vertex>> layers) {
-    var total = 0;
-    for (final layer in layers) {
-      final ends = <int>[];
-      for (final v in layer) {
-        final targets = [for (final l in v.below) l.$1.position];
-        for (final t in targets) {
-          for (final e in ends) {
-            if (e > t) total++;
-          }
-        }
-        ends.addAll(targets);
-      }
-    }
-    return total;
-  }
-
-  /// Exchanges adjacent nodes of the same cluster while that helps.
-  static void _swapNeighbours(List<List<_Vertex>> layers) {
-    int cost(_Vertex a, _Vertex b) {
-      var n = 0;
-      for (final (x, y) in [(a.above, b.above), (a.below, b.below)]) {
-        for (final p in x) {
-          for (final q in y) {
-            if (p.$1.position > q.$1.position) n++;
-          }
-        }
-      }
-      return n;
-    }
-
-    for (var pass = 0; pass < 8; pass++) {
-      var changed = false;
-      for (final layer in layers) {
-        for (var i = 0; i + 1 < layer.length; i++) {
-          final a = layer[i], b = layer[i + 1];
-          if (!identical(a.cluster, b.cluster) ||
-              a.besides.isNotEmpty ||
-              b.besides.isNotEmpty ||
-              layer
-                  .any((v) => v.besides.contains(a) || v.besides.contains(b))) {
-            continue;
-          }
-          if (cost(b, a) < cost(a, b)) {
-            layer[i] = b..position = i;
-            layer[i + 1] = a..position = i + 1;
-            changed = true;
-          }
-        }
-      }
-      if (!changed) break;
-    }
-  }
-
   // ----------------------------------------------------------- coordinates
+
+  /// Room around a bend; labels bring their own.
+  static double _roomOf(_Vertex v) =>
+      v.isBend && v.extent == EdgeInsets.zero ? _bendRoom : 0;
 
   void _assignX(List<List<_Vertex>> layers) {
     var count = 0;
@@ -881,41 +903,63 @@ class ClusterGraph {
         }
         if (i + 1 == layer.length) continue;
         final w = layer[i + 1];
-        final pair = _siblings(v, w);
-        if (pair == null) continue;
-        final (a, b) = pair;
-        final gap = math.max(
-            wide[(v, w)] ?? 0,
-            a is _Cluster || b is _Cluster
-                ? clusterGap
-                : v.isBend && w.isBend
-                    ? math.min(nodeGap, 10.0)
-                    : nodeGap);
-        apart(
-          a is _Cluster ? right[a]! : x,
-          index[b]!,
-          gap +
-              (a is _Vertex ? a.extent.right : 0) +
-              (b is _Vertex ? b.extent.left : 0),
-        );
+        final gap = nodeGap + _roomOf(v) + _roomOf(w);
+        apart(x, index[w]!,
+            math.max(wide[(v, w)] ?? 0, gap) + v.extent.right + w.extent.left);
+      }
+      // Clusters keep their distance from all but the edges that leave them.
+      for (final c in used) {
+        final from = layer.indexWhere((v) => v.isIn(c));
+        if (from < 0) continue;
+        final to = layer.lastIndexWhere((v) => v.isIn(c));
+        final before = layer
+            .take(from)
+            .toList()
+            .reversed
+            .where((v) => !v.touches(c))
+            .firstOrNull;
+        if (before != null) {
+          final (a, b) = _siblings(before, layer[from])!;
+          if (identical(b, c)) {
+            a is _Cluster
+                ? apart(right[a]!, index[c]!, clusterGap)
+                : apart(index[before]!, index[c]!,
+                    clusterGap + before.extent.right);
+          }
+        }
+        final after =
+            layer.skip(to + 1).where((v) => !v.touches(c)).firstOrNull;
+        if (after != null) {
+          final (a, b) = _siblings(layer[to], after)!;
+          if (identical(a, c) && b is _Vertex) {
+            apart(right[c]!, index[b]!, clusterGap + b.extent.left);
+          }
+        }
+      }
+    }
+    final degree = <_Vertex, int>{};
+    for (final e in _edges) {
+      for (final v in [e.from, e.to]) {
+        degree[v] = (degree[v] ?? 0) + 1;
       }
     }
     // Straightness: an extra node per link turns |x1 - x2| into two lengths.
     for (final layer in layers) {
       for (final v in layer) {
         for (final (w, weight) in v.below) {
-          final factor = v.isBend && w.isBend
-              ? 8
-              : v.isBend || w.isBend
-                  ? 2
-                  : 1;
+          int kind(_Vertex v) => v.isBend
+              ? 2
+              : (degree[v] ?? 0) <= 1
+                  ? 1
+                  : 0;
+          final factor = _straightness[kind(v)][kind(w)];
           final helper = count++;
           apart(helper, index[v]!, 0, weight * factor);
           apart(helper, index[w]!, 0, weight * factor);
         }
       }
     }
-    final x = networkSimplex(count, edges, balance: true);
+    final x = networkSimplex(count, edges, balance: Balance.centred);
     for (final layer in layers) {
       for (final v in layer) {
         v.x = x[index[v]!].toDouble();
@@ -1187,6 +1231,22 @@ class _Cluster {
   double reachDown = 0;
 
   _Cluster(this.parent, this.margin, this.minWidth);
+
+  /// The outermost cluster around this one.
+  _Cluster get top => parent?.top ?? this;
+}
+
+class _Cells {
+  final layers = <List<Cell>>[];
+  final all = <(Object, int), Cell>{};
+
+  Cell at(Object item, int layer) => all[(item, layer)]!;
+
+  /// The cells of a closed cluster.
+  List<Cell> layersOf(Object cluster) {
+    final c = cluster as _Cluster;
+    return [for (var y = c.first; y <= c.last; y++) at(c, y)];
+  }
 }
 
 class _Vertex {
@@ -1206,15 +1266,17 @@ class _Vertex {
   /// Nodes of the same layer that belong to the right of this one.
   final besides = <_Vertex>[];
 
-  _Vertex(this.extent, this.cluster, this.placement, {this.isBend = false});
+  /// Ends of the edge that bends here.
+  final (_Vertex, _Vertex)? ends;
 
-  _Cluster? get outermost {
-    var c = cluster;
-    while (c?.parent != null) {
-      c = c!.parent;
-    }
-    return c;
-  }
+  _Vertex(this.extent, this.cluster, this.placement,
+      {this.isBend = false, this.ends});
+
+  /// Whether the edge that bends here has an end in [c].
+  bool touches(_Cluster c) =>
+      ends != null && (ends!.$1.isIn(c) || ends!.$2.isIn(c));
+
+  _Cluster? get outermost => cluster?.top;
 
   bool isIn(_Cluster? c) {
     if (c == null) return true;
@@ -1253,3 +1315,14 @@ class _Edge {
   _Edge(this.from, this.to, this.length, this.weight, this.sameLayer,
       this.label, this.labelOnLine);
 }
+
+/// Importance of straight links between nodes with several links, nodes with
+/// a single one, and bends.
+const _straightness = [
+  [1, 1, 1],
+  [1, 2, 2],
+  [1, 2, 4],
+];
+
+/// Room on both sides of a bend, besides the gap between nodes.
+const _bendRoom = 9.0;

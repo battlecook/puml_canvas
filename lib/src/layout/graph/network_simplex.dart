@@ -3,14 +3,23 @@ import 'dart:math' as math;
 /// `rank[to] - rank[from] >= minLength`, costing [weight] per unit of length.
 typedef SimplexEdge = ({int from, int to, int minLength, int weight});
 
+enum Balance {
+  none,
+
+  /// In the middle of their range.
+  centred,
+
+  /// On the rank of their range with the fewest nodes.
+  evenRanks,
+}
+
 /// Assigns integer ranks to [nodeCount] nodes that satisfy every edge and
 /// minimise the total weighted edge length (Gansner et al., "A Technique for
 /// Drawing Directed Graphs"). The edges must form an acyclic graph.
 ///
-/// With [balance], nodes that could move at no cost are centred in their
-/// range. The lowest rank of the result is 0.
+/// [balance] places the nodes that could move at no cost. The lowest rank of the result is 0.
 List<int> networkSimplex(int nodeCount, List<SimplexEdge> edges,
-    {bool balance = false}) {
+    {Balance balance = Balance.none}) {
   if (nodeCount == 0) return const [];
   return (_NetworkSimplex(nodeCount, edges)..solve(balance)).rank;
 }
@@ -67,7 +76,7 @@ class _NetworkSimplex {
 
   int _slack(SimplexEdge e) => rank[e.to] - rank[e.from] - e.minLength;
 
-  void solve(bool balance) {
+  void solve(Balance balance) {
     _longestPath();
     _tightTree();
     _index();
@@ -92,7 +101,8 @@ class _NetworkSimplex {
       _inTree[entering] = true;
       _index();
     }
-    if (balance) {
+    if (balance == Balance.evenRanks) _even();
+    if (balance == Balance.centred) {
       for (var v = 0; v < n; v++) {
         if (_parentEdge[v] < 0 || _cutValue(v) != 0) continue;
         final e = _entering(v);
@@ -105,6 +115,36 @@ class _NetworkSimplex {
     rank.removeLast();
     for (var v = 0; v < rank.length; v++) {
       rank[v] -= base;
+    }
+  }
+
+  void _even() {
+    final count = <int, int>{};
+    for (var v = 0; v < n - 1; v++) {
+      count[rank[v]] = (count[rank[v]] ?? 0) + 1;
+    }
+    for (var v = 0; v < n - 1; v++) {
+      if (_netFlow[v] != 0) continue;
+      int? low, high;
+      for (final k in _incident[v]) {
+        final e = edges[k];
+        if (e.from == n - 1) continue;
+        if (e.to == v) {
+          low = math.max(
+              low ?? rank[e.from] + e.minLength, rank[e.from] + e.minLength);
+        } else {
+          high = math.min(
+              high ?? rank[e.to] - e.minLength, rank[e.to] - e.minLength);
+        }
+      }
+      if (low == null || high == null) continue;
+      var best = low;
+      for (var r = low + 1; r <= high; r++) {
+        if ((count[r] ?? 0) < (count[best] ?? 0)) best = r;
+      }
+      count[rank[v]] = count[rank[v]]! - 1;
+      count[best] = (count[best] ?? 0) + 1;
+      rank[v] = best;
     }
   }
 

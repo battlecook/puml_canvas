@@ -138,6 +138,12 @@
   colours them where the font can. Loops with `while` have the spacing of
   PlantUML, and empty packages with a code and a shape such as `<<Node>>`
   show both in class diagrams.
+- The layout of class, state and component like diagrams follows the steps of
+  Graphviz more closely: the order within rows, the row of elements that fit
+  in several, and the horizontal place of elements. Links between packages
+  pass outside of them.
+- `goto` in activity diagrams leaves with an arrow. The line to the label,
+  which PlantUML draws across the boxes, is not drawn.
 - **Breaking:** `UseCaseDiagram` and `ComponentDiagram` with their node,
   relation and container classes are replaced by `DescriptionDiagram`,
   `DescriptionElement` and `DescriptionLink`; `UseCaseLayout` and
