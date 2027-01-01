@@ -221,6 +221,10 @@ class SequenceParser extends LineBodyParser {
       return;
     }
     if (_parseMessage(s)) return;
+    // Business actors are for use case diagrams.
+    if (_re(r'(actor|usecase)/').hasMatch(s)) {
+      throw error('Unexpected "$s"');
+    }
     var m = _participant.firstMatch(s);
     if (m != null) {
       final p = _declare(_participantKinds[m[2]!.toLowerCase()]!, m[3]!);

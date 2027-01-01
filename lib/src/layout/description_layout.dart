@@ -148,6 +148,16 @@ class _Theme {
   }
 }
 
+/// Texts and size of a package without content.
+class _Folder {
+  final TextBlock title;
+  final Offset titleAt;
+  final TextBlock? body;
+  final Offset bodyAt;
+  final Size size;
+  const _Folder(this.title, this.titleAt, this.body, this.bodyAt, this.size);
+}
+
 /// A placed or measured element.
 class _Item {
   final DescriptionElement element;
@@ -187,6 +197,9 @@ class _Drawing {
 
   /// Compartments of classes, objects and maps by element.
   final _boxes = <String, _ClassBox>{};
+
+  /// Of the packages without content.
+  final _folders = <String, _Folder>{};
 
   /// States with content of their own.
   final _inner = <String, _InnerDrawing>{};
@@ -228,7 +241,7 @@ class _Drawing {
     if (e.kind == ElementKind.component && _componentStyle == 'rectangle') {
       return ElementKind.rectangle;
     }
-    if (e.kind == ElementKind.package && e.children.isNotEmpty) {
+    if (e.kind == ElementKind.package) {
       final style = theme.any(['packagestyle'])?.toLowerCase();
       return switch (style) {
         'rectangle' || 'rect' => ElementKind.rectangle,
@@ -366,7 +379,8 @@ class _Drawing {
         ? base
         : base.copyWith(color: e.style.text);
     return e.children.isNotEmpty && e.kind != ElementKind.state ||
-            e.kind == ElementKind.package
+            e.kind == ElementKind.package &&
+                (diagram.classes || _kindOf(e) == ElementKind.package)
         ? style.copyWith(fontWeight: FontWeight.bold)
         : style;
   }
@@ -462,11 +476,10 @@ class _Drawing {
     final cluster = graph.addCluster(
       parent: parent,
       margin: EdgeInsets.fromLTRB(
-        kind == ElementKind.stack || kind == ElementKind.hexagon ? 26 : 16,
+        kind == ElementKind.stack ? 26 : 16,
         titled ? room.top + text.size.height + room.below : 16 + extra,
         switch (kind) {
           ElementKind.stack ||
-          ElementKind.hexagon ||
           ElementKind.node ||
           ElementKind.action ||
           ElementKind.queue =>
@@ -478,7 +491,8 @@ class _Drawing {
       minWidth: text.size.width +
           switch (kind) {
             ElementKind.component || ElementKind.artifact => 50,
-            ElementKind.stack || ElementKind.hexagon || ElementKind.node => 40,
+            ElementKind.stack || ElementKind.node => 40,
+            ElementKind.hexagon => 15,
             _ => 22,
           },
     );
@@ -507,10 +521,21 @@ class _Drawing {
           if (e.attachedTo != null) ...[e.id, e.attachedTo!],
       };
 
-  /// Puts elements without links into a roughly square grid.
+  /// Puts elements without links into a roughly square grid. In state
+  /// diagrams they come first, with all that stands for itself.
   void _arrangeLoose(ClusterGraph graph, List<DescriptionElement> siblings) {
-    if (diagram.unlinkedInRow) return;
     final linked = _linked;
+    if (diagram.unlinkedInRow) {
+      graph.keepTogether([
+        for (final e in siblings)
+          if (e.children.isEmpty
+              ? !linked.contains(e.id) &&
+                  _placement(e.kind) == NodePlacement.inside
+              : _standsAlone(e))
+            _items[e.id]!.node!
+      ], leading: true);
+      return;
+    }
     final loose = [
       for (final e in siblings)
         if (!e.container &&
@@ -543,6 +568,12 @@ class _Drawing {
       final size = Size(width, title.size.height + 4 + table.size.height);
       return _Item(e, title, size, size.center(Offset.zero));
     }
+    if (e.kind == ElementKind.package &&
+        (diagram.classes || kind == ElementKind.package)) {
+      final folder = _folders[e.id] = _folder(e, kind);
+      final size = folder.size;
+      return _Item(e, folder.title, size, size.center(Offset.zero));
+    }
     var text = _text(e);
     final least = _minWidth(e);
     if (text.size.width < least &&
@@ -559,7 +590,9 @@ class _Drawing {
     final picture = sprite == null ? Size.zero : spriteSize(sprite);
     if (isIcon(kind)) return _measureIcon(e, kind, text);
 
-    final content = Size(math.max(text.size.width, picture.width),
+    final content = Size(
+        math.max(text.size.width, picture.width) +
+            (e.business && kind == ElementKind.usecase ? 14 : 0),
         text.size.height + picture.height);
     if (kind == ElementKind.usecase) {
       // Smallest ellipse of the text's proportions around the text.
@@ -567,14 +600,72 @@ class _Drawing {
           (content.height / math.max(content.width, 1)).clamp(0.2, 0.8);
       final w = content.width / 2, h = content.height / 2 / ratio;
       final rx = math.sqrt(w * w + h * h);
-      final size = Size(rx * 2 + 6 + (e.business ? 24 : 0), rx * ratio * 2 + 6);
+      final size = Size(rx * 2 + 6, rx * ratio * 2 + 6);
       return _Item(e, text, size, size.center(Offset.zero));
     }
     var size = _insets(kind).inflateSize(content);
     if (kind == ElementKind.activity) {
       size = Size(size.width, content.height + 18);
+    } else if (kind == ElementKind.folder) {
+      size = Size(math.max(70, size.width), size.height);
+    } else if (kind == ElementKind.person) {
+      size = Size(size.width, size.height + 2 * personHead(size));
     }
     return _Item(e, text, size, size.center(Offset.zero));
+  }
+
+  /// Component diagrams show the code of a package in the tab, and the name
+  /// below when it is a different one; class diagrams always the name.
+  _Folder _folder(DescriptionElement e, ElementKind kind) {
+    final font = _font(e);
+    final plain = font.copyWith(fontWeight: FontWeight.normal);
+    final classes = diagram.classes;
+    if (kind != ElementKind.package) {
+      final title = _text(e);
+      final name = TextBlock([(e.label, font)], measurer);
+      final edge = kind == ElementKind.node ? 10.0 : 0.0;
+      return _Folder(
+        title,
+        Offset(10, 2 + edge),
+        null,
+        Offset.zero,
+        Size(title.size.width + 20 + edge,
+            math.max(2 * name.size.height + 20, title.size.height + 10)),
+      );
+    }
+    final code = e.id.trim();
+    final named = !classes && code != e.label && code.isNotEmpty;
+    final title = TextBlock([(named ? code : e.label, font)], measurer);
+    final body = TextBlock([
+      for (final s in _shownStereotypes(e))
+        ('«$s»', plain.copyWith(fontStyle: FontStyle.italic)),
+      if (named) (e.label, plain),
+    ], measurer);
+    final band = title.size.height + 6;
+    if (!classes) {
+      return _Folder(
+        title,
+        const Offset(10, 3),
+        body,
+        Offset(10, band + 7),
+        Size(math.max(title.size.width + 42, body.size.width + 20),
+            band + 17 + body.size.height),
+      );
+    }
+    final width = math.max(title.size.width + 20, body.size.width + 22);
+    return _Folder(
+      title,
+      const Offset(4, 2),
+      body,
+      Offset((width - body.size.width) / 2 + 4, band + 2),
+      Size(width,
+          math.max(2 * title.size.height + 20, band + 4 + body.size.height)),
+    );
+  }
+
+  double _pictureHeight(DescriptionElement e) {
+    final sprite = findSprite(e.sprite, diagram.sprites);
+    return sprite == null ? 0 : spriteSize(sprite).height;
   }
 
   EdgeInsets _insets(ElementKind kind) =>
@@ -1182,7 +1273,9 @@ class _Drawing {
     final container = e.children.isNotEmpty && e.kind != ElementKind.state;
     final kind = _kindOf(e);
     final heavy = container &&
-        (kind == ElementKind.package || kind == ElementKind.folder);
+        (kind == ElementKind.package ||
+            kind == ElementKind.folder ||
+            diagram.classes && e.kind == ElementKind.package);
     final filled = switch (e.kind) {
       ElementKind.start || ElementKind.syncBar => const Color(0xFF222222),
       ElementKind.fork => const Color(0xFF555555),
@@ -1334,7 +1427,7 @@ class _Drawing {
         radius: _radius(e),
         cut: _cut(e),
         tab: kind == ElementKind.package
-            ? text.size + const Offset(6, 0)
+            ? text.size + Offset(diagram.classes ? -1 : 11, 0)
             : null);
     item.outline = [
       kind == ElementKind.usecase || kind == ElementKind.cloud
@@ -1356,18 +1449,32 @@ class _Drawing {
         ));
       }
     }
+    if (_folders[e.id] case final folder?) {
+      text.paint(_shapes, r.topLeft + folder.titleAt,
+          centered: kind != ElementKind.package, ink: ink.stroke);
+      folder.body?.paint(_shapes, r.topLeft + folder.bodyAt,
+          centered: true, ink: ink.stroke);
+      return;
+    }
     if (e.business && kind == ElementKind.usecase) {
+      // From the right down to the left, until it meets the border again.
+      final rx = r.width / 2, ry = r.height / 2;
+      final length =
+          2 * (0.92 / rx + 0.35 / ry) / (1 / (rx * rx) + 1 / (ry * ry));
       _shapes.add(ScenePath(
         path: Path()
-          ..moveTo(r.right - 5, r.center.dy - r.height * 0.17)
-          ..lineTo(r.right - r.height * 0.72, r.bottom - r.height * 0.13),
+          ..moveTo(r.center.dx + 0.92 * rx, r.center.dy - 0.35 * ry)
+          ..relativeLineTo(-length, length),
         stroke: ink.stroke,
         strokeWidth: ink.strokeWidth,
       ));
     }
     var origin = kind == ElementKind.usecase
         ? r.center - text.size.center(Offset.zero)
-        : r.topLeft + _insets(kind).topLeft;
+        : kind == ElementKind.person
+            ? Offset(r.left + 10,
+                r.bottom - 10 - text.size.height - _pictureHeight(e))
+            : r.topLeft + _insets(kind).topLeft;
     if (findSprite(e.sprite, diagram.sprites) case final sprite?) {
       final size = spriteSize(sprite);
       final right =

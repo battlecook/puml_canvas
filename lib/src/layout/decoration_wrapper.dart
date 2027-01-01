@@ -383,6 +383,7 @@ SceneShape translateShape(SceneShape shape, double dx, double dy) {
         fill: shape.fill,
         stroke: shape.stroke,
         ink: shape.ink,
+        fontSize: shape.fontSize,
       );
     case SceneLine():
       return SceneLine(

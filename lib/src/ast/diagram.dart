@@ -1146,6 +1146,10 @@ class DescriptionDiagram extends Diagram {
   /// Elements without links form one row instead of a grid.
   final bool unlinkedInRow;
 
+  /// Whether this is a class or object diagram, where packages without
+  /// content look different.
+  final bool classes;
+
   /// `hide stereotype`.
   final bool hideStereotypes;
   final Map<String, Sprite> sprites;
@@ -1161,6 +1165,7 @@ class DescriptionDiagram extends Diagram {
     this.links = const [],
     this.leftToRight = false,
     this.unlinkedInRow = false,
+    this.classes = false,
     this.hideStereotypes = false,
     this.sprites = const {},
     this.style,

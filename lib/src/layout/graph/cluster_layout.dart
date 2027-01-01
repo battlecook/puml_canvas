@@ -50,6 +50,9 @@ class ClusterGraph {
   final _edges = <_Edge>[];
   final _together = <List<_Vertex>>[];
 
+  /// Come before all others.
+  final _leading = <_Vertex>[];
+
   ClusterGraph({
     this.nodeGap = 18,
     this.layerGap = 36,
@@ -93,8 +96,16 @@ class ClusterGraph {
   }
 
   /// Keeps the order of unconnected [nodes]; see [_orderLayers].
-  void keepTogether(List<int> nodes) =>
-      _together.add([for (final n in nodes) _nodes[n]]);
+  /// They stand next to each other, where the first of them would be, or in
+  /// front of everything when [leading].
+  void keepTogether(List<int> nodes, {bool leading = false}) {
+    final group = [for (final n in nodes) _nodes[n]];
+    if (leading) {
+      _leading.addAll(group);
+    } else {
+      _together.add(group);
+    }
+  }
 
   /// Adds an edge that spans at least [length] layers.
   int addEdge(
@@ -384,8 +395,20 @@ class ClusterGraph {
       }
     }
 
+    final groups = {
+      for (final nodes in _together)
+        for (final v in nodes) v: nodes
+    };
+    _leading.forEach(visit);
     for (final layer in layers) {
-      layer.forEach(visit);
+      // What is in no cluster comes before the clusters.
+      for (final inside in [false, true]) {
+        for (final v in layer) {
+          if ((v.cluster != null) != inside) continue;
+          if (!seen.contains(v)) groups[v]?.forEach(visit);
+          visit(v);
+        }
+      }
     }
     if (leftToRight) _reverseParts(order, part);
     for (var i = 0; i < layers.length; i++) {

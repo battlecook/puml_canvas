@@ -36,9 +36,14 @@ final _portionRe = _re(r'(hide|show)\s+(?:(<<.*?>>|"[^"]*"|\S+)\s+)??'
     r'(empty\s+)?((?:(?:public|private|protected|package)\b[\s,]*(?:and\s+)?)*)'
     r'(members?|fields?|attributes?|methods?|circles?|stereotypes?)$');
 
+/// Elements of component and use case diagrams only.
+final _otherRe = _re(r'(actor/?|usecase/?|component|node|artifact|agent|'
+    r'boundary|cloud|folder|frame|storage|rectangle|card|file)\s+["\w]');
+
 /// True when a `@startuml` body reads as a class, object or entity diagram.
 bool looksLikeClass(Iterable<String> body) {
   var marked = false, state = false, found = false;
+  var other = false, mixed = false;
   var depth = 0;
   for (final s in _telling(body)) {
     // Members of a class may look like anything.
@@ -60,6 +65,8 @@ bool looksLikeClass(Iterable<String> body) {
       if (m[2]!.toLowerCase() != 'entity' || opens) marked = true;
       continue;
     }
+    if (_re(r'allow_?mixing').hasMatch(s)) mixed = true;
+    if (_otherRe.hasMatch(s)) other = true;
     if (s.contains('[*]') || _re(r'state\s').hasMatch(s)) state = true;
     if (_re(r'(participant|activate|deactivate|autonumber|alt|loop|opt|par|'
             r'group|box|create|destroy)\s+["\w(]')
@@ -81,7 +88,7 @@ bool looksLikeClass(Iterable<String> body) {
         body.contains('.') ||
         link[6] != null;
   }
-  return marked || found && !state;
+  return marked || found && !state && (mixed || !other);
 }
 
 class _ClassDraft {
@@ -137,6 +144,9 @@ class _ClassDraft {
 /// Parses class, object and entity diagrams. Everything a component or use
 /// case diagram knows may be mixed in.
 class ClassParser extends DescriptionParser {
+  @override
+  bool get _classes => true;
+
   /// Separator of package names; null switches packages by name off.
   String? _separator = '.';
 

@@ -2,7 +2,8 @@
 //
 // The first line of a theme has the settings that are not styles: room around
 // diagrams by kind, padding (`P`) and margin (`M`) of participants, resolution
-// (`D`), and the colours of `$success`, `$failure` and `$warning`.
+// (`D`), radius and font size of the letters of classes (`O`), and the colours
+// of `$success`, `$failure` and `$warning`.
 //
 // Every other line lists selectors and their look: fill (`F`), line (`S`), its
 // width (`W`), corners (`R`), shadow (`H`), padding (`P`), margin (`G`), and colour (`C`), size (`Z`),
@@ -11,7 +12,7 @@
 
 const themeData = <String, String>{
   'amiga': r'''
-d5 a-5 m-5 w-5 j-5 g5 e-5 r-5 q0,5 P5 M10
+d5 a-5 m-5 w-5 j-5 g5 e-5 r-5 q0,5 P5 M10 O9,17
 document:F0B58A8
 *:CFFF NVerdana
 component,rectangle,node,database,folder,frame,cloud,artifact,storage,card,queue,hexagon,person,agent,collections,file,actor,control,entity,usecase,interface,action,process,package,label,note,class,object,map,json,state,s/branch,s/diamond,q/participant,q/group,q/reference,q/box,a/activity,a/partition,a/swimlane,mainframe,m/node,w/node,j/node,n/server:F0B58A8 SFFF W1
@@ -29,7 +30,7 @@ g/task:F0B58A8 SFFF G5
 g/separator:FFFF SFFF C0B58A8 Ybold
 g/arrow:W1''',
   'aws-orange': r'''
-q0,5 P15 M40 D100 $1D8102,D13212,EC7211
+q0,5 P15 M40 D100 $1D8102,D13212,EC7211 O10,12
 document:F-
 *:C4E5D6C NVerdana
 component,collections:FF18E3E-EC7211 SEC7211 W1 R8 CFFF Z12
@@ -109,7 +110,7 @@ n/group:FFFF S8191A3
 t/:C333 Z12
 e/:C000 Z12''',
   'black-knight': r'''
-d10 g10 q5,10 P15 M40 D100 $0F0,F00,FF8000
+d10 g10 q5,10 P15 M40 D100 $0F0,F00,FF8000 O10,12
 document:F-
 *:CFFF200 NVerdana
 component,collections,q/participant:F3A3A3A-262626 S262626 W1 R8 Z12
@@ -183,7 +184,7 @@ n/group:F- S262626 C484848
 e/:F- S262626 Z12
 r/:S262626 N''',
   'bluegray': r'''
-d10 g10 q5,10 P15 M30 D100 $B5BD00,CF2A2A,EA7400
+d10 g10 q5,10 P15 M30 D100 $B5BD00,CF2A2A,EA7400 O10,12
 document:F-
 *:CFFF NVerdana
 component,collections:F33B2E2-009FDB S33B2E2 W1 R8 Z12
@@ -267,7 +268,7 @@ t/:S007FAF W1 Z12
 e/:F- S007FAF Z12
 r/:S007FAF N''',
   'blueprint': r'''
-d5 a-5 m-5 w-5 j-5 g5 e-5 r-5 q0,5 P5 M10
+d5 a-5 m-5 w-5 j-5 g5 e-5 r-5 q0,5 P5 M10 O9,17
 document:F003153
 *:CD9D3D0 NVerdana
 component,rectangle,node,database,folder,frame,cloud,artifact,storage,card,queue,hexagon,person,agent,collections,file,actor,control,entity,usecase,interface,action,process,package,label,note,class,object,map,json,state,s/branch,s/diamond,q/participant,q/group,q/groupheader,q/separator,q/reference,q/referenceheader,q/box,a/activity,a/partition,a/swimlane,mainframe,m/node,w/node,j/node,n/server:F003153 SD9D3D0 W1
@@ -282,7 +283,7 @@ legend:F- SD9D3D0
 g/task:F003153 SD9D3D0 G5
 g/arrow:W1''',
   'carbon-gray': r'''
-q0,5 P15 M30 $262626,262626,262626
+q0,5 P15 M30 $262626,262626,262626 O10,12
 document:F-
 *:C262626 NIBM Plex Sans
 component,artifact,agent,collections:FF4F4F4 S- W0 R0 Z12
@@ -346,7 +347,7 @@ t/:C333 Z12
 e/:C000 Z12
 r/:C000 N''',
   'cerulean': r'''
-d10 g10 q5,10 P15 M40 D100 $73A839,C71C22,DD5600
+d10 g10 q5,10 P15 M40 D100 $73A839,C71C22,DD5600 O10,12
 document:F-
 *:CFFF NVerdana
 component,collections,q/participant:F59B6EC-2FA4E7 S2FA4E7 W1 R8 Z12
@@ -425,7 +426,7 @@ t/:S2683B9 W1 Z12
 e/:F- S2683B9 Z12
 r/:S2683B9 N''',
   'cerulean-outline': r'''
-d10 g10 q5,10 P15 M40 D100 $73A839,C71C22,DD5600
+d10 g10 q5,10 P15 M40 D100 $73A839,C71C22,DD5600 O10,12
 document:F-
 *:C2FA4E7 NVerdana
 component,hexagon,collections,label,q/participant:F- S2FA4E7 W1 R8 Z12
@@ -499,7 +500,7 @@ t/:S2683B9 W1 Z12
 e/:F- S2683B9 Z12
 r/:S2683B9 N''',
   'cloudscape-design': r'''
-q0,5 P15 M40 D100 $037F0C,D91515,ECDD00
+q0,5 P15 M40 D100 $037F0C,D91515,ECDD00 O10,12
 document:F-
 *:C000716 NVerdana
 component,collections:F1388F5-0972D3 S0972D3 W1 R8 CD1D5DB Z12
@@ -579,7 +580,7 @@ n/group:FFFF SA1A9B5
 t/:C333 Z12
 e/:C000 Z12''',
   'crt-amber': r'''
-d5 a-5 m-5 w-5 j-5 g5 e-5 r-5 q0,5 P5 M10
+d5 a-5 m-5 w-5 j-5 g5 e-5 r-5 q0,5 P5 M10 O9,17
 document:F282828
 *:CFFB000 NVerdana
 component,rectangle,node,database,folder,frame,cloud,artifact,storage,card,queue,hexagon,person,agent,collections,file,actor,control,entity,usecase,interface,action,process,package,label,note,class,object,map,json,state,s/branch,s/diamond,q/participant,q/group,q/reference,a/activity,a/partition,a/swimlane,mainframe,m/node,w/node,j/node,n/server:F282828 SFFB000 W1
@@ -598,7 +599,7 @@ g/task:F282828 SFFB000 G5
 g/separator:FFFB000 SFFB000 C282828 Ybold
 g/arrow:W1''',
   'crt-green': r'''
-d5 a-5 m-5 w-5 j-5 g5 e-5 r-5 q0,5 P5 M10
+d5 a-5 m-5 w-5 j-5 g5 e-5 r-5 q0,5 P5 M10 O9,17
 document:F282828
 *:C3F3 NVerdana
 component,rectangle,node,database,folder,frame,cloud,artifact,storage,card,queue,hexagon,person,agent,collections,file,actor,control,entity,usecase,interface,action,process,package,label,note,class,object,map,json,state,s/branch,s/diamond,q/participant,q/group,q/reference,a/activity,a/partition,a/swimlane,mainframe,m/node,w/node,j/node,n/server:F282828 S3F3 W1
@@ -617,7 +618,7 @@ g/task:F282828 S3F3 G5
 g/separator:F3F3 S3F3 C282828 Ybold
 g/arrow:W1''',
   'cyborg': r'''
-d10 g10 q5,10 P15 M40 D100 $77B300,C00,F80
+d10 g10 q5,10 P15 M40 D100 $77B300,C00,F80 O10,12
 document:F-
 *:CFFF NVerdana
 component,collections,q/participant:F2A9FD6 S55B2DE W1 R8 Z12
@@ -693,7 +694,7 @@ t/:S55B2DE W1 Z12
 e/:F- S55B2DE Z12
 r/:S55B2DE N''',
   'cyborg-outline': r'''
-d10 g10 q5,10 P15 M40 D100 $77B300,C00,F80
+d10 g10 q5,10 P15 M40 D100 $77B300,C00,F80 O10,12
 document:F-
 *:C2A9FD6 NVerdana
 component,hexagon,collections,label,map,json,q/participant:F- S55B2DE W1 R8 Z12
@@ -764,7 +765,7 @@ n/group:F- S2A9FD6 CADAFAE
 e/:F- S55B2DE Z12
 r/:S55B2DE N''',
   'hacker': r'''
-d10 g10 q5,10 P15 M40 D100 $90A959,AC4142,F4BF75
+d10 g10 q5,10 P15 M40 D100 $90A959,AC4142,F4BF75 O10,12
 document:F-
 *:C151515 NVerdana
 component,collections:FD3F198-B5E853 SD3F198 W1 R8 Z12
@@ -850,7 +851,7 @@ t/:S6D8B32 W1 Z12
 e/:F- S6D8B32 Z12
 r/:S6D8B32 N''',
   'lightgray': r'''
-d10 g10 q5,10 P15 M30 D100 $393,F33,FFAE42
+d10 g10 q5,10 P15 M30 D100 $393,F33,FFAE42 O10,12
 document:F-
 *:C369 NVerdana
 component,collections:FF3F3F3-E2E2E2 SF3F3F3 W1 R8 Z12
@@ -954,7 +955,7 @@ legend:F- R7
 mainframe:FF9F9F9 R7
 n/group:S393939 C393939''',
   'materia': r'''
-d10 g10 q5,10 P15 M40 D100 $4CAF50,E51C23,FF9800
+d10 g10 q5,10 P15 M40 D100 $4CAF50,E51C23,FF9800 O10,12
 document:F-
 *:CFFF NVerdana
 component,collections,q/participant:F4DABF5-2196F3 S2196F3 W1 R8 H4 Z12
@@ -1036,7 +1037,7 @@ t/:S1A78C2 W1 Z12
 e/:F- S1A78C2 Z12
 r/:S1A78C2 N''',
   'materia-outline': r'''
-d10 g10 q5,10 P15 M40 D100 $4CAF50,E51C23,FF9800
+d10 g10 q5,10 P15 M40 D100 $4CAF50,E51C23,FF9800 O10,12
 document:F-
 *:C2196F3 NVerdana
 component,hexagon,collections,label,q/participant:F- S2196F3 W1 R8 H4 Z12
@@ -1112,7 +1113,7 @@ t/:S1A78C2 W1 Z12
 e/:F- S1A78C2 Z12
 r/:S1A78C2 N''',
   'metal': r'''
-d10 g10 q5,10 P15 M30 D100 $393,B7410E,FFD700
+d10 g10 q5,10 P15 M30 D100 $393,B7410E,FFD700 O10,12
 document:F-
 *:C4682B4 NVerdana
 component,collections:FE5E4E2-B7B6B5 SB7B6B5 W1 R8 Z12
@@ -1194,7 +1195,7 @@ t/:SB7B6B5 W1 Z12
 e/:F- SB7B6B5 Z12
 r/:SB7B6B5 N''',
   'mimeograph': r'''
-d5 a-5 m-5 w-5 j-5 g5 e-5 r-5 q0,5 P5 M10
+d5 a-5 m-5 w-5 j-5 g5 e-5 r-5 q0,5 P5 M10 O9,17
 document:FD9D3D0
 *:C9275B6 NVerdana
 component,rectangle,node,database,folder,frame,cloud,artifact,storage,card,queue,hexagon,person,agent,collections,file,actor,control,entity,usecase,interface,action,process,package,label,note,class,object,map,json,state,s/branch,s/diamond,q/participant,q/group,q/groupheader,q/separator,q/reference,q/referenceheader,q/box,a/activity,a/partition,a/swimlane,mainframe,m/node,w/node,j/node,n/server:FD9D3D0 S9275B6 W1
@@ -1209,7 +1210,7 @@ legend:F- S9275B6
 g/task:FD9D3D0 S9275B6 G5
 g/arrow:W1''',
   'minty': r'''
-d10 g10 q5,10 P15 M40 D100 $56CC9D,FF7851,FFCE67
+d10 g10 q5,10 P15 M40 D100 $56CC9D,FF7851,FFCE67 O10,12
 document:F-
 *:CFFF NVerdana
 component,collections,q/participant:F86C8B5 S78C2AD W1 R8 Z12
@@ -1287,7 +1288,7 @@ t/:S6CAF9C W1 Z12
 e/:F- S6CAF9C Z12
 r/:S6CAF9C N''',
   'mono': r'''
-d5 a-5 m-5 w-5 j-5 g5 e-5 r-5 q0,5 M5
+d5 a-5 m-5 w-5 j-5 g5 e-5 r-5 q0,5 M5 O8,8
 document:FFFFFFF
 *:NHack
 component,rectangle,node,database,folder,frame,cloud,artifact,storage,card,queue,hexagon,person,agent,collections,file,actor,control,entity,usecase,interface,action,process,package,label,note,class,object,map,json,state,s/branch,s/diamond,q/participant,q/box,a/activity,m/node,w/node,n/server:FFFF S000 W1
@@ -1308,7 +1309,7 @@ g/arrow:W1
 g/closed:FEEE C000
 t/:S000 W1 C000''',
   'plain': r'''
-d5 a-5 m-5 w-5 j-5 g5 e-5 r-5 q0,5 P5 M10
+d5 a-5 m-5 w-5 j-5 g5 e-5 r-5 q0,5 P5 M10 O9,17
 document:FFFFFFF
 *:NVerdana
 component,rectangle,node,database,folder,frame,cloud,artifact,storage,card,queue,hexagon,person,agent,collections,file,actor,control,entity,usecase,interface,action,process,package,label,note,class,object,map,json,state,s/branch,s/diamond,q/participant,q/box,a/activity,m/node,w/node,n/server:FFFF S000 W1
@@ -1327,7 +1328,7 @@ g/arrow:W1
 g/closed:FFFF C000
 t/:S000 W1 C000''',
   'reddress-darkblue': r'''
-
+ O8,11
 document:F777777
 *:CFFF NVerdana
 component,rectangle,node,database,cloud,storage,queue,collections,usecase,object,state,q/participant,a/activity,m/node,w/node:F2E2E2E S1B1B1B Z11
@@ -1354,7 +1355,7 @@ g/separator:FE2E2F0 C000 N
 g/closed:C989898
 t/:C333 N''',
   'reddress-darkgreen': r'''
-
+ O8,11
 document:F777777
 *:CFFF NVerdana
 component,rectangle,node,database,cloud,storage,queue,collections,usecase,object,state,q/participant,a/activity,m/node,w/node:F2E2E2E S1B1B1B Z11
@@ -1381,7 +1382,7 @@ g/separator:FE2E2F0 C000 N
 g/closed:C989898
 t/:C333 N''',
   'reddress-darkorange': r'''
-
+ O8,11
 document:F777777
 *:CFFF NVerdana
 component,rectangle,node,database,cloud,storage,queue,collections,usecase,object,state,q/participant,a/activity,m/node,w/node:F2E2E2E S1B1B1B Z11
@@ -1408,7 +1409,7 @@ g/separator:FE2E2F0 C000 N
 g/closed:C989898
 t/:C333 N''',
   'reddress-darkred': r'''
-
+ O8,11
 document:F777777
 *:CFFF NVerdana
 component,rectangle,node,database,cloud,storage,queue,collections,usecase,object,state,q/participant,a/activity,m/node,w/node:F2E2E2E S1B1B1B Z11
@@ -1435,7 +1436,7 @@ g/separator:FE2E2F0 C000 N
 g/closed:C989898
 t/:C333 N''',
   'reddress-lightblue': r'''
-
+ O8,11
 document:FFFFFFF
 *:NVerdana
 component,rectangle,node,database,cloud,storage,queue,collections,usecase,object,state,q/participant,a/activity,m/node,w/node:FCCC SAAA Z11
@@ -1458,7 +1459,7 @@ legend:F- N
 m/arrow,w/arrow:S000
 g/separator:FE2E2F0 N''',
   'reddress-lightgreen': r'''
-
+ O8,11
 document:FFFFFFF
 *:NVerdana
 component,rectangle,node,database,cloud,storage,queue,collections,usecase,object,state,q/participant,a/activity,m/node,w/node:FCCC SAAA Z11
@@ -1481,7 +1482,7 @@ legend:F- N
 m/arrow,w/arrow:S000
 g/separator:FE2E2F0 N''',
   'reddress-lightorange': r'''
-
+ O8,11
 document:FFFFFFF
 *:NVerdana
 component,rectangle,node,database,cloud,storage,queue,collections,usecase,object,state,q/participant,a/activity,m/node,w/node:FCCC SAAA Z11
@@ -1504,7 +1505,7 @@ legend:F- N
 m/arrow,w/arrow:S000
 g/separator:FE2E2F0 N''',
   'reddress-lightred': r'''
-
+ O8,11
 document:FFFFFFF
 *:NVerdana
 component,rectangle,node,database,cloud,storage,queue,collections,usecase,object,state,q/participant,a/activity,m/node,w/node:FCCC SAAA Z11
@@ -1527,7 +1528,7 @@ legend:F- N
 m/arrow,w/arrow:S000
 g/separator:FE2E2F0 N''',
   'sandstone': r'''
-d10 g10 q5,10 P15 M40 D100 $93C54B,D9534F,F47C3C
+d10 g10 q5,10 P15 M40 D100 $93C54B,D9534F,F47C3C O10,12
 document:F-
 *:CFFF NVerdana
 component,collections,q/participant:F325D88 S2D547A W1 R8 Z12
@@ -1601,7 +1602,7 @@ n/group:F8E8C84 S325D88 C3E3F3A
 e/:F- S2D547A Z12
 r/:S2D547A N''',
   'silver': r'''
-d10 g10 q5,10 P15 M30 D100 $393,F33,FFAE42
+d10 g10 q5,10 P15 M30 D100 $393,F33,FFAE42 O10,12
 document:F-
 *:C369 NVerdana
 component,collections:FEEE-BEBEBE SF1F1F1 W1 R8 Z12
@@ -1685,7 +1686,7 @@ t/:SBEBEBE W1 Z12
 e/:F- SBEBEBE Z12
 r/:SBEBEBE N''',
   'sketchy': r'''
-d10 g10 q5,10 P15 M40 D100 I $28A745,DC3545,FFC107
+d10 g10 q5,10 P15 M40 D100 I $28A745,DC3545,FFC107 O10,12
 document:F-
 *:CFFF NSegoe Print
 component,collections,q/participant:F474747 S333 W1 R8 Z12
@@ -1762,7 +1763,7 @@ t/:S2E2E2E W1 Z12
 e/:F- S2E2E2E Z12
 r/:S2E2E2E N''',
   'sketchy-outline': r'''
-d10 g10 q5,10 P15 M40 D100 I $28A745,DC3545,FFC107
+d10 g10 q5,10 P15 M40 D100 I $28A745,DC3545,FFC107 O10,12
 document:F-
 *:C2E2E2E NSegoe Print
 component,collections,q/participant:F- S333 W1 R8 Z12
@@ -1838,7 +1839,7 @@ t/:S2E2E2E W1 Z12
 e/:F- S2E2E2E Z12
 r/:S2E2E2E N''',
   'spacelab': r'''
-d10 g10 q5,10 P15 M40 D100 $3CB521,CD0200,D47500
+d10 g10 q5,10 P15 M40 D100 $3CB521,CD0200,D47500 O10,12
 document:F-
 *:CFFF NVerdana
 component,collections,q/participant:F7C9AB9-304D6D S304D6D W1 R8 Z12
@@ -1912,7 +1913,7 @@ n/group:FB8B8B8-6B6B6B S446E9B C333
 e/:F- S304D6D Z12
 r/:S304D6D N''',
   'spacelab-white': r'''
-d10 g10 q5,10 P15 M40 D100 $3CB521,CD0200,D47500
+d10 g10 q5,10 P15 M40 D100 $3CB521,CD0200,D47500 O10,12
 document:FFFFFFF
 *:CFFF NVerdana
 component,collections,q/participant:F7C9AB9-304D6D S304D6D W1 R8 Z12
@@ -2025,7 +2026,7 @@ g/task:FCCF S6C71C4 R15
 g/undone,g/separator,g/timeline,g/closed,n/network:FFDF6E3
 r/:N''',
   'superhero': r'''
-d10 g10 q5,10 P15 M40 D100 $5CB85C,D9534F,F0AD4E
+d10 g10 q5,10 P15 M40 D100 $5CB85C,D9534F,F0AD4E O10,12
 document:F-
 *:CFFF NVerdana
 component,collections:FDF691A SE58748 W1 R8 Z12
@@ -2100,7 +2101,7 @@ n/group:F4E5D6C SDF691A C4E5D6C
 e/:F- SE58748 Z12
 r/:SE58748 N''',
   'superhero-outline': r'''
-d10 g10 q5,10 P15 M40 D100 $5CB85C,D9534F,F0AD4E
+d10 g10 q5,10 P15 M40 D100 $5CB85C,D9534F,F0AD4E O10,12
 document:F-
 *:CDF691A NVerdana
 component,hexagon,collections,label,map,json,q/participant:F- SE58748 W1 R8 Z12
@@ -2189,7 +2190,7 @@ q/group,q/separator:S454645 W1 R7 C454645
 legend:F- R7
 mainframe:FDDD R7''',
   'united': r'''
-d10 g10 q5,10 P15 M40 D100 $38B44A,DF382C,EFB73E
+d10 g10 q5,10 P15 M40 D100 $38B44A,DF382C,EFB73E O10,12
 document:F-
 *:CFFF NVerdana
 component,collections,q/participant:FE95420 SD24C1D W1 R8 Z12

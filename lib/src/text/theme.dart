@@ -122,6 +122,10 @@ class PumlTheme {
           skinparams['participantpadding'] = value;
         case 'D':
           skinparams['dpi'] = value;
+        case 'O':
+          final parts = value.split(',');
+          skinparams['circledcharacterradius'] = parts.first;
+          skinparams['circledcharacterfontsize'] = parts.last;
         case 'I':
           skinparams['handwritten'] = 'true';
         case r'$':

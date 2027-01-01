@@ -15,6 +15,9 @@ class _Measurer implements TextMeasurer {
   }
 }
 
+Diagram _parse(String body) =>
+    Parser().parse(Lexer().tokenize('@startuml\n$body\n@enduml\n'));
+
 Scene _scene(String body) => const AutoLayout().layout(
     Parser().parse(Lexer().tokenize('@startuml\n$body\n@enduml\n')),
     _Measurer());
@@ -142,6 +145,66 @@ void main() {
     test('a json element shows its data', () {
       final scene = _scene('allowmixing\n[C]\njson J {\n"k": ["v1", "v2"]\n}');
       expect(_texts(scene), containsAll(['J', 'k', 'v1', 'v2']));
+    });
+  });
+
+  group('like PlantUML', () {
+    test('the circle of a class follows its font size or radius', () {
+      SceneSpot spot(String body) =>
+          _scene(body).shapes.whereType<SceneSpot>().first;
+      expect(spot('class A').radius, 11);
+      expect(spot('skinparam circledCharacterFontSize 24\nclass A').radius, 14);
+      final set = spot('skinparam circledCharacterRadius 16\nclass A');
+      expect((set.radius, set.fontSize), (16, 17));
+      expect(
+          spot('skinparam circledCharacterRadius 16\n'
+                  'participant B << (D,red) x >>\nB -> C')
+              .radius,
+          16);
+    });
+
+    test('a gradient of a composite state starts again below its title', () {
+      int parts(String body) => _scene(body)
+          .shapes
+          .whereType<ScenePath>()
+          .where((p) => p.fill is GradientColor)
+          .length;
+      expect(parts('state A #red-blue {\nstate B\n}'), 2);
+      expect(parts('state A #red-blue : text'), 1);
+    });
+
+    test('business actors make a use case diagram', () {
+      expect(_parse('actor/ B\nB -> C'), isA<DescriptionDiagram>());
+      expect(_parse('actor B\nB -> C'), isA<SequenceDiagram>());
+    });
+
+    test('unlinked elements stand together', () {
+      final scene = _scene('class P\nA --> B\nclass Q\nC --> D\nclass R');
+      expect(_text(scene, 'P').dx, lessThan(_text(scene, 'Q').dx));
+      expect(_text(scene, 'Q').dx, lessThan(_text(scene, 'A').dx));
+      final states = _scene('A --> B\nstate P\nstate Q');
+      expect(_text(states, 'Q').dx, lessThan(_text(states, 'A').dx));
+    });
+
+    test('packages come after what is in none', () {
+      final scene = _scene('package o {\nclass X\n}\nclass A');
+      expect(_text(scene, 'A').dx, lessThan(_text(scene, 'X').dx));
+    });
+
+    test('an empty package shows its code and its name', () {
+      final body = 'package "long name" as p {\n}';
+      final parts = _scene('rectangle r\n$body');
+      expect(_texts(parts), containsAll(['p', 'long name']));
+      expect(_text(parts, 'p').dy, lessThan(_text(parts, 'long name').dy));
+      expect(_texts(_scene('class r\n$body')), isNot(contains('p')));
+    });
+
+    test('folders have a least width and persons a head of their size', () {
+      expect(_box(_scene('folder f'), 'f').width, 70);
+      final small = _box(_scene('person p'), 'p');
+      final large =
+          _box(_scene('person "a much longer name"'), 'a much longer name');
+      expect(large.height, greaterThan(small.height));
     });
   });
 }

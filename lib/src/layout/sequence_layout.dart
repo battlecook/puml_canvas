@@ -341,6 +341,15 @@ class _SequenceBuilder {
     return out;
   }
 
+  double? _themed(String name) => double.tryParse(
+      d.skinparams[name] ?? d.style?.theme?.skinparams[name] ?? '');
+
+  late final double _spotFontSize =
+      (_themed('circledcharacterfontsize') ?? 17).clamp(1, 200);
+  late final double _spotRadius = (_themed('circledcharacterradius') ??
+          (_spotFontSize / 3).floorToDouble() + 6)
+      .clamp(1, 200);
+
   /// `skinparam sequence { ArrowColor }` is the same as `ArrowColor`.
   String? _param(String name) =>
       d.skinparams[name] ??
@@ -441,7 +450,9 @@ class _SequenceBuilder {
     final text =
         label ?? (p.labelSections == null ? plain : _sectionBlock(p, font));
     var size = text.size;
-    if (p.spot != null) size = Size(size.width + 28, size.height);
+    if (p.spot != null) {
+      size = Size(size.width + 2 * _spotRadius + 6, size.height);
+    }
     final (width, height) = switch (p.kind) {
       ParticipantKind.participant => (
           size.width + 2 * _padding,
@@ -586,13 +597,15 @@ class _SequenceBuilder {
     var origin = rect.topLeft.translate(_padding, _padding);
     if (p.spot case final letter?) {
       out.add(SceneSpot(
-        center: rect.topLeft.translate(_padding + 11, _padding + 11),
-        radius: 11,
+        center: rect.topLeft
+            .translate(_padding + _spotRadius, _padding + _spotRadius),
+        radius: _spotRadius,
+        fontSize: _spotFontSize,
         letter: letter,
         fill: p.spotColor ?? const Color(0xFFADD1B2),
         ink: style.color('sequenceDiagram', 'spotClass', 'FontColor') ?? _black,
       ));
-      origin = origin.translate(28, 0);
+      origin = origin.translate(2 * _spotRadius + 6, 0);
     }
     c.text.paint(out, origin,
         centered: true, span: (rect.left, rect.right), ink: stroke);

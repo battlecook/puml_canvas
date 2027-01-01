@@ -67,13 +67,15 @@ EdgeInsets labelInsets(ElementKind kind) => switch (kind) {
         const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
       ElementKind.label => EdgeInsets.zero,
       ElementKind.package => const EdgeInsets.fromLTRB(10, 3, 32, 20),
-      ElementKind.person => const EdgeInsets.fromLTRB(10, 31, 10, 10),
       ElementKind.queue => const EdgeInsets.fromLTRB(5, 5, 15, 5),
       ElementKind.stack =>
         const EdgeInsets.symmetric(horizontal: 25, vertical: 10),
       ElementKind.sdlReceive => const EdgeInsets.fromLTRB(21, 20, 31, 10),
       _ => const EdgeInsets.all(10),
     };
+
+/// Radius of the head of a person whose body has the size [body].
+double personHead(Size body) => 0.21 * math.sqrt(body.width * body.height);
 
 /// Placement of the title of a container: distance from the top border and
 /// free room below it, before the content starts.
@@ -139,7 +141,7 @@ ElementOutline elementOutline(ElementKind kind, Rect r,
         details: null
       );
     case ElementKind.hexagon:
-      final d = math.min(10.0, r.width / 4);
+      final d = container ? r.width / 8 : math.min(10.0, r.width / 4);
       return (
         outline: polygon([
           Offset(r.left + d, r.top),
@@ -220,25 +222,29 @@ ElementOutline elementOutline(ElementKind kind, Rect r,
     case ElementKind.file:
       final fold = Offset(r.right - 10, r.top + 10);
       return (
-        outline: polygon([
-          r.topLeft,
-          Offset(fold.dx, r.top),
-          Offset(r.right, fold.dy),
-          r.bottomRight,
-          r.bottomLeft,
-        ]),
+        outline: Path()
+          ..moveTo(r.left, r.top + 2.5)
+          ..arcToPoint(Offset(r.left + 2.5, r.top),
+              radius: const Radius.circular(2.5))
+          ..lineTo(fold.dx, r.top)
+          ..lineTo(r.right, fold.dy)
+          ..lineTo(r.right, r.bottom - 2.5)
+          ..arcToPoint(Offset(r.right - 2.5, r.bottom),
+              radius: const Radius.circular(2.5))
+          ..lineTo(r.left + 2.5, r.bottom)
+          ..arcToPoint(Offset(r.left, r.bottom - 2.5),
+              radius: const Radius.circular(2.5))
+          ..close(),
         details: Path()
           ..moveTo(fold.dx, r.top)
           ..lineTo(fold.dx, fold.dy)
           ..lineTo(r.right, fold.dy)
       );
     case ElementKind.folder || ElementKind.package:
-      final width = tab == null ? r.width * 0.65 : tab.width + 7;
+      final width = tab == null ? 46.0 : tab.width + 7;
       final height = tab == null ? 21.0 : tab.height + 6;
       final slope = math.min(r.right - 1, r.left + width + 7);
-      // Small corners are left sharp, as they are by default.
-      final round =
-          radius <= 2.5 ? 0.0 : math.min(radius, (r.height - height) / 2);
+      final round = math.max(0.0, math.min(radius, (r.height - height) / 2));
       final corner = Radius.circular(round);
       return (
         outline: Path()
@@ -290,13 +296,16 @@ ElementOutline elementOutline(ElementKind kind, Rect r,
           ..lineTo(front.dx, r.bottom)
       );
     case ElementKind.person:
-      final head = Rect.fromCenter(
-          center: Offset(r.center.dx, r.top + 10.4), width: 20.8, height: 20.8);
+      // Solves [personHead] for the height of both together.
+      final k = 0.21 * 0.21 * r.width;
+      final round = math.sqrt(k * k + k * r.height) - k;
+      final head = Rect.fromCircle(
+          center: Offset(r.center.dx, r.top + round), radius: round);
       return (
         outline: Path()
           ..addOval(head)
-          ..addRRect(RRect.fromLTRBR(r.left, head.bottom, r.right, r.bottom,
-              const Radius.circular(12))),
+          ..addRRect(RRect.fromLTRBR(
+              r.left, head.bottom, r.right, r.bottom, Radius.circular(round))),
         details: null
       );
     case ElementKind.queue:
@@ -324,8 +333,8 @@ ElementOutline elementOutline(ElementKind kind, Rect r,
     case ElementKind.storage:
       return (
         outline: Path()
-          ..addRRect(RRect.fromRectAndRadius(
-              r, Radius.circular(math.min(35, r.shortestSide / 2)))),
+          ..addRRect(RRect.fromRectXY(
+              r, math.min(35, r.width / 2), math.min(35, r.height / 2))),
         details: null
       );
     case ElementKind.usecase:

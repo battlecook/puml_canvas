@@ -134,7 +134,7 @@ Iterable<String> _telling(Iterable<String> body) sync* {
 /// diagram rather than as a sequence, class, state or timing diagram.
 bool looksLikeDescription(Iterable<String> body) {
   var found = false;
-  var weak = false, links = false;
+  var weak = false, links = false, actor = false, onlyPackages = true;
   // Sequence diagrams know no interfaces and no direction, class diagrams no
   // boundaries.
   var notClass = false, notSequence = false;
@@ -148,6 +148,12 @@ bool looksLikeDescription(Iterable<String> body) {
         _re(r'\[-+(\[.*\])?>|\[<').hasMatch(s)) {
       return false;
     }
+    if (!_re(
+            r'(package\b.*\{\s*\}?|\}|(left to right|top to bottom) direction)$')
+        .hasMatch(s)) {
+      onlyPackages = false;
+    }
+    actor |= _re(r'actor\s+["\w]').hasMatch(s);
     final link = _linkRe.firstMatch(s);
     if (link != null) {
       links = true;
@@ -176,7 +182,10 @@ bool looksLikeDescription(Iterable<String> body) {
         _re(r'(actor/?\s*)?:[^:]+:(/|\s*(as\b.*|[$<#].*)?$)').hasMatch(s);
   }
   // Links between plain names make these a class or sequence diagram.
-  return found || notClass && notSequence || weak && !links;
+  // Packages alone belong to a class diagram.
+  return found ||
+      notClass && notSequence ||
+      weak && !onlyPackages && (!links || actor);
 }
 
 class _Draft {
@@ -575,6 +584,8 @@ class DescriptionParser extends LineBodyParser {
   /// Whether elements without links stay in one row.
   bool get _unlinkedInRow => false;
 
+  bool get _classes => false;
+
   static String? _unquote(String? s) =>
       s?.trim().replaceAll('"', '').replaceAll(r'\n', '\n');
 
@@ -689,6 +700,7 @@ class DescriptionParser extends LineBodyParser {
       ],
       leftToRight: _leftToRight,
       unlinkedInRow: _unlinkedInRow,
+      classes: _classes,
       hideStereotypes: _hideStereotypes,
       sprites: sprites,
       style: style,
@@ -700,8 +712,9 @@ class DescriptionParser extends LineBodyParser {
   /// Names that were only mentioned are actors next to use cases, and
   /// interfaces otherwise.
   void _nameKinds(List<_Draft> all) {
-    final useCases = all.any(
-        (e) => e.kind == ElementKind.usecase || e.kind == ElementKind.actor);
+    final useCases = all.any((e) =>
+        !e.business &&
+        (e.kind == ElementKind.usecase || e.kind == ElementKind.actor));
     for (final e in all) {
       e.kind ??= useCases ? ElementKind.actor : ElementKind.interface;
     }

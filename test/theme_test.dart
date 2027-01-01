@@ -107,4 +107,15 @@ void main() {
     expect(_scene('!option handwritten true\nA -> B').handwritten, isTrue);
     expect(_scene('!theme sketchy\nA -> B').handwritten, isTrue);
   });
+
+  test('themes set the size of the letters of classes', () {
+    double radius(String theme) => _scene('!theme $theme\nclass A')
+        .shapes
+        .whereType<SceneSpot>()
+        .single
+        .radius;
+    expect(radius('cerulean'), 10);
+    expect(radius('mono'), 8);
+    expect(radius('vibrant'), 11);
+  });
 }

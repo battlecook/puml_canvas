@@ -195,7 +195,7 @@ class Renderer {
           text: s.letter,
           style: TextStyle(
               color: s.ink,
-              fontSize: s.radius * 1.55,
+              fontSize: s.fontSize ?? s.radius * 1.55,
               fontWeight: FontWeight.bold,
               fontFamily: fontFamily)),
       textDirection: TextDirection.ltr,

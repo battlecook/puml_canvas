@@ -125,6 +125,11 @@
 
 ### Changed
 
+- Closer to PlantUML: `circledCharacterRadius` and `circledCharacterFontSize`
+  (also set by themes), gradients of state titles, sizes of `person`,
+  `folder`, `hexagon` and `storage`, rounded packages and files, and empty
+  packages, which show their code and name. Elements without links stand
+  together, ahead of packages. `actor/` makes a use case diagram.
 - **Breaking:** `UseCaseDiagram` and `ComponentDiagram` with their node,
   relation and container classes are replaced by `DescriptionDiagram`,
   `DescriptionElement` and `DescriptionLink`; `UseCaseLayout` and

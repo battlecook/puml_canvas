@@ -238,6 +238,9 @@ class SceneSpot extends SceneShape {
   /// Of the letter.
   final Color ink;
 
+  /// Of the letter; null fits it to the circle.
+  final double? fontSize;
+
   const SceneSpot({
     required this.center,
     required this.radius,
@@ -245,6 +248,7 @@ class SceneSpot extends SceneShape {
     required this.fill,
     this.stroke = const Color(0xFF000000),
     this.ink = const Color(0xFF000000),
+    this.fontSize,
   });
 }
 

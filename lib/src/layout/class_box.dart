@@ -117,6 +117,22 @@ extension on _Drawing {
         _ => _memberBox(e),
       };
 
+  /// Size of the circles with letters.
+  ({double radius, double fontSize}) get _letter {
+    double? number(String name) {
+      final key = 'circledcharacter$name';
+      return double.tryParse(
+          theme.any([key]) ?? diagram.style?.theme?.skinparams[key] ?? '');
+    }
+
+    final fontSize = (number('fontsize') ?? 17).clamp(1.0, 200.0);
+    return (
+      radius: (number('radius') ?? (fontSize / 3).floorToDouble() + 6)
+          .clamp(1, 200),
+      fontSize: fontSize,
+    );
+  }
+
   /// The picture in place of the letter in a circle.
   Sprite? _spotSprite(DescriptionElement e) =>
       findSprite(e.classifier?.spotSprite ?? e.sprite, diagram.sprites);
@@ -127,7 +143,8 @@ extension on _Drawing {
     final isObject = e.kind == ElementKind.object;
     final hasSpot = !isObject && c.showSpot;
     final picture = hasSpot ? _spotSprite(e) : null;
-    final spot = picture == null ? const Size.square(22) : spriteSize(picture);
+    final spot =
+        picture == null ? Size.square(2 * _letter.radius) : spriteSize(picture);
     final font = _memberFont(e);
 
     // Header: spot, visibility of the class, name.
@@ -384,7 +401,8 @@ extension on _Drawing {
       } else {
         _shapes.add(SceneSpot(
           center: r.topLeft + at,
-          radius: 11,
+          radius: _letter.radius,
+          fontSize: _letter.fontSize,
           letter: shown,
           fill: c.spotColor ??
               _Theme.color(skin('backgroundcolor')) ??

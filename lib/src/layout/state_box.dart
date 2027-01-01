@@ -70,6 +70,7 @@ extension on _Drawing {
         ],
         leftToRight: diagram.leftToRight,
         unlinkedInRow: diagram.unlinkedInRow,
+        classes: diagram.classes,
         hideStereotypes: diagram.hideStereotypes,
         sprites: diagram.sprites,
         style: diagram.style,
@@ -164,7 +165,28 @@ extension on _Drawing {
       if (header != null || e.description != null)
         header ?? title.size.height + 10,
     ];
-    if (header == null || chosen != null) {
+    if (chosen is text_colors.GradientColor &&
+        lines.isNotEmpty &&
+        (header != null || e.style.fill == null)) {
+      // The title and what is below each have the whole range of colours.
+      if (ink.shadow > 0) {
+        _shapes.add(ScenePath(
+            path: Path()..addRRect(box),
+            shadow: ink.shadow,
+            fill: chosen,
+            stroke: _clear));
+      }
+      final y = r.top + lines.first;
+      for (final part in [
+        RRect.fromLTRBAndCorners(r.left, r.top, r.right, y,
+            topLeft: box.tlRadius, topRight: box.trRadius),
+        RRect.fromLTRBAndCorners(r.left, y, r.right, r.bottom,
+            bottomLeft: box.blRadius, bottomRight: box.brRadius),
+      ]) {
+        _shapes.add(ScenePath(
+            path: Path()..addRRect(part), fill: chosen, stroke: _clear));
+      }
+    } else if (header == null || chosen != null) {
       _shapes.add(ScenePath(
           path: Path()..addRRect(box),
           shadow: ink.shadow,
