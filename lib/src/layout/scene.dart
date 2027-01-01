@@ -106,6 +106,7 @@ class SceneSymbol extends SceneShape {
   final Color fill;
   final Color stroke;
   final double strokeWidth;
+
   /// Variant of the actor: `awesome`, `hollow`, or null for the stick figure.
   final String? style;
 
@@ -277,6 +278,15 @@ class SceneLine extends SceneShape {
     this.stroke = const Color(0xFF000000),
     this.strokeWidth = 1.0,
   });
+}
+
+/// The part of [shape] inside [rect], such as a frame that goes on on the
+/// next page.
+class SceneClip extends SceneShape {
+  final Rect rect;
+  final SceneShape shape;
+
+  const SceneClip({required this.rect, required this.shape});
 }
 
 /// Free-form outline or line.

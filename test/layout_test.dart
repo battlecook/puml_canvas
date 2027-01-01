@@ -1123,7 +1123,7 @@ void main() {
     });
 
     group('newpage', () {
-      test('NewPage between two messages ends the page with a dashed line', () {
+      test('NewPage draws a dashed line on both of its pages', () {
         final scene = layout.layout(
           const SequenceDiagram(events: [
             Message(from: 'A', to: 'B'),
@@ -1136,7 +1136,7 @@ void main() {
             .whereType<SceneLine>()
             .where((l) => l.dashed && l.from.dy == l.to.dy)
             .toList();
-        expect(dividers, hasLength(1));
+        expect(dividers, hasLength(2));
       });
 
       test('NewPage with title emits both divider and text', () {
@@ -1152,14 +1152,15 @@ void main() {
             .whereType<SceneLine>()
             .where((l) => l.dashed && l.from.dy == l.to.dy)
             .toList();
-        expect(dividers, hasLength(1));
+        expect(dividers, hasLength(2));
         final titleText = scene.shapes
             .whereType<SceneText>()
             .where((t) => t.text == 'Page Two')
             .toList();
         expect(titleText, hasLength(1));
-        expect(
-            titleText.single.offset.dy, greaterThan(dividers.single.from.dy));
+        final y = titleText.single.offset.dy;
+        expect(y, greaterThan(dividers.first.from.dy));
+        expect(y, lessThan(dividers.last.from.dy));
       });
 
       test('NewPage increases scene height vs. no page break', () {

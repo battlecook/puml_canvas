@@ -76,6 +76,8 @@ abstract class LineBodyParser {
       return true;
     }
     if (_re(r'!pragma\b').hasMatch(s)) return true;
+    // Cuts the printed picture into sheets.
+    if (_re(r'page\s+\d+\s*x\s*\d+$').hasMatch(s)) return true;
     var m = _re(r'mainframe\s+(.+)$').firstMatch(s);
     if (m != null) {
       mainframe = m[1]!.trim();
@@ -177,12 +179,32 @@ abstract class LineBodyParser {
     return true;
   }
 
+  static final _svgStart = _re(r'sprite\s+\$?([\w/.-]+)\s+(<svg\b.*)$');
+
   static final _sprite = _re(
       r'sprite\s+\$?([\w/-]+)\s*(?:\[(\d+)x(\d+)(?:/(\d+)(z)?)?\])?\s*(.*)$');
 
   /// `sprite $name { rows }`, `sprite $name [48x48/16z] data` or
   /// `sprite $name jar:archimate/process`.
   bool _readSprite(String s) {
+    final svg = _svgStart.firstMatch(s);
+    if (svg != null) {
+      final source = StringBuffer(svg[2]!);
+      final end = RegExp('</svg>', caseSensitive: false);
+      if (!end.hasMatch(s)) {
+        final start = pos;
+        while (++pos < lines.length) {
+          source.write('\n${lines[pos].text}');
+          if (end.hasMatch(lines[pos].text)) break;
+        }
+        if (pos >= lines.length) {
+          pos = start;
+          throw error('Unterminated picture');
+        }
+      }
+      sprites[svg[1]!] = Sprite(const [], svg: '$source');
+      return true;
+    }
     final m = _sprite.firstMatch(s);
     if (m == null) return false;
     final rest = m[6]!.trim();
@@ -196,7 +218,7 @@ abstract class LineBodyParser {
     }
     final block = rest == '{';
     final levels = int.tryParse(m[4] ?? '') ?? 16;
-    // Vector and external pictures are not read.
+    // External pictures of other kinds are not read.
     if (!block && m[5] == null || !const {4, 8, 16}.contains(levels)) {
       if (block) readBlock(RegExp(r'^\}$'));
       return true;

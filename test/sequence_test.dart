@@ -1,4 +1,4 @@
-import 'package:flutter/painting.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:puml_canvas/puml_canvas.dart';
 
@@ -105,5 +105,78 @@ void main() {
     final heads =
         scene.shapes.whereType<SceneBox>().where((b) => b.label == 'A');
     expect(heads, hasLength(4));
+  });
+
+  test('pages share the places of participants and go on with what is open',
+      () {
+    final d = _parse('title T\nA -> B ++ #pink : one\nalt ok\nB -> C : x\n'
+        'newpage Two\nB -> A : two\nend\nnewpage\nA -> B : three');
+    expect(d.pageCount, 3);
+    final pages =
+        const AutoLayout().layoutPages(d, const FlutterTextMeasurer());
+    expect(pages, hasLength(3));
+    final titles = [
+      for (final page in pages)
+        page.shapes.whereType<SceneText>().map((t) => t.text).toSet()
+    ];
+    expect(titles[0], contains('T'));
+    expect(titles[1], allOf(contains('Two'), isNot(contains('T'))));
+    expect(titles[2], isNot(contains('T')));
+    for (final page in pages) {
+      expect(_x(page, 'C') - _x(page, 'A'),
+          closeTo(_x(pages.first, 'C') - _x(pages.first, 'A'), 0.01));
+      // The activation of B runs through all of them.
+      expect(
+          page.shapes.whereType<SceneClip>().where((c) =>
+              c.shape is SceneBox &&
+              (c.shape as SceneBox).fill == const Color(0xFFFFC0CB)),
+          hasLength(1));
+      for (final clip in page.shapes.whereType<SceneClip>()) {
+        expect(clip.rect.bottom, lessThan(page.size.height));
+      }
+    }
+  });
+
+  test('whoever is created on a page has no head on the next', () {
+    final pages = const AutoLayout().layoutPages(
+        _parse('A -> B\ncreate C\nB -> C\nnewpage\nC -> A'),
+        const FlutterTextMeasurer());
+    int heads(Scene page) =>
+        page.shapes.whereType<SceneBox>().where((b) => b.label == 'C').length;
+    expect(heads(pages[0]), 2);
+    expect(heads(pages[1]), 1);
+  });
+
+  test('boxPadding keeps boxes apart', () {
+    const body = 'box X #pink\nparticipant A\nend box\n'
+        'box Y #blue\nparticipant B\nend box\nparticipant C\nA -> B\nB -> C';
+    final plain = _layout(body);
+    final wide = _layout('skinparam boxPadding 10\n$body');
+    double gap(Scene s, String a, String b) => _x(s, b) - _x(s, a);
+    expect(gap(wide, 'A', 'B') - gap(plain, 'A', 'B'), closeTo(20, 0.01));
+    expect(gap(wide, 'B', 'C') - gap(plain, 'B', 'C'), closeTo(20, 0.01));
+    expect(wide.size.width - plain.size.width, closeTo(50, 1));
+  });
+
+  testWidgets('PumlView shows one page', (tester) async {
+    Future<Size> sizeOf(int? page) async {
+      await tester.pumpWidget(Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: PumlView(
+            source: '@startuml\nA -> B\nnewpage\nA -> B\nA -> B\n@enduml',
+            page: page,
+          ),
+        ),
+      ));
+      return tester.getSize(find.byType(CustomPaint).last);
+    }
+
+    final all = await sizeOf(null);
+    final first = await sizeOf(1), second = await sizeOf(2);
+    expect(first.height, lessThan(second.height));
+    expect(first.height + second.height, lessThan(all.height));
+    expect(await sizeOf(9), second);
+    expect(await sizeOf(0), first);
   });
 }

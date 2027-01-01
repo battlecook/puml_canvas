@@ -48,8 +48,7 @@
   and the full width of use cases; an unclosed `--title` is text. `__` only
   underlines in actions, trees, titles and legends.
 - Sprites in any text (`<$name>`, `<$name*2,color=red>`), with 4, 8 or 16
-  grey levels, packed (`[48x48/16z]`) or not. SVG and image sprites are
-  skipped.
+  grey levels, packed (`[48x48/16z]`) or not.
 - With `left to right direction`, unconnected parts stack upwards, and the
   name of an interface or circle no longer takes up room, as in PlantUML.
 - Inline markup: `[[url label]]` links (drawn, not clickable),
@@ -117,6 +116,10 @@
   backgrounds, and shadows (`skinparam shadowing`, `Shadowing` in styles).
 - `skinparam handwritten`, `participantPadding`, and colours, borders and
   fonts of titles, legends, headers, footers and captions.
+- SVG sprites (`sprite s <svg ...>`), sprites in place of the letter of a
+  class (`<<($s) x>>`), and `listsprite`.
+- `PumlView.page`, `AutoLayout.layoutPages` and `Diagram.pageCount` for the
+  pages of `newpage`; `skinparam boxPadding`.
 - `tool/fidelity`: renders every example sample and compares it with the
   output of the official PlantUML jar.
 
@@ -143,8 +146,8 @@
   line ends are gone.
 - Sequence diagrams are laid out by PlantUML's rules. Participants stand in
   the order the source mentions them, frames and notes push others aside,
-  `newpage` starts a page with its own participants instead of drawing a
-  thick line, `-[#red]->` is dashed, a colour after `++` is that of the
+  `newpage` starts a page with the same participants instead of drawing a
+  thick line, and only the first page shows the title, `-[#red]->` is dashed, a colour after `++` is that of the
   activation, and destroyed participants keep their foot box.
 - A header is right-aligned by default, and a second `title`, `header`,
   `footer`, `caption` or `legend` replaces the first instead of throwing.

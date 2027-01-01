@@ -7,6 +7,9 @@ sealed class Diagram {
   const Diagram();
 
   DiagramDecorations get decorations;
+
+  /// How many pages `newpage` makes.
+  int get pageCount => 1;
 }
 
 class DiagramDecorations {
@@ -208,6 +211,20 @@ class SequenceDiagram extends Diagram {
 
     visit(events);
     return out;
+  }
+
+  @override
+  int get pageCount {
+    int breaks(List<SequenceEvent> events) => events.fold(
+        0,
+        (n, e) =>
+            n +
+            switch (e) {
+              NewPage() => 1,
+              Group() => e.branches.fold(0, (n, b) => n + breaks(b.events)),
+              _ => 0,
+            });
+    return 1 + breaks(events);
   }
 
   /// Returns participants in the order they should appear left-to-right.
@@ -795,6 +812,9 @@ class Classifier {
   final Visibility? visibility;
   final List<ClassMember> members;
 
+  /// Name of the sprite in place of the spot.
+  final String? spotSprite;
+
   /// Letter and colour of the spot when given by a stereotype.
   final String? spot;
   final Color? spotColor;
@@ -811,6 +831,7 @@ class Classifier {
     this.members = const [],
     this.spot,
     this.spotColor,
+    this.spotSprite,
     this.showSpot = true,
     this.showStereotypes = true,
     this.showFields = true,
@@ -1101,7 +1122,18 @@ class Sprite {
 
   /// Name of an image file instead.
   final String? file;
-  const Sprite(this.rows, {this.icon, this.file});
+
+  /// Source of an SVG picture instead.
+  final String? svg;
+  const Sprite(this.rows, {this.icon, this.file, this.svg});
+}
+
+/// `listsprite`: the sprites of the source, or the built-in ones when there
+/// are none.
+class SpriteListDiagram extends Diagram {
+  @override
+  final DiagramDecorations decorations;
+  const SpriteListDiagram(this.decorations);
 }
 
 /// Class, object, state, component, deployment, use case and legacy activity

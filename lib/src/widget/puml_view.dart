@@ -19,6 +19,11 @@ class PumlView extends StatefulWidget {
   /// are shown. The diagram is drawn at once and again when they are there.
   final ImageLoader? imageLoader;
 
+  /// Shows only this page, the first being 1, of a diagram with `newpage`;
+  /// null shows all of them, one below the other. Numbers after the last page
+  /// show the last one. `Diagram.pageCount` tells how many there are.
+  final int? page;
+
   /// Font family for diagram text. Null uses the platform default.
   final String? fontFamily;
 
@@ -28,6 +33,7 @@ class PumlView extends StatefulWidget {
     this.errorBuilder,
     this.fileLoader,
     this.imageLoader,
+    this.page,
     this.fontFamily,
   });
 
@@ -54,6 +60,7 @@ class _PumlViewState extends State<PumlView> {
     if (old.source != widget.source ||
         old.fileLoader != widget.fileLoader ||
         (old.imageLoader == null) != (widget.imageLoader == null) ||
+        old.page != widget.page ||
         old.fontFamily != widget.fontFamily) {
       if ((old.imageLoader == null) != (widget.imageLoader == null)) {
         _sources = const {};
@@ -96,8 +103,14 @@ class _PumlViewState extends State<PumlView> {
           Preprocessor(fileLoader: widget.fileLoader).preprocess(widget.source);
       _load(PumlImages.sourcesIn(pre));
       final diagram = Parser().parse(Lexer().tokenize(pre));
-      _scene = const AutoLayout().layout(diagram,
-          FlutterTextMeasurer(fontFamily: widget.fontFamily, images: _images));
+      final measurer =
+          FlutterTextMeasurer(fontFamily: widget.fontFamily, images: _images);
+      if (widget.page case final page?) {
+        final pages = const AutoLayout().layoutPages(diagram, measurer);
+        _scene = pages[(page - 1).clamp(0, pages.length - 1)];
+      } else {
+        _scene = const AutoLayout().layout(diagram, measurer);
+      }
     } catch (e) {
       _error = e;
     }

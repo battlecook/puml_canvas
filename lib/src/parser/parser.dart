@@ -11,6 +11,7 @@ import 'network_parser.dart';
 import 'regex_parser.dart';
 import 'salt_parser.dart';
 import 'sequence_parser.dart';
+import 'sprite_list_parser.dart';
 import 'timing_parser.dart';
 import 'tree_parser.dart';
 
@@ -66,6 +67,13 @@ class Parser {
 
   Diagram _parseUml(Token token) {
     final body = token.lexeme, line = token.line;
+    if (looksLikeSpriteList(body.split('\n'))) {
+      try {
+        return SpriteListParser().parse(body, line);
+      } on ParserException {
+        // The word stands in some text.
+      }
+    }
     return switch (token.type) {
       TokenType.activityBody => ActivityParser().parse(body, line),
       TokenType.descriptionBody => looksLikeLegacyActivity(body.split('\n'))

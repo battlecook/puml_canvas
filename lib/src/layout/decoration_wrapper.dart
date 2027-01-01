@@ -37,8 +37,8 @@ Scene wrapWithDecorations(
     return _pad(scene, inset);
   }
   if (dec.mainframe case final label? when drawMainframe) {
-    innerScene = _mainframe(
-        innerScene, label, measurer, extra, dec.looks['mainframe']);
+    innerScene =
+        _mainframe(innerScene, label, measurer, extra, dec.looks['mainframe']);
   }
   final background = dec.skin.backgroundColor ?? innerScene.background;
   final fontSize = dec.skin.defaultFontSize;
@@ -237,8 +237,8 @@ Scene _mainframe(Scene scene, String label, TextMeasurer measurer, Offset extra,
 /// The frame [r] with the tab that ends at [tab].
 SceneShape mainframeShape(Rect r, Offset tab, BlockLook? look) => ScenePath(
       path: Path()
-        ..addRRect(
-            RRect.fromRectAndRadius(r, Radius.circular((look?.corner ?? 0) / 2)))
+        ..addRRect(RRect.fromRectAndRadius(
+            r, Radius.circular((look?.corner ?? 0) / 2)))
         ..moveTo(tab.dx, r.top)
         ..lineTo(tab.dx, tab.dy - 10)
         ..lineTo(tab.dx - 10, tab.dy)
@@ -258,6 +258,11 @@ class _Decoration {
 SceneShape translateShape(SceneShape shape, double dx, double dy) {
   if (dx == 0 && dy == 0) return shape;
   switch (shape) {
+    case SceneClip():
+      return SceneClip(
+        rect: shape.rect.shift(Offset(dx, dy)),
+        shape: translateShape(shape.shape, dx, dy),
+      );
     case ScenePath():
       return ScenePath(
         shadow: shape.shadow,

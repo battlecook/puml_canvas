@@ -250,13 +250,15 @@ arrow, and so on.
 ### Page breaks (`newpage`)
 
 `newpage` splits a single sequence into multiple logical pages within one
-source. Each page shares the diagram's participants, header, footer, legend,
-caption, and (diagram-level) title. An optional per-page title can be
-supplied directly after the keyword (`newpage Section Two`).
+source. Each page shares the diagram's participants, header, footer, legend
+and caption. The title belongs to the first page; others have the one after
+their keyword (`newpage Section Two`). Participants keep their places, and
+open activations and groups go on on the next page.
 
 PlantUML makes an image of every page. Here the pages stand below each other
-in the same diagram, each with its own participants, title, header and
-footer; `%page%` and `%lastpage%` count them.
+unless `PumlView(page: 2)` asks for one of them. `Diagram.pageCount` tells how
+many there are, and `AutoLayout().layoutPages(...)` returns a scene for each.
+`%page%` and `%lastpage%` in headers and footers count them.
 
 Anything outside this table is not yet implemented.
 
@@ -317,6 +319,7 @@ forms as arrow `[#color]` modifiers; `defaultFontSize` accepts an integer.
 | `noteBackgroundColor`              | color | Note fill                                           |
 | `noteBorderColor`                  | color | Note stroke                                         |
 | `shadowing`                        | bool or number | Shadows, 3 pixels away by default          |
+| `boxPadding`                       | number | Room around `box ... end box`                       |
 | `participantPadding`               | number | Room on both sides of participant boxes            |
 | `titleBorderColor`, `legendFontColor`, … | | Colours, fonts, `BorderThickness` and `BorderRoundCorner` of `title`, `legend`, `header`, `footer` and `caption` |
 | `handwritten`                      | bool  | Uneven lines                                        |
@@ -385,7 +388,11 @@ a `DescriptionDiagram`.
 | Filters              | `hide`, `remove`, `restore` with names, `$tags`, `<<stereotypes>>`, `@unlinked` |
 | Data                 | `json J { ... }`                                    |
 | Direction            | `left to right direction`                           |
-| Sprites              | `sprite $s [16x16/16] { ... }`, `<$s*2,color=red>` in texts, `<<$s>>`; `archimate/business-process` and the other ArchiMate symbols are built in |
+| Sprites              | `sprite $s [16x16/16] { ... }`, `<$s*2,color=red>` in texts, `<<$s>>`, `class A <<($s) x>>`; `sprite s <svg ...>...</svg>`; `archimate/business-process` and the other ArchiMate symbols are built in; `listsprite` alone shows your sprites, or the built-in ones without any |
+
+SVG sprites may have paths, basic shapes, one-line texts, groups, transforms,
+plain colours and linear gradients. CSS classes, masks and `<use>` are not
+read.
 
 Elements are placed in layers like Graphviz does, with containers kept
 apart, so the arrangement is close to PlantUML's but not always the same.

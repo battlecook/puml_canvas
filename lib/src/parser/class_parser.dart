@@ -97,12 +97,20 @@ class _ClassDraft {
 
   _ClassDraft();
 
+  static final _picture = RegExp(r'^\(\s*\$([\w/.-]+)\s*(?:,[^)]*)?\)\s*(.*)$');
   static final _spot = RegExp(r'^\(\s*(\S)\s*(?:,\s*([^)]*))?\)\s*(.*)$');
 
   Classifier build(_Draft e) {
     String? letter;
     Color? color;
+    String? picture;
     for (final s in e.stereotypes.toList()) {
+      if (_picture.firstMatch(s) case final m?) {
+        picture = m[1];
+        e.stereotypes.remove(s);
+        if (m[2]!.isNotEmpty) e.stereotypes.add(m[2]!);
+        continue;
+      }
       final m = _spot.firstMatch(s);
       if (m == null) continue;
       letter = m[1];
@@ -117,6 +125,7 @@ class _ClassDraft {
       members: members,
       spot: letter,
       spotColor: color,
+      spotSprite: picture,
       showSpot: showSpot,
       showStereotypes: showStereotypes,
       showFields: showFields,

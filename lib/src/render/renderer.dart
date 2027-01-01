@@ -48,8 +48,18 @@ class Renderer {
       );
     }
     if (scene.scale != 1) canvas.scale(scene.scale);
-    for (final shape in scene.shapes) {
+    _drawShapes(canvas, scene.shapes);
+  }
+
+  void _drawShapes(Canvas canvas, Iterable<SceneShape> shapes) {
+    for (final shape in shapes) {
       switch (shape) {
+        case SceneClip():
+          canvas
+            ..save()
+            ..clipRect(shape.rect);
+          _drawShapes(canvas, [shape.shape]);
+          canvas.restore();
         case ScenePath():
           _drawPath(canvas, shape);
         case ScenePolygon():

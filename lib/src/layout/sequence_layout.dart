@@ -35,8 +35,13 @@ const _labelRoom = 24.0;
 class SequenceLayout implements DiagramLayout {
   const SequenceLayout();
 
+  /// All pages, one below the other.
   @override
-  Scene layout(Diagram diagram, TextMeasurer measurer) {
+  Scene layout(Diagram diagram, TextMeasurer measurer) =>
+      stackPages(layoutPages(diagram, measurer));
+
+  /// A picture of every page; `newpage` starts one.
+  List<Scene> layoutPages(Diagram diagram, TextMeasurer measurer) {
     if (diagram is! SequenceDiagram) {
       throw ArgumentError('SequenceLayout expects SequenceDiagram');
     }
@@ -54,63 +59,59 @@ class SequenceLayout implements DiagramLayout {
         scale: decorations.scale,
       );
     }
-    final builder = _SequenceBuilder(diagram, measurer);
-    final events = <List<SequenceEvent>>[[]];
-    final titles = <String?>[decorations.title];
-    for (final event in diagram.events) {
-      if (event is NewPage) {
-        events.add([]);
-        titles.add(event.title ?? decorations.title);
-      } else {
-        events.last.add(event);
-      }
-    }
-    if (events.length == 1) {
-      return wrapWithDecorations(
-          builder.build(events.single), decorations, measurer,
-          inset: 5);
-    }
-    // PlantUML makes an image of every page; here they stand in a column.
-    String? page(String? text, int number) => text
+    final pages = _SequenceBuilder(diagram, measurer).build();
+    String? numbered(String? text, int number) => text
         ?.replaceAll('%page%', '$number')
-        .replaceAll('%lastpage%', '${events.length}');
+        .replaceAll('%lastpage%', '${pages.length}');
     HeaderFooter? line(HeaderFooter? line, int number) => line == null
         ? null
-        : HeaderFooter(text: page(line.text, number)!, align: line.align);
-    final shapes = <SceneShape>[];
-    var width = 0.0, height = 0.0;
-    double? scale;
-    for (final (i, list) in events.indexed) {
-      final scene = wrapWithDecorations(
-        builder.build(list, last: i == events.length - 1),
-        DiagramDecorations(
-          title: page(titles[i], i + 1),
-          caption: decorations.caption,
-          header: line(decorations.header, i + 1),
-          footer: line(decorations.footer, i + 1),
-          legend: decorations.legend,
-          skin: decorations.skin,
-          mainframe: decorations.mainframe,
-          scale: decorations.scale,
+        : HeaderFooter(text: numbered(line.text, number)!, align: line.align);
+    return [
+      for (final (i, (scene, title)) in pages.indexed)
+        wrapWithDecorations(
+          scene,
+          pages.length == 1
+              ? decorations
+              : DiagramDecorations(
+                  title: numbered(i == 0 ? decorations.title : title, i + 1),
+                  caption: decorations.caption,
+                  header: line(decorations.header, i + 1),
+                  footer: line(decorations.footer, i + 1),
+                  legend: decorations.legend,
+                  skin: decorations.skin,
+                  mainframe: decorations.mainframe,
+                  scale: decorations.scale,
+                  sprites: decorations.sprites,
+                  looks: decorations.looks,
+                  theme: decorations.theme,
+                  handwritten: decorations.handwritten,
+                ),
+          measurer,
+          inset: 5,
         ),
-        measurer,
-        inset: 5,
-      );
-      if (i > 0) height += _pageGap;
-      for (final shape in scene.shapes) {
-        shapes.add(translateShape(shape, 0, height));
-      }
-      height += scene.size.height;
-      width = math.max(width, scene.size.width);
-      scale ??= scene.scale;
-    }
-    return Scene(
-      size: Size(width, height),
-      shapes: shapes,
-      background: decorations.skin.backgroundColor,
-      scale: scale ?? 1,
-    );
+    ];
   }
+}
+
+/// Puts [pages] one below the other.
+Scene stackPages(List<Scene> pages) {
+  if (pages.length == 1) return pages.single;
+  final shapes = <SceneShape>[];
+  var width = 0.0, height = 0.0;
+  for (final page in pages) {
+    if (height > 0) height += _pageGap;
+    for (final shape in page.shapes) {
+      shapes.add(translateShape(shape, 0, height));
+    }
+    height += page.size.height;
+    width = math.max(width, page.size.width);
+  }
+  return Scene(
+    size: Size(width, height),
+    shapes: shapes,
+    background: pages.first.background,
+    scale: pages.first.scale,
+  );
 }
 
 /// Builds a shape once the left and right border of the diagram are known.
@@ -226,6 +227,10 @@ class _SequenceBuilder {
   late final double _spread =
       (_number(const ['participantpadding'], '', '') ?? 0).clamp(0, 1000);
 
+  /// Room outside of `box` frames.
+  late final double _boxPadding =
+      (_number(const ['boxpadding'], '', '') ?? 0).clamp(0, 1000);
+
   /// Between the text and the border of participants.
   late final double _padding = style.theme?.participantPadding ?? 7;
   late final double _corner =
@@ -240,7 +245,10 @@ class _SequenceBuilder {
   final _needs = <(int, int, double)>[];
   final _marks = <String, (double, double)>{}; // `{name}`: middle and height
   var _extent = _Extent();
-  var _pages = <double>[]; // widths separators need
+  var _wide = <double>[]; // widths separators need
+
+  /// Where pages end, and the title of the page after that.
+  final _breaks = <(double, String?)>[];
   var _pendingCreate = <String>{};
 
   /// Whom the last message created; the event that says so comes after it.
@@ -624,14 +632,17 @@ class _SequenceBuilder {
       for (final (i, c) in _order.indexed) {
         final alias = c.participant.alias;
         final half = c.width / 2 + c.extraLeft + before[i];
-        var start = _margin + _room(c) + ((starts[alias] ?? 0) > 0 ? 10 : 0);
+        final opens = (starts[alias] ?? 0) > 0;
+        var start = _margin + _room(c) + (opens ? 10 + _boxPadding : 0);
         if (i > 0) {
           final previous = _order[i - 1];
           final ended = (ends[previous.participant.alias] ?? 0) > 0;
           start = previous.right +
               previous.extraRight +
               after[i - 1] +
-              (ended ? 20 : _gap) +
+              (ended
+                  ? 20 + 2 * _boxPadding
+                  : _gap + (opens ? _boxPadding : 0)) +
               _room(previous) +
               _room(c);
         }
@@ -664,11 +675,14 @@ class _SequenceBuilder {
 
   // --- Assembly ------------------------------------------------------------
 
-  Scene build(List<SequenceEvent> events, {bool last = true}) {
+  /// The pages with their titles.
+  List<(Scene, String?)> build() {
     final background = d.decorations.skin.backgroundColor ??
         style.color('document', '', 'BackgroundColor');
     if (_order.isEmpty) {
-      return Scene(size: Size.zero, shapes: const [], background: background);
+      return [
+        (Scene(size: Size.zero, shapes: const [], background: background), null)
+      ];
     }
     final boxDepth = _boxes.fold(0, (n, b) => math.max(n, _depth(b)));
     final titleHeight = _block('X', _boxText).size.height + 4;
@@ -683,7 +697,8 @@ class _SequenceBuilder {
       _delays.clear();
       _marks.clear();
       _extent = _Extent();
-      _pages = [];
+      _wide = [];
+      _breaks.clear();
       _pendingCreate = {};
       _y = top + headHeight + 13;
       _row = null;
@@ -698,7 +713,6 @@ class _SequenceBuilder {
       }
     }
 
-    // How far apart the participants stand may not depend on the page.
     _place();
     // The second time, frames and notes know where the participants stand.
     for (var i = 0; i < 2; i++) {
@@ -711,21 +725,9 @@ class _SequenceBuilder {
       _place();
     }
     reset();
-    _walk(events);
+    _walk(d.events);
 
-    var foot = _y + 6;
-    if (!last) {
-      final y = foot;
-      _front.add((out, left, right) => out.add(SceneLine(
-            from: Offset(left, y),
-            to: Offset(right, y),
-            head: null,
-            dashed: true,
-            dash: (2, 2),
-            strokeWidth: 0.5,
-          )));
-      foot += 11;
-    }
+    final foot = _y + 6;
     for (final c in _order) {
       while (c.bars.isNotEmpty) {
         _closeBar(c, c.end ?? foot);
@@ -735,6 +737,7 @@ class _SequenceBuilder {
     final footHeight = hideFoot ? 0.0 : headHeight;
 
     // Borders.
+    // The height is that of the title; the lower edge depends on the page.
     final boxRects = <(ParticipantBox, Rect)>[];
     void frame(ParticipantBox b, int depth) {
       final members = [
@@ -749,10 +752,10 @@ class _SequenceBuilder {
               .map((c) => c.right + _pad[c]!.$2 + _room(c))
               .reduce(math.max) +
           4;
-      final rect = Rect.fromLTRB(
-          left, 11 + depth * (titleHeight + 1), right, foot + footHeight + 7);
+      final rect = Rect.fromLTRB(left, 11 + depth * (titleHeight + 1), right,
+          11 + (depth + 1) * (titleHeight + 1));
       boxRects.add((b, rect));
-      _extent.add(left - 6, right + 6);
+      _extent.add(left - 6 - _boxPadding, right + 6);
       for (final child in b.children) {
         frame(child, depth + 1);
       }
@@ -764,7 +767,7 @@ class _SequenceBuilder {
     for (final c in _order) {
       _extent.add(c.left - _room(c), c.right + _room(c));
     }
-    for (final width in _pages) {
+    for (final width in _wide) {
       final missing = width - (_extent.right - _extent.left);
       if (missing > 0) {
         _extent.add(_extent.left - missing / 2, _extent.right + missing / 2);
@@ -772,56 +775,150 @@ class _SequenceBuilder {
     }
     final left = _extent.left, right = _extent.right;
 
-    final out = <SceneShape>[];
-    for (final (b, rect) in boxRects) {
-      out.add(SceneBox(
-        rect: rect,
-        textStyle: _boxText,
-        fill: b.color ??
-            _color(['sequenceboxbackgroundcolor'], 'box', 'BackgroundColor') ??
-            const Color(0xFFDDDDDD),
-        stroke: _color(['sequenceboxbordercolor'], 'box', 'LineColor') ?? _ink,
-        strokeWidth: _number(const [], 'box', 'LineThickness') ?? 0.5,
-        cornerRadius: _round('box'),
-      ));
-      if (b.label.isEmpty) continue;
-      final title = _block(b.label, _boxText);
-      title.paint(out, Offset(rect.center.dx - title.size.width / 2, rect.top),
-          centered: true);
+    final shift = _margin - left;
+    final body = top + headHeight + 1;
+
+    /// What lies between [from] and [to], the page having its foot at [foot].
+    Scene page(double from, double to, double foot) {
+      final whole = _breaks.isEmpty;
+      final up = from - body;
+      final out = <SceneShape>[];
+      void part(void Function(List<SceneShape> out) draw) {
+        if (whole) return draw(out);
+        final shapes = <SceneShape>[];
+        draw(shapes);
+        final area = Rect.fromLTRB(left - 20, from, right + 20, to);
+        for (final shape in shapes) {
+          final (first, last) = _heights(shape);
+          if (last < from || first > to) continue;
+          final inside = first >= from && last <= to;
+          out.add(translateShape(
+              inside ? shape : SceneClip(rect: area, shape: shape), 0, -up));
+        }
+      }
+
+      for (final (b, head) in boxRects) {
+        final rect = Rect.fromLTRB(
+            head.left, head.top, head.right, foot - up + footHeight + 7);
+        out.add(SceneBox(
+          rect: rect,
+          textStyle: _boxText,
+          fill: b.color ??
+              _color(
+                  ['sequenceboxbackgroundcolor'], 'box', 'BackgroundColor') ??
+              const Color(0xFFDDDDDD),
+          stroke:
+              _color(['sequenceboxbordercolor'], 'box', 'LineColor') ?? _ink,
+          strokeWidth: _number(const [], 'box', 'LineThickness') ?? 0.5,
+          cornerRadius: _round('box'),
+        ));
+        if (b.label.isEmpty) continue;
+        final title = _block(b.label, _boxText);
+        title.paint(
+            out, Offset(rect.center.dx - title.size.width / 2, rect.top),
+            centered: true);
+      }
+      part((out) {
+        for (final draw in _behind) {
+          draw(out, left, right);
+        }
+        for (final c in _order) {
+          _lifeLine(out, c, whole ? foot : _foot);
+        }
+        for (final (_, draw) in _bars) {
+          draw(out, left, right);
+        }
+      });
+      for (final c in _order) {
+        final head = top + headHeight - c.height;
+        final lives = [
+          for (final (_, end, created) in c.past) (end, created),
+          (c.end, c.createdAt),
+        ];
+        // Those created later have no head at the top of any page.
+        if (lives.first.$2 == null) {
+          _drawParticipant(out, c, head, foot: false);
+        }
+        part((out) {
+          for (final (i, (end, created)) in lives.indexed) {
+            if (created != null || i > 0) {
+              _drawParticipant(out, c, created ?? head, foot: false);
+            }
+            if (end != null && i < lives.length - 1) {
+              _drawEnd(out, Offset(c.x, end));
+            }
+          }
+        });
+        if (!hideFoot) _drawParticipant(out, c, foot - up, foot: true);
+        part((out) {
+          if (c.end case final y?) _drawEnd(out, Offset(c.x, y));
+        });
+      }
+      part((out) {
+        for (final draw in _frames.followedBy(_front)) {
+          draw(out, left, right);
+        }
+      });
+      return Scene(
+        size: Size(
+          (right + shift + _margin).ceilToDouble(),
+          (foot - up + footHeight + 11 + (boxRects.isEmpty ? 0 : 10))
+              .ceilToDouble(),
+        ),
+        shapes: [for (final shape in out) translateShape(shape, shift, 0)],
+        background: background,
+      );
     }
-    for (final draw in _behind) {
-      draw(out, left, right);
-    }
-    for (final c in _order) {
-      _lifeLine(out, c, foot);
-    }
+
+    _foot = foot;
     // Inner bars overlap the ones they are nested in.
     _bars.sort((a, b) => a.$1.compareTo(b.$1));
-    for (final (_, draw) in _bars) {
-      draw(out, left, right);
-    }
-    for (final c in _order) {
-      final head = top + headHeight - c.height;
-      for (final (_, end, created) in c.past) {
-        _drawParticipant(out, c, created ?? head, foot: false);
-        _drawEnd(out, Offset(c.x, end));
-      }
-      _drawParticipant(out, c, c.createdAt ?? head, foot: false);
-      if (!hideFoot) _drawParticipant(out, c, foot, foot: true);
-      if (c.end case final y?) _drawEnd(out, Offset(c.x, y));
-    }
-    for (final draw in _frames.followedBy(_front)) {
-      draw(out, left, right);
-    }
-    final shift = _margin - left;
-    return Scene(
-      size: Size(
-        (right + shift + _margin).ceilToDouble(),
-        (foot + footHeight + 11 + (boxRects.isEmpty ? 0 : 10)).ceilToDouble(),
-      ),
-      shapes: [for (final shape in out) translateShape(shape, shift, 0)],
-      background: background,
-    );
+    return [
+      for (var i = 0; i <= _breaks.length; i++)
+        (
+          page(
+            i == 0 ? body : _breaks[i - 1].$1 - 10,
+            i == _breaks.length ? foot : _breaks[i].$1 + 11,
+            i == _breaks.length ? foot : _breaks[i].$1 + 11,
+          ),
+          i == 0 ? null : _breaks[i - 1].$2,
+        ),
+    ];
+  }
+
+  /// The foot of the last page.
+  double _foot = 0;
+
+  /// Upper and lower end of [shape].
+  (double, double) _heights(SceneShape shape) {
+    (double, double) of(Rect r) => (r.top, r.bottom);
+    return switch (shape) {
+      SceneBox(:final rect) ||
+      SceneNote(:final rect) ||
+      SceneSymbol(:final rect) ||
+      SceneEllipse(:final rect) ||
+      SceneDiamond(:final rect) ||
+      SceneTriangle(:final rect) ||
+      SceneRoundedBox(:final rect) ||
+      SceneClip(:final rect) =>
+        of(rect),
+      SceneText(:final offset, :final text, :final textStyle) => (
+          offset.dy,
+          offset.dy + measurer.measure(text, textStyle).height
+        ),
+      SceneCircle(:final center, :final radius) ||
+      SceneSpot(:final center, :final radius) =>
+        (center.dy - radius, center.dy + radius),
+      SceneLine(:final from, :final to) => (
+          math.min(from.dy, to.dy),
+          math.max(from.dy, to.dy)
+        ),
+      ScenePath(:final path) => of(path.getBounds()),
+      ScenePolygon(:final points) => (
+          points.map((p) => p.dy).reduce(math.min),
+          points.map((p) => p.dy).reduce(math.max)
+        ),
+    };
   }
 
   static int _depth(ParticipantBox b) =>
@@ -916,7 +1013,19 @@ class _SequenceBuilder {
         case DurationArrow():
           _durationArrow(event);
         case NewPage():
-          break;
+          final y = _y + 6;
+          _breaks.add((y, event.title));
+          _front.add((out, left, right) => out.add(SceneLine(
+                from: Offset(left, y),
+                to: Offset(right, y),
+                head: null,
+                dashed: true,
+                dash: (2, 2),
+                strokeWidth: 0.5,
+              )));
+          _y = y + 15;
+          _row = null;
+          _level = _openLevel = null;
       }
     }
   }
@@ -1392,7 +1501,7 @@ class _SequenceBuilder {
         final stroke =
             _color(['sequencedividerbordercolor'], 'separator', 'LineColor') ??
                 _black;
-        if (title != null) _pages.add(title.size.width + 12);
+        if (title != null) _wide.add(title.size.width + 12);
         _front.add((out, left, right) {
           out.add(SceneBox(
             rect: Rect.fromLTRB(left, middle - 1, right, middle + 2),

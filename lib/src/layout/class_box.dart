@@ -117,16 +117,23 @@ extension on _Drawing {
         _ => _memberBox(e),
       };
 
+  /// The picture in place of the letter in a circle.
+  Sprite? _spotSprite(DescriptionElement e) =>
+      findSprite(e.classifier?.spotSprite ?? e.sprite, diagram.sprites);
+
   _ClassBox _memberBox(DescriptionElement e) {
     final c = e.classifier!;
     final header = _classHeader(e);
     final isObject = e.kind == ElementKind.object;
     final hasSpot = !isObject && c.showSpot;
+    final picture = hasSpot ? _spotSprite(e) : null;
+    final spot = picture == null ? const Size.square(22) : spriteSize(picture);
     final font = _memberFont(e);
 
     // Header: spot, visibility of the class, name.
     final side = isObject ? 7.0 : 3.0;
-    final lead = (hasSpot ? 26.0 : 0.0) + (c.visibility == null ? 0 : 12);
+    final lead =
+        (hasSpot ? spot.width + 4 : 0.0) + (c.visibility == null ? 0 : 12);
     final generic = c.generics == null
         ? null
         : _plain(c.generics!,
@@ -137,7 +144,7 @@ extension on _Drawing {
         (generic == null ? 0 : generic.size.width + 4);
     final headerHeight = isObject
         ? header.size.height + 4
-        : math.max(hasSpot ? 32.0 : 0.0, header.size.height + 10);
+        : math.max(hasSpot ? spot.height + 10 : 0.0, header.size.height + 10);
 
     // Members, in compartments of 4 pixels padding.
     final rows =
@@ -221,7 +228,8 @@ extension on _Drawing {
       header: header,
       headerAt: Offset(left + lead + side + (hasSpot ? spare * 0.1 : 0),
           (headerHeight - header.size.height) / 2),
-      spot: hasSpot ? Offset(left + 15, headerHeight / 2) : null,
+      spot:
+          hasSpot ? Offset(left + 4 + spot.width / 2, headerHeight / 2) : null,
       generics: generic == null
           ? null
           : Rect.fromLTWH(width + 1 - generic.size.width, -3,
@@ -366,17 +374,26 @@ extension on _Drawing {
                 selector, property == 'bordercolor' ? 'linecolor' : property);
       }
 
-      _shapes.add(SceneSpot(
-        center: r.topLeft + at,
-        radius: 11,
-        letter: shown,
-        fill: c.spotColor ??
-            _Theme.color(skin('backgroundcolor')) ??
-            (c.spot == null ? color : const Color(0xFFADD1B2)),
-        stroke: _Theme.color(skin('bordercolor')) ?? _ink,
-        ink: _Theme.color(theme._sheet('spotclass', 'fontcolor')) ??
-            const Color(0xFF000000),
-      ));
+      if (_spotSprite(e) case final picture?) {
+        final size = spriteSize(picture);
+        drawSprite(
+            _shapes,
+            picture,
+            r.topLeft + at - Offset(size.width / 2, size.height / 2),
+            const Color(0xFF000000));
+      } else {
+        _shapes.add(SceneSpot(
+          center: r.topLeft + at,
+          radius: 11,
+          letter: shown,
+          fill: c.spotColor ??
+              _Theme.color(skin('backgroundcolor')) ??
+              (c.spot == null ? color : const Color(0xFFADD1B2)),
+          stroke: _Theme.color(skin('bordercolor')) ?? _ink,
+          ink: _Theme.color(theme._sheet('spotclass', 'fontcolor')) ??
+              const Color(0xFF000000),
+        ));
+      }
     }
     if (c.visibility != null) {
       _visibilityIcon(

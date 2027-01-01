@@ -153,8 +153,11 @@ void main() {
             _images = await PumlImages.load(PumlImages.sourcesIn(text), _read);
           });
           final diagram = Parser().parse(Lexer().tokenize(text));
-          final scene = const AutoLayout().layout(diagram,
-              FlutterTextMeasurer(fontFamily: _family, images: _images));
+          // PlantUML writes a file per page; the first has the plain name.
+          final scene = const AutoLayout()
+              .layoutPages(diagram,
+                  FlutterTextMeasurer(fontFamily: _family, images: _images))
+              .first;
           info['type'] = '${diagram.runtimeType}';
           info['w'] = scene.size.width;
           info['h'] = scene.size.height;
