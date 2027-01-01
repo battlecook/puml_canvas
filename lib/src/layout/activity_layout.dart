@@ -599,7 +599,8 @@ class _ActivityBuilder {
       ));
 
   TextBlock _block(String text, TextStyle style) =>
-      TextBlock([(text.replaceAll(r'\n', '\n'), style)], measurer);
+      TextBlock([(text.replaceAll(r'\n', '\n'), style)], measurer,
+          strict: true);
 
   void _addBlock(String lane, TextBlock block, Offset center,
       {double align = 0.5, (double, double)? span}) {

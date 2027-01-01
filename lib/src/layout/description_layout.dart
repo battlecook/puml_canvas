@@ -1352,7 +1352,14 @@ class _Drawing {
           _minWidth(e) > 0 ||
           kind == ElementKind.usecase ||
           kind == ElementKind.storage,
-      span: kind == ElementKind.usecase ? null : (r.left, r.right),
+      span: (r.left, r.right),
+      spanAt: kind == ElementKind.usecase
+          ? (y) {
+              final at = (y - r.center.dy) / (r.height / 2);
+              final half = r.width / 2 * math.sqrt(math.max(0, 1 - at * at));
+              return (r.center.dx - half, r.center.dx + half);
+            }
+          : null,
       ink: ink.stroke,
     );
   }

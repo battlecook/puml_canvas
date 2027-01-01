@@ -3,7 +3,8 @@
 //
 //   FIDELITY_OUT=/some/dir flutter test tool/fidelity/render_corpus.dart
 //
-// Optional: FIDELITY_FONT=/path/to/font.ttf (default: macOS Arial).
+// Optional: FIDELITY_IMAGES=/dir/of/pictures, by file name;
+// FIDELITY_FONT=/path/to/font.ttf (default: macOS Arial).
 // ignore_for_file: avoid_relative_lib_imports
 import 'dart:convert';
 import 'dart:io';
@@ -62,9 +63,12 @@ const _corpus = <String, List<SubSample>>{
   'yaml': yamlSubSamples,
 };
 
-String _plain(String s) => parseInlineMarkup(s, const TextStyle())
-    .toPlainText(includePlaceholders: false)
-    .replaceAll(RegExp('[\uE000-\uE0FF]'), ' ');
+var _images = PumlImages.none;
+
+String _plain(String s) =>
+    parseInlineMarkup(s, const TextStyle(), images: _images)
+        .toPlainText(includePlaceholders: false)
+        .replaceAll(RegExp('[\uE000-\uE0FF]'), ' ');
 
 List<String> _texts(Scene scene) => [
       for (final s in scene.shapes)
@@ -82,6 +86,15 @@ List<String> _texts(Scene scene) => [
             .whereType<String>()
             .map(_plain),
     ];
+
+/// Pictures by file name from the directory FIDELITY_IMAGES.
+Future<Uint8List?> _read(String source) async {
+  final dir = Platform.environment['FIDELITY_IMAGES'];
+  final file = File('$dir/${source.split('/').last}');
+  return dir != null && source.startsWith('http') && file.existsSync()
+      ? file.readAsBytes()
+      : null;
+}
 
 void main() {
   final outPath = Platform.environment['FIDELITY_OUT'];
@@ -119,8 +132,8 @@ void main() {
         final loader = FontLoader(family)
           ..addFont(Future.value(ByteData.sublistView(bytes)));
         for (final f in styles) {
-          loader.addFont(
-              Future.value(ByteData.sublistView(f.readAsBytesSync())));
+          loader
+              .addFont(Future.value(ByteData.sublistView(f.readAsBytesSync())));
         }
         await loader.load();
       }
@@ -132,10 +145,13 @@ void main() {
         File('${out.path}/$id.puml').writeAsStringSync(source);
         final info = <String, Object?>{'name': samples[i].name};
         try {
-          final diagram = Parser()
-              .parse(Lexer().tokenize(Preprocessor().preprocess(source)));
-          final scene = const AutoLayout()
-              .layout(diagram, const FlutterTextMeasurer(fontFamily: _family));
+          final text = Preprocessor().preprocess(source);
+          await tester.runAsync(() async {
+            _images = await PumlImages.load(PumlImages.sourcesIn(text), _read);
+          });
+          final diagram = Parser().parse(Lexer().tokenize(text));
+          final scene = const AutoLayout().layout(diagram,
+              FlutterTextMeasurer(fontFamily: _family, images: _images));
           info['type'] = '${diagram.runtimeType}';
           info['w'] = scene.size.width;
           info['h'] = scene.size.height;
@@ -144,7 +160,8 @@ void main() {
             final rec = ui.PictureRecorder();
             final canvas = Canvas(rec)
               ..drawColor(const Color(0xFFFFFFFF), BlendMode.src);
-            const Renderer(fontFamily: _family).render(canvas, scene);
+            Renderer(fontFamily: _family, images: _images)
+                .render(canvas, scene);
             final image = await rec.endRecording().toImage(
                 scene.size.width.ceil().clamp(1, 6000),
                 scene.size.height.ceil().clamp(1, 6000));
@@ -158,7 +175,5 @@ void main() {
         File('${out.path}/$id.json').writeAsStringSync(jsonEncode(info));
       }
     }
-  },
-      skip: outPath == null,
-      timeout: const Timeout(Duration(minutes: 10)));
+  }, skip: outPath == null, timeout: const Timeout(Duration(minutes: 10)));
 }

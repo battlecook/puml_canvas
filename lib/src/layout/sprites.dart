@@ -118,6 +118,12 @@ Scene? lineWithSprites(String text, TextStyle style, TextMeasurer measurer) {
         double.tryParse(m[2] ?? _scale.firstMatch(options)?[1] ?? '') ?? 1;
     final color = _color.firstMatch(options)?[1];
     if (m.start > at) parts.add((text.substring(at, m.start), 1, ink));
+    if (sprite.file case final file?) {
+      final size = scale.clamp(0.05, 50) * (style.fontSize ?? 13) / 13;
+      parts.add(('<img:$file{scale=$size}>', 1, ink));
+      at = m.end;
+      continue;
+    }
     parts.add((
       sprite,
       scale.clamp(0.05, 50) * (style.fontSize ?? 13) / 13,

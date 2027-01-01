@@ -194,11 +194,15 @@ class TreeNode {
     _text = TextBlock([
       for (final line in _lines(source.text))
         for (final part in maxWidth.isFinite
-            ? wrapWords(line, maxWidth,
-                (s) => TextBlock([(s, font)], styles.measurer).size.width)
+            ? wrapWords(
+                line,
+                maxWidth,
+                (s) => TextBlock([(s, font)], styles.measurer, strict: true)
+                    .size
+                    .width)
             : [line])
           (part, font)
-    ], styles.measurer);
+    ], styles.measurer, strict: true);
     size = isEmpty
         ? Size.zero
         : boxless

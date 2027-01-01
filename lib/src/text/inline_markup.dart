@@ -3,9 +3,13 @@ import 'package:flutter/painting.dart';
 import 'colors.dart';
 import 'emoji.dart';
 import 'open_iconic.dart';
+import 'pictures.dart';
 
-TextSpan parseInlineMarkup(String input, TextStyle baseStyle) {
-  final parser = _Parser(input, baseStyle.fontSize ?? 14);
+/// Turns Creole and HTML-like markup into spans. Pictures (`<img:name>`) come
+/// from [images]; those not in there show as `[img]`.
+TextSpan parseInlineMarkup(String input, TextStyle baseStyle,
+    {PumlImages images = PumlImages.none}) {
+  final parser = _Parser(input, baseStyle.fontSize ?? 14, images);
   final children = parser.parse();
   return TextSpan(style: baseStyle, children: children);
 }
@@ -44,12 +48,13 @@ class _OpenTag {
 class _Parser {
   final String input;
   final double _fontSize;
+  final PumlImages _images;
   int _pos = 0;
   final StringBuffer _buf = StringBuffer();
   final List<_OpenTag> _stack = <_OpenTag>[];
   final List<InlineSpan> _root = <InlineSpan>[];
 
-  _Parser(this.input, this._fontSize);
+  _Parser(this.input, this._fontSize, this._images);
 
   List<InlineSpan> parse() {
     while (_pos < input.length) {
@@ -176,7 +181,7 @@ class _Parser {
       ),
       children: label.isEmpty
           ? [TextSpan(text: url)]
-          : _Parser(label, _currentSize).parse(),
+          : _Parser(label, _currentSize, _images).parse(),
     ));
     _pos = m.end;
     return true;
@@ -282,16 +287,17 @@ class _Parser {
       return true;
     }
 
-    // `<img sourceforge.jpg>`, `<img:foo.png>`, `<img/foo.png>` — image
-    // loading is deferred, so emit a deterministic `[img]` placeholder
-    // span and consume the tag so the URL text doesn't bleed through.
+    // `<img sourceforge.jpg>`, `<img:foo.png{scale=2}>`, `<img src=foo.png>`.
     if (lower == 'img' ||
         lower.startsWith('img:') ||
         lower.startsWith('img=') ||
         lower.startsWith('img/') ||
         lower.startsWith('img ')) {
       _flushText();
-      _appendSpan(const TextSpan(text: '[img]'));
+      final tag = readPictureTag(inner.substring(3));
+      _appendSpan(tag == null
+          ? const TextSpan(text: '[img]')
+          : _images.spanFor(tag.source, tag.scale));
       _pos = close + 1;
       return true;
     }
@@ -491,9 +497,17 @@ class _Parser {
     }
   }
 
+  /// Closes the tag at [idx] and those opened after it. Markers such as `**`
+  /// that are not closed in there are plain text.
   void _closeTo(int idx) {
     while (_stack.length > idx + 1) {
-      _collapseTopAsLiteral();
+      if (_stack.last.rawOpen.startsWith('<')) {
+        _collapseTop();
+        continue;
+      }
+      final top = _stack.removeLast();
+      _appendSpan(TextSpan(text: top.rawOpen));
+      top.children.forEach(_appendSpan);
     }
     _collapseTop();
   }
@@ -506,15 +520,6 @@ class _Parser {
       text: top.children.isEmpty ? '' : null,
     );
     _appendSpan(span);
-  }
-
-  void _collapseTopAsLiteral() {
-    final top = _stack.removeLast();
-    final spans = <InlineSpan>[TextSpan(text: top.rawOpen)];
-    spans.addAll(top.children);
-    for (final s in spans) {
-      _appendSpan(s);
-    }
   }
 
   TextStyle _styleFor(_OpenTag tag) {

@@ -1043,7 +1043,10 @@ class Sprite {
 
   /// Name of a built-in picture instead, such as `archimate/process`.
   final String? icon;
-  const Sprite(this.rows, {this.icon});
+
+  /// Name of an image file instead.
+  final String? file;
+  const Sprite(this.rows, {this.icon, this.file});
 }
 
 /// Class, object, state, component, deployment, use case and legacy activity

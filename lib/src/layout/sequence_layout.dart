@@ -361,7 +361,8 @@ class _SequenceBuilder {
     };
   }
 
-  TextBlock _block(String text, TextStyle style, {double? maxWidth}) {
+  TextBlock _block(String text, TextStyle style,
+      {double? maxWidth, bool strict = true}) {
     final rows = <(String, TextStyle)>[];
     for (final line in text.replaceAll(RegExp(r'\\[nlr]'), '\n').split('\n')) {
       final parts = maxWidth == null || maxWidth <= 0
@@ -371,7 +372,7 @@ class _SequenceBuilder {
         rows.add((part.replaceAll(r'\t', '        '), style));
       }
     }
-    return TextBlock(rows, measurer, note: true);
+    return TextBlock(rows, measurer, strict: strict);
   }
 
   // --- Participants --------------------------------------------------------
@@ -399,7 +400,8 @@ class _SequenceBuilder {
     }
     final label = p.body == null
         ? null
-        : TextBlock([for (final l in p.body!) (l, font)], measurer);
+        : TextBlock([for (final l in p.body!) (l, font)], measurer,
+            strict: true);
     final plain = _plainLabel(p, font);
     final text =
         label ?? (p.labelSections == null ? plain : _sectionBlock(p, font));
@@ -450,7 +452,7 @@ class _SequenceBuilder {
         (_hasLook(p) ? stereotype : '//$stereotype//', stereotypeFont),
       for (final line in p.label.replaceAll(r'\n', '\n').split('\n'))
         (line, font),
-    ], measurer, note: true);
+    ], measurer, strict: true);
   }
 
   TextBlock _sectionBlock(Participant p, TextStyle font) => TextBlock([
@@ -1216,7 +1218,7 @@ class _SequenceBuilder {
     final max = double.tryParse(d.skinparams['wrapwidth'] ??
         style.value('sequenceDiagram', 'note', 'MaximumWidth') ??
         '');
-    final text = _block(note.text, _noteText, maxWidth: max);
+    final text = _block(note.text, _noteText, maxWidth: max, strict: false);
     final (padX, padY, extra) = hexagon
         ? (12.0, 4.0, 24.0)
         : note.plain

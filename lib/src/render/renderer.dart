@@ -6,6 +6,7 @@ import '../ast/diagram.dart';
 import '../layout/scene.dart';
 import '../layout/text_measurer.dart';
 import '../text/inline_markup.dart';
+import '../text/pictures.dart';
 
 class Renderer {
   static const _arrowHeadLength = 10.0;
@@ -17,10 +18,14 @@ class Renderer {
   /// platform default. Pass the same family to [FlutterTextMeasurer].
   final String? fontFamily;
 
-  const Renderer({this.fontFamily});
+  /// Pictures shown in texts; the same as for [FlutterTextMeasurer].
+  final PumlImages images;
+
+  const Renderer({this.fontFamily, this.images = PumlImages.none});
 
   TextSpan _span(String text, TextStyle style) =>
-      parseInlineMarkup(text, withDefaultFont(style, fontFamily));
+      parseInlineMarkup(text, withDefaultFont(style, fontFamily),
+          images: images);
 
   void render(Canvas canvas, Scene scene) {
     final bg = scene.background;
@@ -147,9 +152,8 @@ class Renderer {
     );
     final label = d.label;
     if (label != null && label.isNotEmpty) {
-      final painter = TextPainter(
+      final painter = MarkupPainter(
         text: _span(label, d.textStyle),
-        textDirection: TextDirection.ltr,
         textAlign: TextAlign.center,
       )..layout(maxWidth: r.width);
       painter.paint(
@@ -249,9 +253,8 @@ class Renderer {
     );
     final label = b.label;
     if (label != null && label.isNotEmpty) {
-      final painter = TextPainter(
+      final painter = MarkupPainter(
         text: _span(label, b.textStyle),
-        textDirection: TextDirection.ltr,
         textAlign: TextAlign.center,
       )..layout(maxWidth: b.rect.width);
       painter.paint(
@@ -275,9 +278,8 @@ class Renderer {
       canvas.drawPath(path, stroke);
     }
 
-    final label = TextPainter(
+    final label = MarkupPainter(
       text: _span(s.label, s.labelStyle),
-      textDirection: TextDirection.ltr,
       textAlign: TextAlign.center,
     )..layout();
     final r = s.rect;
@@ -443,9 +445,8 @@ class Renderer {
   }
 
   void _drawText(Canvas canvas, SceneText text) {
-    final painter = TextPainter(
+    final painter = MarkupPainter(
       text: _span(text.text, text.textStyle),
-      textDirection: TextDirection.ltr,
     )..layout(maxWidth: text.maxWidth);
     painter.paint(canvas, text.offset);
   }
@@ -488,9 +489,8 @@ class Renderer {
         ..style = PaintingStyle.stroke,
     );
 
-    final painter = TextPainter(
+    final painter = MarkupPainter(
       text: _span(note.text, note.textStyle),
-      textDirection: TextDirection.ltr,
     )..layout(maxWidth: r.width);
     painter.paint(
       canvas,
@@ -530,9 +530,8 @@ class Renderer {
 
     final label = box.label;
     if (label != null && label.isNotEmpty) {
-      final painter = TextPainter(
+      final painter = MarkupPainter(
         text: _span(label, box.textStyle),
-        textDirection: TextDirection.ltr,
         textAlign: TextAlign.center,
       )..layout();
       final offset = Offset(
@@ -559,9 +558,8 @@ class Renderer {
     canvas.drawOval(ellipse.rect, strokePaint);
 
     if (ellipse.label.isNotEmpty) {
-      final painter = TextPainter(
+      final painter = MarkupPainter(
         text: _span(ellipse.label, ellipse.textStyle),
-        textDirection: TextDirection.ltr,
         textAlign: TextAlign.center,
       )..layout(maxWidth: ellipse.rect.width);
       painter.paint(
@@ -596,9 +594,8 @@ class Renderer {
     final label = line.label;
     final style = line.labelStyle;
     if (label != null && label.isNotEmpty && style != null) {
-      final painter = TextPainter(
+      final painter = MarkupPainter(
         text: _span(label, style),
-        textDirection: TextDirection.ltr,
       )..layout();
       final inset = line.labelInset;
       final x = inset == null

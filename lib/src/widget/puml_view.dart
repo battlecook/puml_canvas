@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../layout/layout.dart';
@@ -7,11 +8,16 @@ import '../lexer/lexer.dart';
 import '../parser/parser.dart';
 import '../preprocessor/preprocessor.dart';
 import '../render/renderer.dart';
+import '../text/pictures.dart';
 
 class PumlView extends StatefulWidget {
   final String source;
   final Widget Function(BuildContext, Object)? errorBuilder;
   final FileLoader? fileLoader;
+
+  /// Fetches the pictures of `<img:name>`. Without one only `data:` pictures
+  /// are shown. The diagram is drawn at once and again when they are there.
+  final ImageLoader? imageLoader;
 
   /// Font family for diagram text. Null uses the platform default.
   final String? fontFamily;
@@ -21,6 +27,7 @@ class PumlView extends StatefulWidget {
     required this.source,
     this.errorBuilder,
     this.fileLoader,
+    this.imageLoader,
     this.fontFamily,
   });
 
@@ -31,6 +38,9 @@ class PumlView extends StatefulWidget {
 class _PumlViewState extends State<PumlView> {
   Scene? _scene;
   Object? _error;
+  PumlImages _images = PumlImages.none;
+  Set<String> _sources = const {};
+  var _request = 0;
 
   @override
   void initState() {
@@ -43,9 +53,38 @@ class _PumlViewState extends State<PumlView> {
     super.didUpdateWidget(old);
     if (old.source != widget.source ||
         old.fileLoader != widget.fileLoader ||
+        (old.imageLoader == null) != (widget.imageLoader == null) ||
         old.fontFamily != widget.fontFamily) {
+      if ((old.imageLoader == null) != (widget.imageLoader == null)) {
+        _sources = const {};
+      }
       _compute();
     }
+  }
+
+  @override
+  void dispose() {
+    _images.dispose();
+    super.dispose();
+  }
+
+  /// Loads the pictures [sources] unless they are those already there.
+  Future<void> _load(Set<String> sources) async {
+    if (setEquals(sources, _sources)) return;
+    _sources = sources;
+    final request = ++_request;
+    final images = await PumlImages.load(sources, widget.imageLoader);
+    if (!mounted || request != _request) {
+      images.dispose();
+      return;
+    }
+    if (images.isEmpty && _images.isEmpty) return;
+    final before = _images;
+    setState(() {
+      _images = images;
+      _compute();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => before.dispose());
   }
 
   /// Parses and lays the source out once; rebuilds reuse the result.
@@ -53,11 +92,12 @@ class _PumlViewState extends State<PumlView> {
     _scene = null;
     _error = null;
     try {
-      final pre = Preprocessor(fileLoader: widget.fileLoader)
-          .preprocess(widget.source);
+      final pre =
+          Preprocessor(fileLoader: widget.fileLoader).preprocess(widget.source);
+      _load(PumlImages.sourcesIn(pre));
       final diagram = Parser().parse(Lexer().tokenize(pre));
-      _scene = const AutoLayout()
-          .layout(diagram, FlutterTextMeasurer(fontFamily: widget.fontFamily));
+      _scene = const AutoLayout().layout(diagram,
+          FlutterTextMeasurer(fontFamily: widget.fontFamily, images: _images));
     } catch (e) {
       _error = e;
     }
@@ -73,7 +113,7 @@ class _PumlViewState extends State<PumlView> {
     if (scene.size == Size.zero) return const SizedBox.shrink();
     return CustomPaint(
       size: scene.size,
-      painter: _PumlPainter(scene, widget.fontFamily),
+      painter: _PumlPainter(scene, widget.fontFamily, _images),
     );
   }
 }
@@ -81,11 +121,12 @@ class _PumlViewState extends State<PumlView> {
 class _PumlPainter extends CustomPainter {
   final Scene scene;
   final String? fontFamily;
-  const _PumlPainter(this.scene, this.fontFamily);
+  final PumlImages images;
+  const _PumlPainter(this.scene, this.fontFamily, this.images);
 
   @override
   void paint(Canvas canvas, Size size) {
-    Renderer(fontFamily: fontFamily).render(canvas, scene);
+    Renderer(fontFamily: fontFamily, images: images).render(canvas, scene);
   }
 
   @override

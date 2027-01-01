@@ -39,6 +39,14 @@
   elements with their symbol, corners and colours, groups and junctions.
   The symbols also work as `archimate/...` sprites and with the
   `archimate` keyword.
+- `PumlView.imageLoader` fetches the pictures of `<img:name>`, which may be
+  scaled (`{scale=2}`), and of `sprite $s file.png`. `data:` pictures need
+  no loader, and the package never goes online by itself. `PumlImages` does
+  the same for `FlutterTextMeasurer` and `Renderer`. Without a loader
+  `[img]` is shown as before.
+- Separators in labels and notes follow PlantUML: weights, positions, titles
+  and the full width of use cases; an unclosed `--title` is text. `__` only
+  underlines in actions, trees, titles and legends.
 - Sprites in any text (`<$name>`, `<$name*2,color=red>`), with 4, 8 or 16
   grey levels, packed (`[48x48/16z]`) or not. SVG and image sprites are
   skipped.

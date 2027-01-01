@@ -27,5 +27,6 @@ export 'src/preprocessor/preprocessor.dart';
 export 'src/render/renderer.dart';
 export 'src/text/colors.dart';
 export 'src/text/inline_markup.dart';
+export 'src/text/pictures.dart' show ImageLoader, PumlImages;
 export 'src/text/style_block.dart';
 export 'src/widget/puml_view.dart';

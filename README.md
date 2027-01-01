@@ -810,6 +810,27 @@ default is `null`, which leaves `!include` / `!includesub` unsupported
 The following directives are reserved but not yet implemented:
 `!function`, `!procedure`, `!return`, `!include_many`.
 
+### Pictures
+
+`<img:logo.png>`, `<img:https://example.com/logo.png{scale=0.5}>` and
+`sprite $logo logo.png` get their bytes from the host, so that the package
+itself never opens files or connections:
+
+```dart
+typedef ImageLoader = Future<Uint8List?> Function(String source);
+
+PumlView(
+  source: source,
+  imageLoader: (source) async =>
+      (await rootBundle.load('assets/$source')).buffer.asUint8List(),
+)
+```
+
+The diagram is drawn at once and again when the pictures are there. Those
+that cannot be read show as `(Cannot decode)`. `data:` pictures need no
+loader. A source you do not trust can name any address; check it in the
+loader before fetching.
+
 ## Architecture
 
 The pipeline is split into independent modules under `lib/src/`:

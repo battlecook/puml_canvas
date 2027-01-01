@@ -311,7 +311,7 @@ class _GanttPainter {
 
   TextBlock _noteText(String note) =>
       TextBlock([for (final l in note.split('\n')) (l, noteStyle)], measurer,
-          note: true);
+          strict: true);
 
   late final double _separatorMargin =
       style.number('ganttDiagram', 'separator', 'Margin') ?? 5;

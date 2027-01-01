@@ -50,7 +50,7 @@ Scene wrapWithDecorations(
     if (text == null) return null;
     final block = TextBlock(
         [for (final l in text.split('\n')) (l, style)], measurer,
-        note: true);
+        strict: true);
     final size = block.size;
     return _Decoration(
       Size(size.width + 2 * margin, size.height + 2 * margin),

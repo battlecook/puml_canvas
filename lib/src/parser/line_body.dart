@@ -4,6 +4,7 @@ import 'package:flutter/painting.dart';
 
 import '../ast/diagram.dart';
 import '../text/colors.dart' as text_colors;
+import '../text/pictures.dart';
 import '../text/sprite_codec.dart';
 import '../text/style_block.dart';
 import 'parser.dart' show ParserException;
@@ -131,6 +132,10 @@ abstract class LineBodyParser {
     final rest = m[6]!.trim();
     if (rest.startsWith('jar:')) {
       sprites[m[1]!] = Sprite(const [], icon: rest.substring(4));
+      return true;
+    }
+    if (PumlImages.sourcesIn(s).firstOrNull case final file?) {
+      sprites[m[1]!] = Sprite(const [], file: file);
       return true;
     }
     final block = rest == '{';

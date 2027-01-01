@@ -25,6 +25,7 @@ typedef TextLine = ({
 
   /// Item of a list: space for the marker, and the marker itself: `*` is a
   /// dot, `**` and more a square, anything else is text.
+  /// For separators [level] is the free room above.
   double indent,
   int level,
   String? marker,
@@ -56,16 +57,18 @@ class TextBlock {
 
   static final _heading = RegExp(r'^(={1,4})(?!=)\s*(\S.*)$');
   static final _item = RegExp(r'^\s*(\*+|#+)\s+(\S.*)$');
-  static final _rule = RegExp(r'^(--|==|\.\.|__)(.*?)(?:\1)?$');
-  static final _closedRule =
-      RegExp(r'^(?:(--|==|\.\.)(?:\1|((?:(?!\1).)+)\1))$');
+  static final _rule = RegExp(r'^(--|==|\.\.|__)(?:(.*)\1|[-=._]?)$');
+  static final _strictRule =
+      RegExp(r'^(?:(--)([^-]*)--|(==)([^=]*)==|(\.\.)([^.]*)\.\.)$');
 
-  /// In a [note], or a title, separators are closed on both sides, and `__`
-  /// only underlines.
+  /// Labels and notes take `--` and the like for separators. In [strict]
+  /// text, such as actions, trees and titles, these must be closed (`----`,
+  /// `--title--`) and `__` only underlines.
   factory TextBlock(Iterable<(String, TextStyle)> rows, TextMeasurer measurer,
-      {bool note = false}) {
+      {bool strict = false}) {
     final lines = <TextLine>[];
     final counts = <int>[]; // of numbered lists, by level
+    var ruled = false;
     for (final (text, style) in rows) {
       for (final part in splitEmbedded(text, measurer)) {
         if (part case Scene()) {
@@ -103,27 +106,26 @@ class TextBlock {
             ));
             continue;
           }
-          final m = (note ? _closedRule : _rule).firstMatch(line.trim());
-          final isRule = m != null &&
-              m[2] != '.' &&
-              (m[1] != '==' ||
-                  m[2] == null ||
-                  m[2]!.isEmpty ||
-                  line.trim().endsWith('=='));
-          if (isRule) {
-            final title =
-                (m[2] ?? '').replaceAll(RegExp(r'^[-=._]+$'), '').trim();
-            final size = title.isEmpty
-                ? const Size(0, 8)
-                : measurer.measure(title, style);
+          final m = (strict ? _strictRule : _rule).firstMatch(line);
+          if (m != null) {
+            final mark = m[0]!.substring(0, 2);
+            final title = ((strict ? m[2] ?? m[4] ?? m[6] : m[2]) ?? '').trim();
+            // The first separator of a label sits close to the text above.
+            final room =
+                strict && title.isNotEmpty || !strict && !ruled ? 0 : 4;
+            ruled = true;
+            final text =
+                title.isEmpty ? Size.zero : measurer.measure(title, style);
+            final size =
+                Size(text.width, room + (title.isEmpty ? 4 : text.height));
             lines.add((
               text: title,
               style: style,
               size: size,
-              rule: m[1],
+              rule: mark,
               scene: null,
               indent: 0,
-              level: 0,
+              level: room,
               marker: null
             ));
           } else {
@@ -263,33 +265,37 @@ class TextBlock {
   }
 
   /// Draws at [origin]; rules run over [span] when given. [align] is the share
-  /// of the free space that goes before a line.
+  /// of the free space that goes before a line. [spanAt] gives the ends of
+  /// rules in shapes that are not straight.
   void paint(List<SceneShape> out, Offset origin,
       {bool centered = false,
       double? align,
       (double, double)? span,
+      (double, double) Function(double y)? spanAt,
       Color ink = textBlockInk}) {
     var y = origin.dy;
-    final (left, right) = span ?? (origin.dx, origin.dx + size.width);
+    final fixed = span ?? (origin.dx, origin.dx + size.width);
     for (final l in lines) {
       final share = l.rule != null ? 0.5 : align ?? (centered ? 0.5 : 0);
       final x = origin.dx + (size.width - l.size.width) * share;
       if (l.rule != null) {
-        final middle = y + l.size.height / 2;
+        final line =
+            y + l.level + (l.text.isEmpty ? 0 : (l.size.height - l.level) / 2);
         void stroke(double from, double to, double at) => out.add(ScenePath(
               path: Path()
                 ..moveTo(from, at)
                 ..lineTo(to, at),
               stroke: ink,
-              strokeWidth: l.rule == '__' ? 1.5 : 1,
+              strokeWidth: l.rule == '__' ? 0.5 : 1,
               dash: l.rule == '..' ? (1, 2) : null,
             ));
-        for (final at in l.rule == '==' ? [middle - 1, middle + 1] : [middle]) {
+        for (final at in l.rule == '==' ? [line, line + 2] : [line]) {
+          final (left, right) = spanAt?.call(at) ?? fixed;
           if (l.text.isEmpty) {
             stroke(left, right, at);
           } else {
-            stroke(left, x - 3, at);
-            stroke(x + l.size.width + 3, right, at);
+            stroke(left, x, at);
+            stroke(x + l.size.width, right, at);
           }
         }
       }
@@ -308,7 +314,10 @@ class TextBlock {
       if (l.marker case final marker?) _mark(out, Offset(x, y), l, marker);
       if (l.text.isNotEmpty) {
         out.add(SceneText(
-            offset: Offset(x + l.indent, y), text: l.text, textStyle: l.style));
+            offset:
+                Offset(x + l.indent, y + (l.rule == null ? 0 : l.level - 0.5)),
+            text: l.text,
+            textStyle: l.style));
       }
       y += l.size.height;
     }
