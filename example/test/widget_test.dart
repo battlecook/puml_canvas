@@ -1,3 +1,5 @@
+// Newer SDKs point to package:material_ui, which older ones do not have.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:puml_canvas_example/main.dart';

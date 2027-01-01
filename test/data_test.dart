@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:puml_canvas/puml_canvas.dart';
 
@@ -199,7 +199,7 @@ void main() {
           .shapes
           .whereType<ScenePath>()
           .map((p) => p.fill)
-          .where((c) => c == const Color(0xFFCCFF02) || c == Colors.red);
+          .where((c) => c == const Color(0xFFCCFF02));
       expect(fills('#highlight "a"'), hasLength(1));
       expect(fills('#highlight "b" / "0"'), hasLength(1));
       expect(fills('#highlight ** / "x"'), hasLength(2));
