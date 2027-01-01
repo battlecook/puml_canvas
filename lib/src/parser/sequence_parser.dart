@@ -183,6 +183,10 @@ class SequenceParser extends LineBodyParser {
       legend: common.legend,
       mainframe: common.mainframe,
       scale: common.scale,
+      sprites: common.sprites,
+      looks: common.looks,
+      theme: common.theme,
+      handwritten: common.handwritten,
       skin: common.skin.merge(SkinParams(
         sequenceArrowColor: color('sequencearrowcolor'),
         sequenceLifeLineBackgroundColor:

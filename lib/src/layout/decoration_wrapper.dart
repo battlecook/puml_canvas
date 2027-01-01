@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/painting.dart';
 
 import '../ast/diagram.dart';
+import '../text/colors.dart';
+import '../text/theme.dart';
 import 'scene.dart';
 import 'text_block.dart';
 import 'text_measurer.dart';
@@ -35,12 +37,17 @@ Scene wrapWithDecorations(
     return _pad(scene, inset);
   }
   if (dec.mainframe case final label? when drawMainframe) {
-    innerScene = _mainframe(innerScene, label, measurer, extra);
+    innerScene = _mainframe(
+        innerScene, label, measurer, extra, dec.looks['mainframe']);
   }
   final background = dec.skin.backgroundColor ?? innerScene.background;
   final fontSize = dec.skin.defaultFontSize;
   final small = _headerFooterStyle.copyWith(fontSize: fontSize);
   final normal = _textStyle.copyWith(fontSize: fontSize);
+  TextStyle styled(String name, TextStyle base) =>
+      dec.looks[name]?.on(base) ?? base;
+  // Themes with a margin of their own leave more room in boxes, too.
+  final roomy = (dec.theme?.margins['d']?.$1 ?? 0) > 5;
 
   _Decoration? text(String? text, TextStyle style,
       {TextAlign align = TextAlign.center,
@@ -76,22 +83,50 @@ Scene wrapWithDecorations(
     );
   }
 
-  _Decoration? legend(Legend legend) {
-    const margin = _legendMargin + _legendPadding;
-    final inside = text(legend.text, legendStyle ?? normal,
-        margin: margin, ruleMargin: _legendMargin, textAlign: TextAlign.left)!;
-    return _Decoration(inside.size, legend.align, (at) {
-      final r = (at & inside.size).deflate(_legendMargin);
-      return [
+  /// [inside] with the box [name] is drawn in, [margin] from its edges.
+  _Decoration boxed(_Decoration inside, String name, double margin,
+      {Color fill = const Color(0x00000000),
+      Color stroke = const Color(0x00000000),
+      double corner = 0}) {
+    final look = dec.looks[name];
+    fill = look?.fill ?? fill;
+    stroke = look?.stroke ?? stroke;
+    if (fill is! GradientColor && fill.a == 0 && stroke.a == 0) return inside;
+    return _Decoration(
+      inside.size,
+      inside.align,
+      (at) => [
         ScenePath(
           path: Path()
-            ..addRRect(RRect.fromRectAndRadius(r, const Radius.circular(7.5))),
-          fill: const Color(0xFFDDDDDD),
-          stroke: const Color(0xFF000000),
+            ..addRRect(RRect.fromRectAndRadius(
+                (at & inside.size).deflate(margin),
+                Radius.circular((look?.corner ?? corner) / 2))),
+          fill: fill,
+          stroke: stroke,
+          strokeWidth: look?.strokeWidth ?? 1,
         ),
         ...inside.draw(at),
-      ];
-    });
+      ],
+    );
+  }
+
+  _Decoration? legend(Legend legend) {
+    final margin = roomy ? 10.0 : _legendMargin;
+    return boxed(
+      text(legend.text, styled('legend', legendStyle ?? normal),
+          align: legend.align,
+          margin: margin + (roomy ? 6 : _legendPadding),
+          ruleMargin: margin,
+          textAlign: TextAlign.left)!,
+      'legend',
+      margin,
+      // On a page with a colour the legend has none.
+      fill: dec.skin.backgroundColor == null
+          ? const Color(0xFFDDDDDD)
+          : const Color(0x00000000),
+      stroke: const Color(0xFF000000),
+      corner: 15,
+    );
   }
 
   // The legend is aligned with the diagram, everything else with both.
@@ -116,12 +151,17 @@ Scene wrapWithDecorations(
     );
   }
   final above = [
-    text(dec.header?.text, small, align: dec.header?.align ?? TextAlign.right),
-    text(dec.title, _titleStyle, margin: _titleMargin),
+    text(dec.header?.text, styled('header', small),
+        align: dec.header?.align ?? TextAlign.right),
+    if (text(dec.title, styled('title', _titleStyle),
+            margin: roomy ? 16 : _titleMargin)
+        case final title?)
+      boxed(title, 'title', roomy ? 10 : _titleMargin - 5),
   ].nonNulls.toList();
   final below = [
-    text(dec.caption, normal, margin: 1),
-    text(dec.footer?.text, small, align: dec.footer?.align ?? TextAlign.center),
+    text(dec.caption, styled('caption', normal), margin: 1),
+    text(dec.footer?.text, styled('footer', small),
+        align: dec.footer?.align ?? TextAlign.center),
   ].nonNulls.toList();
   if (above.isEmpty && below.isEmpty) {
     return innerScene.background == background
@@ -155,17 +195,24 @@ Scene wrapWithDecorations(
   return Scene(size: Size(width, y), shapes: shapes, background: background);
 }
 
-Scene _pad(Scene scene, double by) => Scene(
-      size: Size(scene.size.width + 2 * by, scene.size.height + 2 * by),
-      shapes: [for (final s in scene.shapes) translateShape(s, by, by)],
+/// [scene] with the room a theme leaves around diagrams of the kinds [kind].
+Scene withThemeMargin(Scene scene, PumlTheme? theme, String kind) {
+  final margin = theme?.margins[kind];
+  if (margin == null || scene.size.isEmpty) return scene;
+  return _pad(scene, margin.$1, margin.$2);
+}
+
+Scene _pad(Scene scene, double x, [double? y]) => Scene(
+      size: Size(scene.size.width + 2 * x, scene.size.height + 2 * (y ?? x)),
+      shapes: [for (final s in scene.shapes) translateShape(s, x, y ?? x)],
       background: scene.background,
       scale: scene.scale,
     );
 
-Scene _mainframe(
-    Scene scene, String label, TextMeasurer measurer, Offset extra) {
-  const ink = Color(0xFF181818);
-  final title = TextBlock.plain(label, _textStyle, measurer);
+Scene _mainframe(Scene scene, String label, TextMeasurer measurer, Offset extra,
+    BlockLook? look) {
+  final title =
+      TextBlock.plain(label, look?.on(_textStyle) ?? _textStyle, measurer);
   final r = Rect.fromLTWH(
       5,
       10,
@@ -173,16 +220,7 @@ Scene _mainframe(
       scene.size.height + title.size.height + 29.5 + extra.dy);
   final x = r.left + title.size.width + 10, y = r.top + title.size.height + 3;
   final shapes = <SceneShape>[
-    ScenePath(
-      path: Path()
-        ..addRect(r)
-        ..moveTo(x, r.top)
-        ..lineTo(x, y - 10)
-        ..lineTo(x - 10, y)
-        ..lineTo(r.left, y),
-      stroke: ink,
-      strokeWidth: 1.5,
-    ),
+    mainframeShape(r, Offset(x, y), look),
   ];
   title.paint(shapes, r.topLeft + const Offset(3, 0));
   return Scene(
@@ -196,6 +234,20 @@ Scene _mainframe(
   );
 }
 
+/// The frame [r] with the tab that ends at [tab].
+SceneShape mainframeShape(Rect r, Offset tab, BlockLook? look) => ScenePath(
+      path: Path()
+        ..addRRect(
+            RRect.fromRectAndRadius(r, Radius.circular((look?.corner ?? 0) / 2)))
+        ..moveTo(tab.dx, r.top)
+        ..lineTo(tab.dx, tab.dy - 10)
+        ..lineTo(tab.dx - 10, tab.dy)
+        ..lineTo(r.left, tab.dy),
+      fill: look?.fill ?? const Color(0x00000000),
+      stroke: look?.stroke ?? const Color(0xFF181818),
+      strokeWidth: look?.strokeWidth ?? 1.5,
+    );
+
 class _Decoration {
   final Size size;
   final TextAlign align;
@@ -208,6 +260,7 @@ SceneShape translateShape(SceneShape shape, double dx, double dy) {
   switch (shape) {
     case ScenePath():
       return ScenePath(
+        shadow: shape.shadow,
         path: shape.path.shift(Offset(dx, dy)),
         fill: shape.fill,
         stroke: shape.stroke,
@@ -216,6 +269,7 @@ SceneShape translateShape(SceneShape shape, double dx, double dy) {
       );
     case ScenePolygon():
       return ScenePolygon(
+        shadow: shape.shadow,
         points: [for (final p in shape.points) p.translate(dx, dy)],
         closed: shape.closed,
         fill: shape.fill,
@@ -224,6 +278,7 @@ SceneShape translateShape(SceneShape shape, double dx, double dy) {
       );
     case SceneBox():
       return SceneBox(
+        shadow: shape.shadow,
         rect: shape.rect.shift(Offset(dx, dy)),
         label: shape.label,
         textStyle: shape.textStyle,
@@ -236,6 +291,7 @@ SceneShape translateShape(SceneShape shape, double dx, double dy) {
       );
     case SceneNote():
       return SceneNote(
+        shadow: shape.shadow,
         rect: shape.rect.shift(Offset(dx, dy)),
         text: shape.text,
         textStyle: shape.textStyle,
@@ -243,6 +299,7 @@ SceneShape translateShape(SceneShape shape, double dx, double dy) {
         stroke: shape.stroke,
         strokeWidth: shape.strokeWidth,
         foldSize: shape.foldSize,
+        cornerRadius: shape.cornerRadius,
       );
     case SceneText():
       return SceneText(
@@ -253,6 +310,7 @@ SceneShape translateShape(SceneShape shape, double dx, double dy) {
       );
     case SceneSymbol():
       return SceneSymbol(
+        shadow: shape.shadow,
         rect: shape.rect.shift(Offset(dx, dy)),
         label: shape.label,
         labelStyle: shape.labelStyle,
@@ -265,6 +323,7 @@ SceneShape translateShape(SceneShape shape, double dx, double dy) {
       );
     case SceneEllipse():
       return SceneEllipse(
+        shadow: shape.shadow,
         rect: shape.rect.shift(Offset(dx, dy)),
         label: shape.label,
         textStyle: shape.textStyle,
@@ -274,6 +333,7 @@ SceneShape translateShape(SceneShape shape, double dx, double dy) {
       );
     case SceneDiamond():
       return SceneDiamond(
+        shadow: shape.shadow,
         rect: shape.rect.shift(Offset(dx, dy)),
         cornerDepth: shape.cornerDepth,
         label: shape.label,
@@ -291,6 +351,7 @@ SceneShape translateShape(SceneShape shape, double dx, double dy) {
       );
     case SceneCircle():
       return SceneCircle(
+        shadow: shape.shadow,
         center: shape.center.translate(dx, dy),
         radius: shape.radius,
         fill: shape.fill,
@@ -300,6 +361,7 @@ SceneShape translateShape(SceneShape shape, double dx, double dy) {
       );
     case SceneRoundedBox():
       return SceneRoundedBox(
+        shadow: shape.shadow,
         rect: shape.rect.shift(Offset(dx, dy)),
         label: shape.label,
         textStyle: shape.textStyle,
@@ -315,6 +377,7 @@ SceneShape translateShape(SceneShape shape, double dx, double dy) {
         letter: shape.letter,
         fill: shape.fill,
         stroke: shape.stroke,
+        ink: shape.ink,
       );
     case SceneLine():
       return SceneLine(

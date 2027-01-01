@@ -1,6 +1,7 @@
 import '../ast/diagram.dart';
 import 'activity_layout.dart';
 import 'data_layout.dart';
+import 'decoration_wrapper.dart';
 import 'description_layout.dart';
 import 'ebnf_layout.dart';
 import 'gantt_layout.dart';
@@ -26,7 +27,7 @@ class AutoLayout implements DiagramLayout {
   Scene layout(Diagram diagram, TextMeasurer measurer) {
     final sprites = diagram.decorations.sprites;
     if (sprites.isNotEmpty) measurer = SpriteMeasurer(measurer, sprites);
-    final scene = switch (diagram) {
+    final drawn = switch (diagram) {
       SequenceDiagram() => const SequenceLayout().layout(diagram, measurer),
       ActivityDiagram() => const ActivityLayout().layout(diagram, measurer),
       DescriptionDiagram() =>
@@ -41,14 +42,32 @@ class AutoLayout implements DiagramLayout {
       RegexDiagram() => const RegexLayout().layout(diagram, measurer),
       EbnfDiagram() => const EbnfLayout().layout(diagram, measurer),
     };
+    final scene = withThemeMargin(
+      drawn,
+      diagram.decorations.theme,
+      switch (diagram) {
+        SequenceDiagram() => 'q',
+        ActivityDiagram() || TimingDiagram() => 'a',
+        DescriptionDiagram() || NetworkDiagram() => 'd',
+        MindmapDiagram() => 'm',
+        WbsDiagram() => 'w',
+        DataDiagram() => 'j',
+        GanttDiagram() => 'g',
+        EbnfDiagram() => 'e',
+        RegexDiagram() => 'r',
+        SaltDiagram() => '',
+      },
+    );
     final scale = diagram.decorations.scale;
-    if (scale == null) return scene;
-    final factor = scale.of(scene.size.width, scene.size.height);
+    final handwritten = diagram.decorations.handwritten;
+    if (scale == null && !handwritten) return scene;
+    final factor = scale?.of(scene.size.width, scene.size.height) ?? 1;
     return Scene(
       size: scene.size * factor,
       shapes: scene.shapes,
       background: scene.background,
       scale: factor,
+      handwritten: handwritten,
     );
   }
 }

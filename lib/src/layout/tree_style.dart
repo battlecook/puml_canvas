@@ -35,7 +35,8 @@ class TreeStyles {
 
   TreeStyles(String diagram, this.sheet, this.defaults, this.measurer) {
     _rules = [[], [], []];
-    for (final rule in sheet?.rules ?? const <StyleRule>[]) {
+    final rules = [...?sheet?.theme?.rulesOf(diagram), ...?sheet?.rules];
+    for (final rule in rules) {
       var path = rule.path;
       if (path.isNotEmpty &&
           {'root', 'element', diagram.toLowerCase()}.contains(path.first)) {
@@ -99,8 +100,7 @@ class TreeStyles {
       ? null
       : value.toLowerCase() == 'transparent'
           ? _clear
-          // Only the first colour of a gradient is drawn.
-          : tryParseColor(value.split(RegExp(r'(?<=.)[-/|\\;]')).first.trim());
+          : tryParseColor(value.split(';').first.trim());
 
   /// Lengths and widths, which are never negative.
   static double? _number(String? value) {
@@ -263,6 +263,7 @@ class TreeNode {
     shapes.add(ScenePath(
       path: Path()
         ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(corner / 2))),
+      shadow: parseShadow(_style['shadowing']) ?? 0,
       fill: source.color ??
           TreeStyles._color(_style['backgroundcolor']) ??
           const Color(0xFFF1F1F1),

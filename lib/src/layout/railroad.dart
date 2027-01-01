@@ -21,7 +21,13 @@ class RailPen {
   /// Of the tracks.
   final double width;
 
-  RailPen(this.line, {this.width = 1});
+  /// Of all text, where it is not black.
+  final Color? ink;
+
+  /// Of filled boxes, where a theme changes it.
+  final Color? box;
+
+  RailPen(this.line, {this.width = 1, this.ink, this.box});
 
   void path(Path path,
           {Color? stroke,
@@ -56,7 +62,10 @@ class RailPen {
       fill: line);
 
   void text(String text, TextStyle style, Offset at) => shapes
-      .add(SceneText(offset: at, text: literalText(text), textStyle: style));
+      .add(SceneText(
+          offset: at,
+          text: literalText(text),
+          textStyle: style.copyWith(color: ink)));
 }
 
 /// A piece of a railroad diagram. The track enters on the left and leaves on
@@ -106,7 +115,7 @@ class RailBox extends RailTile {
           ..addRRect(RRect.fromRectAndRadius(
               Rect.fromLTWH(at.dx, at.dy - up, width, height),
               Radius.circular(radius))),
-        fill: fill,
+        fill: fill == _clear ? fill : pen.box ?? fill,
         stroke: stroke,
         width: strokeWidth,
         dash: dash);

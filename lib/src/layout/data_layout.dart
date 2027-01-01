@@ -93,7 +93,11 @@ class _Look {
     return base.copyWith(
       color: color(selectors, 'FontColor'),
       fontSize: number(selectors, 'FontSize'),
-      fontFamily: value(selectors, 'FontName'),
+      fontFamily: switch (value(selectors, 'FontName')) {
+        // Themes reset the name to that of the default font.
+        '' => null,
+        final name => name,
+      },
       fontWeight: style == null
           ? null
           : style.contains('bold')

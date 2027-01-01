@@ -11,7 +11,8 @@ final _notedRe =
     _re(r'(?:floating\s+)?note\b\s*(left|right)?\s*(#\w+)?\s*(?::\s*(.*))?$');
 final _swimlaneRe = RegExp(r'^\|(?:(#[^|]+)\|)?([^|]+)\|(?:\s*(\S.*))?$');
 final _containerRe =
-    _re(r'(partition|group|package|rectangle|card)\b\s*(#\S+)?\s*(.*?)\s*\{$');
+    _re(r'(partition|group|package|rectangle|card)\b\s*(#\S+)?\s*(.*?)'
+        r'(?:\s+(#\S+))?\s*\{$');
 final _groupRe = _re(r'group\b\s*(#\S+)?\s*(.*)$');
 final _loopStartRe = _re(r'repeat\b(?!\s*while)\s*(.*)$');
 final _repeatWhileRe = _re(r'repeat\s*while\b\s*');
@@ -184,7 +185,7 @@ class ActivityParser extends LineBodyParser {
       nodes.add(Partition(
         name: _unquote(container[3]!),
         kind: PartitionKind.values.byName(container[1]!.toLowerCase()),
-        color: _color(container[2]),
+        color: _color(container[2] ?? container[4]),
         body: body,
       ));
       return true;
@@ -541,10 +542,10 @@ class ActivityParser extends LineBodyParser {
 
   // --- Helpers -------------------------------------------------------------
 
-  /// First colour of a spec such as `#pink`, `red/white` or `blue\green`.
+  /// Reads a spec such as `#pink`, `red/white` or `blue;line:red`.
   Color? _color(String? spec) {
     if (spec == null) return null;
-    final first = spec.replaceFirst('#', '').split(RegExp(r'[/\\|;-]')).first;
+    final first = spec.replaceFirst('#', '').split(';').first;
     return text_colors.tryParseColor(first);
   }
 

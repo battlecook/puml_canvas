@@ -27,6 +27,9 @@ class FlutterTextMeasurer implements TextMeasurer {
 }
 
 TextStyle withDefaultFont(TextStyle style, String? fontFamily) =>
-    fontFamily == null || style.fontFamily != null
+    fontFamily == null
         ? style
-        : style.copyWith(fontFamily: fontFamily);
+        : style.fontFamily != null
+            // The font of a theme may not be there.
+            ? style.copyWith(fontFamilyFallback: [fontFamily])
+            : style.copyWith(fontFamily: fontFamily);

@@ -5,6 +5,7 @@ import 'package:flutter/painting.dart';
 import '../ast/diagram.dart';
 import '../layout/scene.dart';
 import '../layout/text_measurer.dart';
+import '../text/colors.dart';
 import '../text/inline_markup.dart';
 import '../text/pictures.dart';
 
@@ -21,20 +22,29 @@ class Renderer {
   /// Pictures shown in texts; the same as for [FlutterTextMeasurer].
   final PumlImages images;
 
-  const Renderer({this.fontFamily, this.images = PumlImages.none});
+  /// Draws uneven lines. Scenes can ask for it, too.
+  final bool handwritten;
+
+  const Renderer({
+    this.fontFamily,
+    this.images = PumlImages.none,
+    this.handwritten = false,
+  });
 
   TextSpan _span(String text, TextStyle style) =>
       parseInlineMarkup(text, withDefaultFont(style, fontFamily),
           images: images);
 
   void render(Canvas canvas, Scene scene) {
+    if (scene.handwritten && !handwritten) {
+      return Renderer(fontFamily: fontFamily, images: images, handwritten: true)
+          .render(canvas, scene);
+    }
     final bg = scene.background;
     if (bg != null) {
       canvas.drawRect(
         Rect.fromLTWH(0, 0, scene.size.width, scene.size.height),
-        Paint()
-          ..color = bg
-          ..style = PaintingStyle.fill,
+        _brush(bg, Offset.zero & scene.size),
       );
     }
     if (scene.scale != 1) canvas.scale(scene.scale);
@@ -70,40 +80,100 @@ class Renderer {
     }
   }
 
-  void _drawPath(Canvas canvas, ScenePath p) {
-    if (p.fill.a > 0) canvas.drawPath(p.path, Paint()..color = p.fill);
-    if (p.stroke.a == 0 || p.strokeWidth <= 0) return;
-    final paint = Paint()
-      ..color = p.stroke
-      ..strokeWidth = p.strokeWidth
-      ..style = PaintingStyle.stroke;
-    if (p.dash case (final on, final off)?) {
-      for (final metric in p.path.computeMetrics()) {
+  /// Fills with [color], or with the gradient it is across [area].
+  static Paint _brush(Color color, Rect area) {
+    final paint = Paint()..color = color;
+    if (color is GradientColor) {
+      // A line has no extent to spread the colours over in one direction.
+      final flat = switch (color.end) {
+        GradientEnd.bottom => area.height <= 0,
+        GradientEnd.right => area.width <= 0,
+        _ => area.width <= 0 && area.height <= 0,
+      };
+      if (!flat) paint.shader = color.shader(area);
+    }
+    return paint;
+  }
+
+  static Paint _pen(Color color, double width, Rect area) => _brush(color, area)
+    ..strokeWidth = width
+    ..style = PaintingStyle.stroke;
+
+  /// [path] as if drawn by hand. The same path always looks the same.
+  static Path _unsteady(Path path) {
+    const step = 6.0, short = 30.0, reach = 1.1;
+    final out = Path();
+    for (final metric in path.computeMetrics()) {
+      // Arrow heads and other small marks stay readable.
+      if (metric.length < short) {
+        out.addPath(metric.extractPath(0, metric.length), Offset.zero);
+        continue;
+      }
+      final first = metric.getTangentForOffset(0)!.position;
+      final random = math.Random(first.dx.round() * 31 + first.dy.round());
+      out.moveTo(first.dx, first.dy);
+      for (var at = step; at < metric.length - step / 2; at += step) {
+        final p = metric.getTangentForOffset(at)!.position;
+        out.lineTo(p.dx + (random.nextDouble() * 2 - 1) * reach,
+            p.dy + (random.nextDouble() * 2 - 1) * reach);
+      }
+      if (metric.isClosed) {
+        out.close();
+      } else {
+        final last = metric.getTangentForOffset(metric.length)!.position;
+        out.lineTo(last.dx, last.dy);
+      }
+    }
+    return out;
+  }
+
+  /// Draws [path] with its shadow.
+  void _drawOutline(
+      Canvas canvas, Path path, Color fill, Color stroke, double strokeWidth,
+      {double shadow = 0, (double, double)? dash}) {
+    if (handwritten) path = _unsteady(path);
+    final filled = fill.a > 0;
+    final stroked = stroke.a > 0 && strokeWidth > 0;
+    if (shadow > 0 && (filled || stroked)) {
+      final paint = Paint()
+        ..color = const Color(0x66000000)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2);
+      if (!filled) {
+        paint
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeWidth + 2;
+      }
+      canvas.drawPath(path.shift(Offset(shadow, shadow)), paint);
+    }
+    if (filled) canvas.drawPath(path, _brush(fill, path.getBounds()));
+    if (!stroked) return;
+    final pen = _pen(stroke, strokeWidth, path.getBounds());
+    if (dash case (final on, final off)?) {
+      for (final metric in path.computeMetrics()) {
         for (var at = 0.0; at < metric.length; at += on + off) {
-          canvas.drawPath(metric.extractPath(at, at + on), paint);
+          canvas.drawPath(metric.extractPath(at, at + on), pen);
         }
       }
     } else {
-      canvas.drawPath(p.path, paint);
+      canvas.drawPath(path, pen);
     }
   }
 
+  void _drawPath(Canvas canvas, ScenePath p) =>
+      _drawOutline(canvas, p.path, p.fill, p.stroke, p.strokeWidth,
+          shadow: p.shadow, dash: p.dash);
+
   void _drawPolygon(Canvas canvas, ScenePolygon p) {
     if (p.points.isEmpty) return;
-    final path = Path()..addPolygon(p.points, p.closed);
-    if (p.fill.a > 0) canvas.drawPath(path, Paint()..color = p.fill);
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = p.stroke
-        ..strokeWidth = p.strokeWidth
-        ..style = PaintingStyle.stroke,
-    );
+    _drawOutline(canvas, Path()..addPolygon(p.points, p.closed), p.fill,
+        p.stroke, p.strokeWidth,
+        shadow: p.shadow);
   }
 
   void _drawSpot(Canvas canvas, SceneSpot s) {
     canvas
-      ..drawCircle(s.center, s.radius, Paint()..color = s.fill)
+      ..drawCircle(s.center, s.radius,
+          _brush(s.fill, Rect.fromCircle(center: s.center, radius: s.radius)))
       ..drawCircle(
           s.center,
           s.radius,
@@ -114,7 +184,7 @@ class Renderer {
       text: TextSpan(
           text: s.letter,
           style: TextStyle(
-              color: const Color(0xFF000000),
+              color: s.ink,
               fontSize: s.radius * 1.55,
               fontWeight: FontWeight.bold,
               fontFamily: fontFamily)),
@@ -135,21 +205,8 @@ class Renderer {
       ..lineTo(r.left + depth, r.bottom)
       ..lineTo(r.left, r.center.dy)
       ..close();
-    if (d.fill.a > 0) {
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = d.fill
-          ..style = PaintingStyle.fill,
-      );
-    }
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = d.stroke
-        ..strokeWidth = d.strokeWidth
-        ..style = PaintingStyle.stroke,
-    );
+    _drawOutline(canvas, path, d.fill, d.stroke, d.strokeWidth,
+        shadow: d.shadow);
     final label = d.label;
     if (label != null && label.isNotEmpty) {
       final painter = MarkupPainter(
@@ -173,84 +230,31 @@ class Renderer {
       ..lineTo(r.right, r.bottom)
       ..lineTo(r.left, r.bottom)
       ..close();
-    if (t.fill.a > 0) {
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = t.fill
-          ..style = PaintingStyle.fill,
-      );
-    }
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = t.stroke
-        ..strokeWidth = t.strokeWidth
-        ..style = PaintingStyle.stroke,
-    );
+    _drawOutline(canvas, path, t.fill, t.stroke, t.strokeWidth);
   }
 
   void _drawCircle(Canvas canvas, SceneCircle c) {
+    Path circle(double radius) =>
+        Path()..addOval(Rect.fromCircle(center: c.center, radius: radius));
+    _drawOutline(canvas, circle(c.radius),
+        c.ring ? const Color(0x00000000) : c.fill, c.stroke, c.strokeWidth,
+        shadow: c.shadow);
     if (c.ring) {
-      canvas.drawCircle(
-        c.center,
-        c.radius,
-        Paint()
-          ..color = const Color(0xFFFFFFFF)
-          ..style = PaintingStyle.fill,
-      );
-      canvas.drawCircle(
-        c.center,
-        c.radius,
-        Paint()
-          ..color = c.stroke
-          ..strokeWidth = c.strokeWidth
-          ..style = PaintingStyle.stroke,
-      );
-      canvas.drawCircle(
-        c.center,
-        c.radius * 0.55,
-        Paint()
-          ..color = c.fill
-          ..style = PaintingStyle.fill,
-      );
-    } else {
-      canvas.drawCircle(
-        c.center,
-        c.radius,
-        Paint()
-          ..color = c.fill
-          ..style = PaintingStyle.fill,
-      );
-      canvas.drawCircle(
-        c.center,
-        c.radius,
-        Paint()
-          ..color = c.stroke
-          ..strokeWidth = c.strokeWidth
-          ..style = PaintingStyle.stroke,
-      );
+      _drawOutline(canvas, circle(c.radius * 0.55), c.fill, c.stroke,
+          c.stroke == c.fill ? 0 : 1);
     }
   }
 
   void _drawRoundedBox(Canvas canvas, SceneRoundedBox b) {
-    final rrect =
-        RRect.fromRectAndRadius(b.rect, Radius.circular(b.cornerRadius));
-    if (b.fill.a > 0) {
-      canvas.drawRRect(
-        rrect,
-        Paint()
-          ..color = b.fill
-          ..style = PaintingStyle.fill,
-      );
-    }
-    canvas.drawRRect(
-      rrect,
-      Paint()
-        ..color = b.stroke
-        ..strokeWidth = b.strokeWidth
-        ..style = PaintingStyle.stroke,
-    );
+    _drawOutline(
+        canvas,
+        Path()
+          ..addRRect(
+              RRect.fromRectAndRadius(b.rect, Radius.circular(b.cornerRadius))),
+        b.fill,
+        b.stroke,
+        b.strokeWidth,
+        shadow: b.shadow);
     final label = b.label;
     if (label != null && label.isNotEmpty) {
       final painter = MarkupPainter(
@@ -268,15 +272,10 @@ class Renderer {
   }
 
   void _drawSymbol(Canvas canvas, SceneSymbol s) {
-    final fill = Paint()..color = s.fill;
-    final stroke = Paint()
-      ..color = s.stroke
-      ..strokeWidth = s.strokeWidth
-      ..style = PaintingStyle.stroke;
-    void draw(Path path, {bool filled = true}) {
-      if (filled) canvas.drawPath(path, fill);
-      canvas.drawPath(path, stroke);
-    }
+    void draw(Path path, {bool filled = true, bool shaded = true}) =>
+        _drawOutline(canvas, path, filled ? s.fill : const Color(0x00000000),
+            s.stroke, s.strokeWidth,
+            shadow: shaded ? s.shadow : 0);
 
     final label = MarkupPainter(
       text: _span(s.label, s.labelStyle),
@@ -341,8 +340,7 @@ class Renderer {
             Offset(0, 4),
             Offset(2, 9),
           ], true);
-        canvas.drawPath(arrow, Paint()..color = s.stroke);
-        canvas.drawPath(arrow, stroke);
+        _drawOutline(canvas, arrow, s.stroke, s.stroke, s.strokeWidth);
       case ParticipantKind.entity:
         draw(Path()
           ..addOval(Rect.fromCircle(center: const Offset(0, 16), radius: 12)));
@@ -350,7 +348,8 @@ class Renderer {
             Path()
               ..moveTo(-12, 30)
               ..lineTo(12, 30),
-            filled: false);
+            filled: false,
+            shaded: false);
       default:
         draw(Path()
           ..moveTo(-18, 10)
@@ -365,12 +364,14 @@ class Renderer {
               ..moveTo(-18, 10)
               ..cubicTo(-18, 20, 0, 20, 0, 20)
               ..cubicTo(0, 20, 18, 20, 18, 10),
-            filled: false);
+            filled: false,
+            shaded: false);
     }
     canvas.restore();
   }
 
-  void _drawActor(void Function(Path, {bool filled}) draw, String? style) {
+  void _drawActor(
+      void Function(Path, {bool filled, bool shaded}) draw, String? style) {
     switch (style) {
       case 'awesome':
         draw(Path()
@@ -424,7 +425,8 @@ class Renderer {
     }
   }
 
-  void _drawQueue(void Function(Path, {bool filled}) draw, Rect r) {
+  void _drawQueue(
+      void Function(Path, {bool filled, bool shaded}) draw, Rect r) {
     final middle = r.center.dy;
     final from = r.left + 5, to = r.right - 5;
     draw(Path()
@@ -441,7 +443,8 @@ class Renderer {
           ..moveTo(to, r.top)
           ..cubicTo(to - 5, r.top, to - 5, middle, to - 5, middle)
           ..cubicTo(to - 5, r.bottom, to, r.bottom, to, r.bottom),
-        filled: false);
+        filled: false,
+        shaded: false);
   }
 
   void _drawText(Canvas canvas, SceneText text) {
@@ -455,27 +458,20 @@ class Renderer {
     final r = note.rect;
     final fold = note.foldSize.clamp(0.0, math.min(r.width, r.height) / 2);
 
+    final round = math.min(note.cornerRadius, r.shortestSide / 2);
     final path = Path()
-      ..moveTo(r.left, r.top)
+      ..moveTo(r.left, r.top + round)
+      ..quadraticBezierTo(r.left, r.top, r.left + round, r.top)
       ..lineTo(r.right - fold, r.top)
       ..lineTo(r.right, r.top + fold)
-      ..lineTo(r.right, r.bottom)
-      ..lineTo(r.left, r.bottom)
+      ..lineTo(r.right, r.bottom - round)
+      ..quadraticBezierTo(r.right, r.bottom, r.right - round, r.bottom)
+      ..lineTo(r.left + round, r.bottom)
+      ..quadraticBezierTo(r.left, r.bottom, r.left, r.bottom - round)
       ..close();
 
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = note.fill
-        ..style = PaintingStyle.fill,
-    );
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = note.stroke
-        ..strokeWidth = note.strokeWidth
-        ..style = PaintingStyle.stroke,
-    );
+    _drawOutline(canvas, path, note.fill, note.stroke, note.strokeWidth,
+        shadow: note.shadow);
 
     final foldPath = Path()
       ..moveTo(r.right - fold, r.top)
@@ -505,8 +501,15 @@ class Renderer {
     final r = box.rect;
     final outline = Path();
     if (box.notch > 0) {
+      final round = box.cornerRadius;
       outline.addPolygon([
-        r.topLeft,
+        if (round <= 0)
+          r.topLeft
+        else
+          for (final a in const [1.0, 0.5, 0.0])
+            r.topLeft +
+                Offset(round * (1 - math.sin(a * math.pi / 2)),
+                    round * (1 - math.cos(a * math.pi / 2))),
         r.topRight,
         r.bottomRight.translate(0, -box.notch),
         r.bottomRight.translate(-box.notch, 0),
@@ -516,17 +519,8 @@ class Renderer {
       outline.addRRect(
           RRect.fromRectAndRadius(r, Radius.circular(box.cornerRadius)));
     }
-    if (box.fill.a > 0) {
-      final fillPaint = Paint()
-        ..color = box.fill
-        ..style = PaintingStyle.fill;
-      canvas.drawPath(outline, fillPaint);
-    }
-    final strokePaint = Paint()
-      ..color = box.stroke
-      ..strokeWidth = box.strokeWidth
-      ..style = PaintingStyle.stroke;
-    canvas.drawPath(outline, strokePaint);
+    _drawOutline(canvas, outline, box.fill, box.stroke, box.strokeWidth,
+        shadow: box.shadow);
 
     final label = box.label;
     if (label != null && label.isNotEmpty) {
@@ -545,17 +539,9 @@ class Renderer {
   }
 
   void _drawEllipse(Canvas canvas, SceneEllipse ellipse) {
-    if (ellipse.fill.a > 0) {
-      final fillPaint = Paint()
-        ..color = ellipse.fill
-        ..style = PaintingStyle.fill;
-      canvas.drawOval(ellipse.rect, fillPaint);
-    }
-    final strokePaint = Paint()
-      ..color = ellipse.stroke
-      ..strokeWidth = ellipse.strokeWidth
-      ..style = PaintingStyle.stroke;
-    canvas.drawOval(ellipse.rect, strokePaint);
+    _drawOutline(canvas, Path()..addOval(ellipse.rect), ellipse.fill,
+        ellipse.stroke, ellipse.strokeWidth,
+        shadow: ellipse.shadow);
 
     if (ellipse.label.isNotEmpty) {
       final painter = MarkupPainter(
@@ -573,12 +559,20 @@ class Renderer {
   }
 
   void _drawLine(Canvas canvas, SceneLine line) {
-    final paint = Paint()
-      ..color = line.stroke
-      ..strokeWidth = line.strokeWidth
-      ..style = PaintingStyle.stroke;
+    final paint = _pen(
+        line.stroke, line.strokeWidth, Rect.fromPoints(line.from, line.to));
 
-    if (line.dashed) {
+    if (handwritten) {
+      _drawOutline(
+          canvas,
+          Path()
+            ..moveTo(line.from.dx, line.from.dy)
+            ..lineTo(line.to.dx, line.to.dy),
+          const Color(0x00000000),
+          line.stroke,
+          line.strokeWidth,
+          dash: line.dashed ? line.dash : null);
+    } else if (line.dashed) {
       _drawDashedLine(canvas, line.from, line.to, paint, line.dash);
     } else {
       canvas.drawLine(line.from, line.to, paint);

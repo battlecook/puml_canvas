@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/painting.dart';
 
 import '../ast/diagram.dart';
+import '../text/colors.dart';
 import 'decoration_wrapper.dart';
 import 'layout.dart';
 import 'railroad.dart';
@@ -24,7 +25,10 @@ class RegexLayout implements DiagramLayout {
     if (diagram is! RegexDiagram) {
       throw ArgumentError('RegexLayout expects RegexDiagram');
     }
-    final pen = RailPen(_line);
+    Color? themed(String property, [String kind = 'regex']) => tryParseColor(
+        diagram.decorations.theme?.value(kind, '', property) ?? '');
+    final pen = RailPen(themed('linecolor') ?? _line,
+        ink: themed('fontcolor'), box: themed('backgroundcolor', 'ebnf'));
     final tile = _tile(diagram.root, measurer);
     tile.paint(pen, Offset(5, 5 + tile.up));
     final inner = wrapWithDecorations(

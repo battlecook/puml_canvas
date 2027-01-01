@@ -145,6 +145,7 @@ class _Builder {
     );
   }
 
+  late final double _frameWidth = _number(const [''], 'LineThickness') ?? 0.5;
   late final Color _frame = _color(const [''], 'LineColor') ?? _ink;
   late final TextStyle _titleText = _text(const [''], 14, bold: true);
   late final TextStyle _noteText = _text(const ['note', ''], 13, bold: true);
@@ -427,7 +428,7 @@ class _Builder {
     }
     if (lanes.any((l) => !l.lane.compact)) {
       for (final at in [_margin, frame]) {
-        _line(Offset(at, _margin), Offset(at, bottom), _frame, 0.5);
+        _line(Offset(at, _margin), Offset(at, bottom), _frame, _frameWidth);
       }
     }
     final ticks = [
@@ -500,7 +501,7 @@ class _Builder {
 
   void _title(_Lane l, double frame) {
     if (!l.lane.compact) {
-      _line(Offset(_margin, l.top), Offset(frame, l.top), _frame, 0.5);
+      _line(Offset(_margin, l.top), Offset(frame, l.top), _frame, _frameWidth);
     }
     if (!l.lane.titled) return;
     final text = _lines(l.lane.label, _titleText);
@@ -513,14 +514,19 @@ class _Builder {
           ..lineTo(end, l.content)
           ..lineTo(end + 10, l.top),
         stroke: _frame,
-        width: 0.5);
+        width: _frameWidth);
   }
 
   Color _lineColor(TimingLane lane, [Color fallback = _signal]) =>
       _color(_selectors(lane), 'LineColor') ?? fallback;
 
   double _lineWidth(TimingLane lane, double fallback) =>
-      _number(_selectors(lane)..removeLast(), 'LineThickness') ?? fallback;
+      _number(
+          d.style?.theme == null
+              ? (_selectors(lane)..removeLast())
+              : _selectors(lane),
+          'LineThickness') ??
+      fallback;
 
   /// The states of [l] with the places where they start and end.
   List<(TimingState, double, double)> _spans(_Lane l) {
@@ -776,7 +782,7 @@ class _Builder {
       fill:
           _color(const ['note'], 'BackgroundColor') ?? const Color(0xFFFEFFDD),
       stroke: _color(const ['note', ''], 'LineColor') ?? _ink,
-      strokeWidth: 0.5,
+      strokeWidth: _number(const ['note'], 'LineThickness') ?? 0.5,
       foldSize: 10,
     ));
     _write(_lines(n.text, _noteText), at + const Offset(6, 5));
@@ -908,6 +914,7 @@ class _Builder {
 
   void _axis(List<double> ticks) {
     final color = _color(const ['timeline', ''], 'LineColor') ?? _ink;
+    final axis = _number(const ['timeline', ''], 'LineThickness') ?? 2;
     final style = _text(const ['timeline', ''], 11);
     final times = {
       for (final t in d.axis.times) t.floorToDouble(),
@@ -922,10 +929,10 @@ class _Builder {
     ];
     if (shown.isEmpty) return;
     for (final t in shown) {
-      _line(Offset(x(t), bottom), Offset(x(t), bottom + 5), color, 2);
+      _line(Offset(x(t), bottom), Offset(x(t), bottom + 5), color, axis);
     }
     final end = x(first + ((last - first) / tick).floor() * tick);
-    _line(Offset(x(shown.first), bottom), Offset(end, bottom), color, 2);
+    _line(Offset(x(shown.first), bottom), Offset(end, bottom), color, axis);
 
     for (final t in d.axis.scale != null && !d.axis.manual ? ticks : times) {
       final text = _lines(_label(t), style);

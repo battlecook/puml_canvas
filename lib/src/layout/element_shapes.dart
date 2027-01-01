@@ -10,8 +10,10 @@ class ShapeInk {
   final Color stroke;
   final double strokeWidth;
   final (double, double)? dash;
+  final double shadow;
 
-  const ShapeInk(this.fill, this.stroke, this.strokeWidth, [this.dash]);
+  const ShapeInk(this.fill, this.stroke, this.strokeWidth,
+      [this.dash, this.shadow = 0]);
 }
 
 /// Outline of an element, and the lines drawn on top of it.
@@ -234,16 +236,24 @@ ElementOutline elementOutline(ElementKind kind, Rect r,
       final width = tab == null ? r.width * 0.65 : tab.width + 7;
       final height = tab == null ? 21.0 : tab.height + 6;
       final slope = math.min(r.right - 1, r.left + width + 7);
+      // Small corners are left sharp, as they are by default.
+      final round =
+          radius <= 2.5 ? 0.0 : math.min(radius, (r.height - height) / 2);
+      final corner = Radius.circular(round);
       return (
         outline: Path()
-          ..moveTo(r.left, r.top)
+          ..moveTo(r.left, r.top + round)
+          ..arcToPoint(Offset(r.left + round, r.top), radius: corner)
           ..lineTo(r.left + width - 2, r.top)
           ..quadraticBezierTo(
               r.left + width, r.top, r.left + width + 1, r.top + 3)
           ..lineTo(slope, r.top + height)
-          ..lineTo(r.right, r.top + height)
-          ..lineTo(r.right, r.bottom)
-          ..lineTo(r.left, r.bottom)
+          ..lineTo(r.right - round, r.top + height)
+          ..arcToPoint(Offset(r.right, r.top + height + round), radius: corner)
+          ..lineTo(r.right, r.bottom - round)
+          ..arcToPoint(Offset(r.right - round, r.bottom), radius: corner)
+          ..lineTo(r.left + round, r.bottom)
+          ..arcToPoint(Offset(r.left, r.bottom - round), radius: corner)
           ..close(),
         details: Path()
           ..moveTo(r.left, r.top + height)

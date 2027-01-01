@@ -193,7 +193,9 @@ class _ActivityBuilder {
         const Color(0xFF181818);
     final skinStroke = _skinNumber('activityborderthickness');
     _stroke = skinStroke ?? _number('activity', 'LineThickness') ?? 0.5;
-    _diamondStroke = skinStroke ?? _number('diamond', 'LineThickness') ?? 0.5;
+    _diamondStroke = skinStroke ??
+        _number('diamond', 'LineThickness') ??
+        (style.theme == null ? 0.5 : _stroke);
     _arrowStroke = skinStroke ??
         _skinNumber('arrowthickness') ??
         _number('arrow', 'LineThickness') ??
@@ -235,6 +237,13 @@ class _ActivityBuilder {
     final raw = d.skinparams[name];
     return raw == null ? null : text_colors.tryParseColor(raw);
   }
+
+  double _shadow(String selector) =>
+      parseShadow(d.skinparams['${selector}shadowing'] ??
+          style.value('activityDiagram', selector, 'Shadowing') ??
+          style.value('activityDiagram', '', 'Shadowing') ??
+          d.skinparams['shadowing']) ??
+      0;
 
   Color? _style(String selector, String property) =>
       style.color('activityDiagram', selector, property);
@@ -305,6 +314,15 @@ class _ActivityBuilder {
       out.add(translateShape(shape, shift[lane]!, top));
     }
     if (lanes.isNotEmpty) {
+      if (_style('swimlane', 'BackgroundColor') case final band?) {
+        out.add(SceneBox(
+          rect: Rect.fromLTRB(bounds[order.first]!.$1, 17,
+              bounds[order.last]!.$2, 17 + titleHeight - 5),
+          textStyle: _laneText,
+          fill: band,
+          stroke: _transparent,
+        ));
+      }
       for (final id in order) {
         final (x1, x2) = bounds[id]!;
         final title = _laneLabel(id);
@@ -319,20 +337,23 @@ class _ActivityBuilder {
             from: Offset(edge, 17),
             to: Offset(edge, bottom),
             head: null,
-            strokeWidth: 1.5,
+            stroke: _style('swimlane', 'LineColor') ?? const Color(0xFF000000),
+            strokeWidth: _number('swimlane', 'LineThickness') ?? 1.5,
           ));
         }
       }
     }
+    final shadow = out.fold(0.0, (s, shape) => math.max(s, shape.shadow));
     return Scene(
-      size: Size((x + _margin + 2).ceilToDouble(),
-          (bottom + _margin + 2).ceilToDouble()),
+      size: Size((x + _margin + 2 + math.max(0, 2 * shadow - 2)).ceilToDouble(),
+          (bottom + _margin + 2 + 2 * shadow).ceilToDouble()),
       shapes: out,
       background: d.decorations.skin.backgroundColor,
     );
   }
 
-  static const _laneText = TextStyle(color: Color(0xFF000000), fontSize: 18);
+  late final _laneText = _styled(
+      'swimlane', const TextStyle(color: Color(0xFF000000), fontSize: 18));
 
   String _laneLabel(String id) =>
       d.swimlanes.where((l) => l.id == id).map((l) => l.label).firstOrNull ??
@@ -593,6 +614,7 @@ class _ActivityBuilder {
       SceneDiamond(
         rect: Rect.fromCircle(center: center, radius: _halfDiamond),
         textStyle: _diamondText,
+        shadow: _shadow('diamond'),
         fill: _diamondFill,
         stroke: _diamondBorder,
         strokeWidth: _diamondStroke,
@@ -637,6 +659,7 @@ class _ActivityBuilder {
           rect: rect,
           cornerDepth: _halfDiamond,
           textStyle: _diamondText,
+          shadow: _shadow('diamond'),
           fill: _diamondFill,
           stroke: _diamondBorder,
           strokeWidth: _diamondStroke,
@@ -858,6 +881,7 @@ class _ActivityBuilder {
                 SceneCircle(
                   center: c,
                   radius: 10,
+                  shadow: _shadow('circle'),
                   fill: _skin('activitystartcolor') ??
                       _endColor('start', 'BackgroundColor'),
                   stroke: _endColor('start', 'LineColor'),
@@ -869,6 +893,7 @@ class _ActivityBuilder {
                 SceneCircle(
                   center: c,
                   radius: 11,
+                  shadow: _shadow('circle'),
                   fill: _endColor('stop', 'BackgroundColor'),
                   stroke: _endColor('stop', 'LineColor'),
                   ring: true,
@@ -881,6 +906,7 @@ class _ActivityBuilder {
                 SceneCircle(
                     center: c,
                     radius: 10,
+                    shadow: _shadow('circle'),
                     fill: _transparent,
                     stroke: ink,
                     strokeWidth: 1.5));
@@ -963,6 +989,7 @@ class _ActivityBuilder {
           SceneCircle(
             center: c,
             radius: 10,
+            shadow: _shadow('circle'),
             fill: node.color ?? _style('circle', 'BackgroundColor') ?? _fill,
             stroke: _style('circle', 'LineColor') ?? _border,
             strokeWidth: _number('circle', 'LineThickness') ?? 0.5,
@@ -1007,6 +1034,7 @@ class _ActivityBuilder {
           rect: rect,
           text: '',
           textStyle: _noteText,
+          shadow: _shadow('note'),
           fill: _noteFill(note),
           stroke: _noteBorder,
           strokeWidth: _noteStroke,
@@ -1119,6 +1147,7 @@ class _ActivityBuilder {
               points: points,
               closed: closed,
               fill: color ?? fill,
+              shadow: closed ? _shadow('activity') : 0,
               stroke: _border,
               strokeWidth: _stroke,
             ));
@@ -1127,6 +1156,7 @@ class _ActivityBuilder {
         SceneBox(
           rect: r,
           textStyle: _actionText,
+          shadow: _shadow('activity'),
           fill: fill,
           stroke: _border,
           strokeWidth: _stroke,
@@ -1221,6 +1251,7 @@ class _ActivityBuilder {
             SceneRoundedBox(
               rect: r,
               textStyle: _actionText,
+              shadow: _shadow('activity'),
               fill: fill,
               stroke: _border,
               strokeWidth: _stroke,
@@ -1309,6 +1340,7 @@ class _ActivityBuilder {
             r.bottomRight,
             r.bottomLeft,
           ],
+          shadow: _shadow('partition'),
           fill: fill,
           stroke: stroke,
           strokeWidth: width,
@@ -1317,9 +1349,11 @@ class _ActivityBuilder {
         SceneBox(
           rect: r,
           textStyle: _frameText,
+          shadow: _shadow('partition'),
           fill: fill,
           stroke: stroke,
           strokeWidth: width,
+          cornerRadius: (_number('partition', 'RoundCorner') ?? 0) / 2,
         ),
       if (p.name.isNotEmpty)
         SceneText(
@@ -2165,6 +2199,7 @@ class _ActivityBuilder {
             rect: Rect.fromLTWH(
                 topCenter.dx - center, topCenter.dy, width, barHeight),
             textStyle: _actionText,
+            shadow: _shadow('activitybar'),
             fill: ink,
             stroke: ink,
             cornerRadius: 2.5,

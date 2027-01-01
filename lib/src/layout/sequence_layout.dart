@@ -139,7 +139,11 @@ class _Column {
   /// Open activations: where they start and their colour.
   final bars = <(double, Color?)>[];
 
-  _Column(this.participant, this.text, this.style, this.width, this.height);
+  /// Included in the size of some kinds.
+  final double shadow;
+
+  _Column(this.participant, this.text, this.style, this.width, this.height,
+      {this.shadow = 0});
 
   double get left => x - width / 2;
   double get right => x + width / 2;
@@ -210,8 +214,20 @@ class _SequenceBuilder {
   late final Color _barFill = _color(
           ['sequencelifelinebackgroundcolor'], 'lifeLine', 'BackgroundColor') ??
       d.decorations.skin.sequenceLifeLineBackgroundColor ??
+      _color(const [], 'activation', 'BackgroundColor') ??
       const Color(0xFFFFFFFF);
+  late final Color _barStroke =
+      _color(const [], 'activation', 'LineColor') ?? _ink;
   late final bool _strict = d.skinparams['style']?.toLowerCase() == 'strictuml';
+
+  /// Room added on both sides of [c]. Only boxes get it.
+  double _room(_Column c) =>
+      c.participant.kind == ParticipantKind.participant ? _spread : 0;
+  late final double _spread =
+      (_number(const ['participantpadding'], '', '') ?? 0).clamp(0, 1000);
+
+  /// Between the text and the border of participants.
+  late final double _padding = style.theme?.participantPadding ?? 7;
   late final double _corner =
       (_number(['roundcorner'], 'participant', 'RoundCorner') ?? 5) / 2;
 
@@ -339,6 +355,17 @@ class _SequenceBuilder {
     return style.color('sequenceDiagram', selector, property);
   }
 
+  /// Radius of the corners of frames.
+  double _round(String selector) =>
+      (_number(const [], selector, 'RoundCorner') ?? 0) / 2;
+
+  double _shadow(String selector) =>
+      parseShadow(d.skinparams['${selector}shadowing'] ??
+          style.value('sequenceDiagram', selector, 'Shadowing') ??
+          style.value('sequenceDiagram', '', 'Shadowing') ??
+          d.skinparams['shadowing']) ??
+      0;
+
   double? _number(List<String> names, String selector, String property) {
     for (final name in names) {
       final value = double.tryParse(_param(name) ?? '');
@@ -408,7 +435,10 @@ class _SequenceBuilder {
     var size = text.size;
     if (p.spot != null) size = Size(size.width + 28, size.height);
     final (width, height) = switch (p.kind) {
-      ParticipantKind.participant => (size.width + 14, size.height + 14),
+      ParticipantKind.participant => (
+          size.width + 2 * _padding,
+          size.height + 2 * _padding
+        ),
       ParticipantKind.actor => switch (d.actorStyle?.toLowerCase()) {
           'awesome' => (math.max(size.width, 55.0), size.height + 61),
           'hollow' => (math.max(size.width, 26.0), size.height + 33),
@@ -429,7 +459,16 @@ class _SequenceBuilder {
       ParticipantKind.collections => (size.width + 18, size.height + 18),
       ParticipantKind.queue => (size.width + 20, size.height + 10),
     };
-    return _Column(p, text, font, width, height);
+    final shadow = _shadow(name);
+    final (wider, higher) = switch (p.kind) {
+      ParticipantKind.participant || ParticipantKind.collections => (1, 1),
+      ParticipantKind.actor => (0, 1),
+      ParticipantKind.queue => (1, 0),
+      _ => (0, 0),
+    };
+    return _Column(
+        p, text, font, width + wider * shadow, height + higher * shadow,
+        shadow: shadow);
   }
 
   /// A font style for the participant also replaces the italics of its
@@ -493,13 +532,21 @@ class _SequenceBuilder {
     final width = _number(['sequenceparticipantborderthickness'], selector,
             'LineThickness') ??
         0.5;
-    final rect = Rect.fromLTWH(c.left, top, c.width, c.height);
+    final rect = switch (p.kind) {
+      ParticipantKind.participant ||
+      ParticipantKind.collections =>
+        Rect.fromLTWH(c.left, top, c.width - c.shadow, c.height - c.shadow),
+      ParticipantKind.queue =>
+        Rect.fromLTWH(c.left, top, c.width - c.shadow, c.height),
+      _ => Rect.fromLTWH(c.left, top, c.width, c.height),
+    };
     if (!isBox) {
       out.add(SceneSymbol(
         rect: rect,
         label: _labelOf(p),
         labelStyle: c.style,
         kind: p.kind,
+        shadow: c.shadow,
         fill: fill,
         stroke: stroke,
         strokeWidth: width,
@@ -521,19 +568,21 @@ class _SequenceBuilder {
       rect: rect,
       label: simple ? _labelOf(p) : null,
       textStyle: c.style,
+      shadow: c.shadow,
       fill: fill,
       stroke: stroke,
       strokeWidth: width,
       cornerRadius: _corner,
     ));
     if (simple) return;
-    var origin = rect.topLeft.translate(7, 7);
+    var origin = rect.topLeft.translate(_padding, _padding);
     if (p.spot case final letter?) {
       out.add(SceneSpot(
-        center: rect.topLeft.translate(18, 18),
+        center: rect.topLeft.translate(_padding + 11, _padding + 11),
         radius: 11,
         letter: letter,
         fill: p.spotColor ?? const Color(0xFFADD1B2),
+        ink: style.color('sequenceDiagram', 'spotClass', 'FontColor') ?? _black,
       ));
       origin = origin.translate(28, 0);
     }
@@ -575,14 +624,16 @@ class _SequenceBuilder {
       for (final (i, c) in _order.indexed) {
         final alias = c.participant.alias;
         final half = c.width / 2 + c.extraLeft + before[i];
-        var start = _margin + ((starts[alias] ?? 0) > 0 ? 10 : 0);
+        var start = _margin + _room(c) + ((starts[alias] ?? 0) > 0 ? 10 : 0);
         if (i > 0) {
           final previous = _order[i - 1];
           final ended = (ends[previous.participant.alias] ?? 0) > 0;
           start = previous.right +
               previous.extraRight +
               after[i - 1] +
-              (ended ? 20 : _gap);
+              (ended ? 20 : _gap) +
+              _room(previous) +
+              _room(c);
         }
         c.x = start + half;
         for (final (from, to, distance) in _needs) {
@@ -692,9 +743,12 @@ class _SequenceBuilder {
       ];
       if (members.isEmpty) return;
       final left =
-          members.map((c) => c.left - _pad[c]!.$1).reduce(math.min) - 4;
-      final right =
-          members.map((c) => c.right + _pad[c]!.$2).reduce(math.max) + 4;
+          members.map((c) => c.left - _pad[c]!.$1 - _room(c)).reduce(math.min) -
+              4;
+      final right = members
+              .map((c) => c.right + _pad[c]!.$2 + _room(c))
+              .reduce(math.max) +
+          4;
       final rect = Rect.fromLTRB(
           left, 11 + depth * (titleHeight + 1), right, foot + footHeight + 7);
       boxRects.add((b, rect));
@@ -708,7 +762,7 @@ class _SequenceBuilder {
       frame(b, 0);
     }
     for (final c in _order) {
-      _extent.add(c.left, c.right);
+      _extent.add(c.left - _room(c), c.right + _room(c));
     }
     for (final width in _pages) {
       final missing = width - (_extent.right - _extent.left);
@@ -727,7 +781,8 @@ class _SequenceBuilder {
             _color(['sequenceboxbackgroundcolor'], 'box', 'BackgroundColor') ??
             const Color(0xFFDDDDDD),
         stroke: _color(['sequenceboxbordercolor'], 'box', 'LineColor') ?? _ink,
-        strokeWidth: 0.5,
+        strokeWidth: _number(const [], 'box', 'LineThickness') ?? 0.5,
+        cornerRadius: _round('box'),
       ));
       if (b.label.isEmpty) continue;
       final title = _block(b.label, _boxText);
@@ -905,8 +960,10 @@ class _SequenceBuilder {
       (out, _, __) => out.add(SceneBox(
             rect: rect,
             textStyle: _messageText,
+            shadow: _shadow('lifeline'),
             fill: color ?? _barFill,
-            stroke: _ink,
+            stroke: _barStroke,
+            strokeWidth: _number(const [], 'activation', 'LineThickness') ?? 1,
           ))
     ));
   }
@@ -1224,7 +1281,11 @@ class _SequenceBuilder {
         : note.plain
             ? (4.0, 4.0, 8.0)
             : (6.0, 5.0, 21.0);
-    final width = math.max(text.size.width + extra, minWidth);
+    final shadow = _shadow('note');
+    // Plain and hexagonal notes leave no room for their shadow.
+    final room = hexagon || note.plain ? 0.0 : shadow;
+    final needed = text.size.width + extra + room;
+    final width = math.max(needed, minWidth);
     final height = text.size.height + 2 * padY;
     final x = center != null
         ? center - width / 2
@@ -1233,8 +1294,11 @@ class _SequenceBuilder {
             : right;
     _extent.add(x - 5, x + width + 5);
     if (at != null) _makeRoom(at, x - 5, x + width + 5);
-    final rect =
-        Rect.fromLTWH(x, y + 1, width.floorToDouble(), height.floorToDouble());
+    final rect = Rect.fromLTWH(
+        x,
+        y + 1,
+        (width > needed ? width : width - room).floorToDouble(),
+        height.floorToDouble());
     final fill = note.color ??
         _color(['notebackgroundcolor'], 'note', 'BackgroundColor') ??
         d.decorations.skin.noteBackgroundColor ??
@@ -1246,7 +1310,7 @@ class _SequenceBuilder {
     final align = _align([
       'notetextalignment',
       'defaulttextalignment',
-    ], 'note', minWidth > text.size.width + extra ? 0.5 : 0);
+    ], 'note', minWidth > needed ? 0.5 : 0);
     _front.add((out, _, __) {
       if (hexagon) {
         final middle = rect.center.dy;
@@ -1259,6 +1323,7 @@ class _SequenceBuilder {
             ..lineTo(rect.left + 10, rect.bottom)
             ..lineTo(rect.left, middle)
             ..close(),
+          shadow: shadow,
           fill: fill,
           stroke: stroke,
           strokeWidth: stroked ?? 0.5,
@@ -1267,6 +1332,7 @@ class _SequenceBuilder {
         out.add(SceneBox(
           rect: rect,
           textStyle: _noteText,
+          shadow: shadow,
           fill: fill,
           stroke: stroke,
           strokeWidth: stroked ?? 0.5,
@@ -1276,17 +1342,19 @@ class _SequenceBuilder {
           rect: rect,
           text: '',
           textStyle: _noteText,
+          shadow: shadow,
           fill: fill,
           stroke: stroke,
           strokeWidth: stroked ?? 0.5,
           foldSize: 10,
+          cornerRadius: _round('note'),
         ));
       }
-      final room = width - extra - text.size.width;
-      text.paint(out, Offset(rect.left + padX + room * align, rect.top + padY),
+      final spare = width - needed;
+      text.paint(out, Offset(rect.left + padX + spare * align, rect.top + padY),
           align: align, span: (rect.left + 1, rect.right), ink: stroke);
     });
-    return y + height + 10;
+    return y + height + room + 10;
   }
 
   /// A `box` is as wide as the notes in it, and whatever follows it stays
@@ -1329,6 +1397,7 @@ class _SequenceBuilder {
           out.add(SceneBox(
             rect: Rect.fromLTRB(left, middle - 1, right, middle + 2),
             textStyle: _dividerText,
+            shadow: _shadow('separator'),
             fill: fill,
             stroke: fill,
           ));
@@ -1347,9 +1416,11 @@ class _SequenceBuilder {
                 height: height),
             label: s.label!.replaceAll(r'\n', '\n'),
             textStyle: _dividerText,
+            shadow: _shadow('separator'),
             fill: fill,
             stroke: stroke,
-            strokeWidth: 2,
+            strokeWidth: _number(const [], 'separator', 'LineThickness') ?? 2,
+            cornerRadius: _round('separator'),
           ));
         });
         _y += height + 20;
@@ -1407,18 +1478,28 @@ class _SequenceBuilder {
     final tabFill = _color(['sequencereferenceheaderbackgroundcolor'],
             'referenceHeader', 'BackgroundColor') ??
         const Color(0xFFEEEEEE);
+    final border = _number(const [], 'reference', 'LineThickness') ?? 1.5;
     _extent.add(rect.left - 2, rect.right + 2);
     _front.add((out, _, __) {
       out
         ..add(SceneBox(
           rect: rect,
           textStyle: _refText,
+          shadow: _shadow('reference'),
           fill: fill,
           stroke: stroke,
-          strokeWidth: 1.5,
+          strokeWidth: border,
+          cornerRadius: _round('reference'),
         ))
         ..add(_tab(
-            rect.topLeft & tab, 'ref', _refHeaderText, 13, tabFill, stroke, 2));
+            rect.topLeft & tab,
+            'ref',
+            _refHeaderText,
+            13,
+            tabFill,
+            _color(const [], 'referenceHeader', 'LineColor') ?? stroke,
+            2,
+            _round('reference')));
       final align = _align(['sequencereferencealign'], 'reference', 0.5);
       text.paint(
           out,
@@ -1433,7 +1514,7 @@ class _SequenceBuilder {
 
   /// A tab with its lower right corner cut off.
   SceneShape _tab(Rect rect, String label, TextStyle font, double inset,
-          Color fill, Color stroke, double width) =>
+          Color fill, Color stroke, double width, double corner) =>
       SceneBox(
         rect: rect,
         label: label,
@@ -1442,6 +1523,7 @@ class _SequenceBuilder {
         stroke: stroke,
         strokeWidth: width,
         notch: 10,
+        cornerRadius: corner,
         labelInset: inset,
       );
 
@@ -1453,6 +1535,7 @@ class _SequenceBuilder {
     final top = _y;
     final stroke =
         _color(['sequencegroupbordercolor'], 'group', 'LineColor') ?? _black;
+    final tabStroke = _color(const [], 'groupHeader', 'LineColor') ?? stroke;
     final strokeWidth =
         _number(['sequencegroupborderthickness'], 'group', 'LineThickness') ??
             1.5;
@@ -1541,6 +1624,7 @@ class _SequenceBuilder {
     // Outer frames are recorded after the ones inside them, but lie below.
     _behind.insert(0, (out, l, r) {
       final (x1, x2) = span(l, r);
+      final corner = Radius.circular(_round('group'));
       final edges = [top, for (final (y, _) in splits) y, bottom];
       for (final (i, branch) in g.branches.indexed) {
         final fill = branch.bodyColor ??
@@ -1548,9 +1632,24 @@ class _SequenceBuilder {
             bodyFill ??
             (g.isPartition ? g.tabColor : null);
         if (fill == null) continue;
-        out.add(SceneBox(
-          rect: Rect.fromLTRB(x1, edges[i], x2, edges[i + 1]),
-          textStyle: _conditionText,
+        if (corner == Radius.zero) {
+          out.add(SceneBox(
+            rect: Rect.fromLTRB(x1, edges[i], x2, edges[i + 1]),
+            textStyle: _conditionText,
+            fill: fill,
+            stroke: fill,
+          ));
+          continue;
+        }
+        out.add(ScenePath(
+          path: Path()
+            ..addRRect(RRect.fromRectAndCorners(
+              Rect.fromLTRB(x1, edges[i], x2, edges[i + 1]),
+              topLeft: i == 0 ? corner : Radius.zero,
+              topRight: i == 0 ? corner : Radius.zero,
+              bottomLeft: i + 2 == edges.length ? corner : Radius.zero,
+              bottomRight: i + 2 == edges.length ? corner : Radius.zero,
+            )),
           fill: fill,
           stroke: fill,
         ));
@@ -1561,9 +1660,11 @@ class _SequenceBuilder {
       out.add(SceneBox(
         rect: Rect.fromLTRB(x1, top, x2, bottom),
         textStyle: _conditionText,
+        shadow: _shadow('group'),
         fill: _clear,
         stroke: stroke,
         strokeWidth: strokeWidth,
+        cornerRadius: _round('group'),
       ));
       if (tabWidth == null) {
         titleBlock.paint(
@@ -1576,8 +1677,9 @@ class _SequenceBuilder {
             _groupText,
             15,
             tabFill,
-            stroke,
-            strokeWidth));
+            tabStroke,
+            strokeWidth,
+            _round('group')));
         condition?.paint(out, Offset(x1 + tabWidth + 15, top + 2));
       }
       for (final (y, label) in splits) {

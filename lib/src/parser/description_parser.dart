@@ -850,8 +850,7 @@ const _archimateColors = {
 
 ElementStyle parseElementStyle(String spec) {
   Color? color(String raw) {
-    // Gradients are drawn in their first colour.
-    final name = raw.replaceFirst('#', '').split(RegExp(r'[-|/\\]')).first;
+    final name = raw.replaceFirst('#', '');
     if (name.toLowerCase() == 'transparent') return const Color(0x00000000);
     return text_colors.tryParseColor(name) ??
         _archimateColors[name.toLowerCase()];

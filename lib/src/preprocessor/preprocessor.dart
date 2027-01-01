@@ -1,5 +1,7 @@
 import 'dart:convert' as convert;
 
+import '../parser/line_body.dart' show themeParam;
+import '../text/theme.dart';
 import 'builtins.dart';
 import 'expression.dart';
 import 'stdlib.dart';
@@ -136,6 +138,7 @@ class Preprocessor implements ExpressionScope {
   final Map<String, String> _subs = {};
   final Set<String> _includeStack = {};
   final Set<String> _included = {};
+  PumlTheme? _theme;
   int _depth = 0;
   int _line = 0;
 
@@ -425,9 +428,14 @@ class Preprocessor implements ExpressionScope {
       case 'local' || 'global':
         final m = RegExp(r'^(\$?\w+)\s*(.*)$').firstMatch(d.rest);
         if (m != null) _assignment(m[1]!, m[2]!, d.line, scope: d.name);
+      case 'theme':
+        _useTheme(d, out);
       case 'option':
         // Regex and EBNF diagrams read their options themselves.
-        out.writeln(d.raw);
+        final hand = RegExp(r'^handwritten\s+(\w+)$', caseSensitive: false)
+            .firstMatch(d.rest);
+        out.writeln(
+            hand == null ? d.raw : 'skinparam handwritten ${hand[1]}');
       case 'pragma':
         if (d.rest.toLowerCase().startsWith('useverticalif')) {
           out.writeln(d.raw);
@@ -503,6 +511,43 @@ class Preprocessor implements ExpressionScope {
     }
   }
 
+  /// `!theme name` or `!theme name from place`.
+  void _useTheme(_Directive d, StringBuffer out) {
+    final m = RegExp(r'^(\S+)(?:\s+from\s+(.+))?$').firstMatch(_expand(d.rest));
+    final name = m?[1];
+    if (name == null) {
+      throw PreprocessorException('!theme requires a name', d.line);
+    }
+    if (m![2] case final place?) {
+      // Themes of one's own are files with skin parameters and styles.
+      final folder = _unquote(place.trim());
+      _theme = null;
+      _include(
+          _Directive(
+              'include',
+              '${folder.replaceFirst(RegExp(r'/$'), '')}/puml-theme-$name.puml',
+              d.raw,
+              d.line),
+          out);
+      return;
+    }
+    final theme = PumlTheme.of(name);
+    if (theme == null && name != '_none_') {
+      throw PreprocessorException('Cannot load theme $name', d.line);
+    }
+    _theme = theme;
+    const messages = ['success', 'failure', 'warning'];
+    for (final (i, color) in (theme?.messageColors ?? const []).indexed) {
+      _run(
+          _parse(
+              '!procedure \$${messages[i]}(\$msg)\n'
+              '<color:#$color><b>\$msg\n!endprocedure\n',
+              '<theme>'),
+          StringBuffer());
+    }
+    out.writeln('skinparam $themeParam $name');
+  }
+
   String _load(String path, _Directive d) {
     final library = RegExp(r'^<(.+)>$').firstMatch(path)?[1];
     final bundled = library == null ? null : bundledLibrary(library);
@@ -561,6 +606,10 @@ class Preprocessor implements ExpressionScope {
       case '%set_variable_value':
         if (args.length > 1) _assign(arg(0), args[1]);
         return '';
+      case '%get_all_theme':
+        return <Object>[...themeNames];
+      case '%get_current_theme':
+        return <String, Object>{if (_theme case final theme?) 'name': theme.name};
       case '%eval':
         return _eval(arg(0), _line);
       case '%call_user_func':

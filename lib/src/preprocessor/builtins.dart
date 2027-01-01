@@ -134,8 +134,6 @@ final Map<String, Builtin> pureBuiltins = {
   '%getenv': (a) => '',
   '%filename': (a) => '',
   '%dirpath': (a) => '',
-  '%get_current_theme': (a) => <String, Object>{},
-  '%get_all_theme': (a) => <Object>[],
 };
 
 Object _jsonSet(List<Object> a) {

@@ -4,6 +4,7 @@ import 'package:flutter/painting.dart';
 
 import '../ast/diagram.dart';
 import '../text/colors.dart';
+import '../text/style_block.dart';
 import 'decoration_wrapper.dart';
 import 'element_shapes.dart';
 import 'layout.dart';
@@ -125,6 +126,9 @@ class _Builder {
       d.style?.value('nwdiagDiagram', selector, property) ??
       d.style?.value('nwdiagDiagram', '', property) ??
       d.style?.value('root', '', property);
+
+  double _shadow(String selector) =>
+      parseShadow(_value(selector, 'Shadowing')) ?? 0;
 
   Color? _color(String selector, String property) =>
       switch (_value(selector, property)) {
@@ -325,6 +329,7 @@ class _Builder {
         path: Path()
           ..addRect(
               Rect.fromLTRB(span.$1, bars[i], span.$2, bars[i] + _barHeight)),
+        shadow: _shadow('network'),
         fill: d.networks[i].color ??
             _color('network', 'BackgroundColor') ??
             const Color(0xFFE2E2F0),
@@ -397,6 +402,7 @@ class _Builder {
         box.left, box.top - (label?.size.height ?? 0), box.right, box.bottom);
     _shapes.add(ScenePath(
       path: Path()..addRect(r),
+      shadow: _shadow('group'),
       fill: g.group.color ??
           _color('group', 'BackgroundColor') ??
           const Color(0xFFE7E7E7),
@@ -512,10 +518,13 @@ class _Builder {
           const Color(0xFFF1F1F1),
       _color('server', 'LineColor') ?? _ink,
       double.tryParse(_value('server', 'LineThickness') ?? '') ?? 0.5,
+      null,
+      _shadow('server'),
     );
     void paint(ElementOutline o, {bool filledDetails = false}) {
       _shapes.add(ScenePath(
           path: o.outline,
+          shadow: ink.shadow,
           fill: ink.fill,
           stroke: ink.stroke,
           strokeWidth: ink.strokeWidth));

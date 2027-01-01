@@ -227,11 +227,39 @@ void main() {
       expect(out.trim(), 'second');
     });
 
-    test('!theme is silently consumed', () {
-      final out = Preprocessor().preprocess(
-        '!theme spacelab\nhello\n',
-      );
-      expect(out.trim(), 'hello');
+    test('!theme becomes one line', () {
+      final out = Preprocessor().preprocess('!theme spacelab\nhello\n');
+      expect(out, 'skinparam puml-theme spacelab\nhello\n');
+    });
+
+    test('!theme with an unknown name is an error', () {
+      expect(
+          () => Preprocessor().preprocess('a\n!theme Spacelab\n'),
+          throwsA(isA<PreprocessorException>()
+              .having((e) => e.message, 'message', contains('Spacelab'))
+              .having((e) => e.line, 'line', 2)));
+    });
+
+    test('!theme from reads a file through the host', () {
+      final out = Preprocessor(
+          fileLoader: (path) => path == './my/puml-theme-foo.puml'
+              ? 'skinparam backgroundColor red\n'
+              : throw StateError(path)).preprocess('!theme foo from ./my\n');
+      expect(out.trim(), 'skinparam backgroundColor red');
+    });
+
+    test('themes can be listed and asked for', () {
+      final out = Preprocessor().preprocess('!theme toy\n'
+          '!\$all = %get_all_theme()\n'
+          '!\$now = %get_current_theme()\n'
+          '%size(\$all) \$all[0] \$now.name\n');
+      expect(out.trim().split('\n').last, '44 _none_ toy');
+    });
+
+    test('themes colour messages', () {
+      final out = Preprocessor()
+          .preprocess('!theme cerulean\nA -> B : \$success("ok")\n');
+      expect(out, contains('<color:#73A839><b>ok'));
     });
 
     test('!\$var = value defines a \$-prefixed macro', () {

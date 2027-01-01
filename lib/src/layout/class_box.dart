@@ -75,19 +75,30 @@ extension on _Drawing {
 
   TextStyle _memberFont(DescriptionElement e) => theme.font(
         _baseFont.copyWith(color: e.style.text),
-        color: theme.of(e.kind, e.stereotypes, 'attributefontcolor'),
-        size: theme.of(e.kind, e.stereotypes, 'attributefontsize'),
-        name: theme.of(e.kind, e.stereotypes, 'attributefontname'),
+        color: theme.of(e.kind, e.stereotypes, 'attributefontcolor') ??
+            _themed(e, 'fontcolor'),
+        size: theme.of(e.kind, e.stereotypes, 'attributefontsize') ??
+            _themed(e, 'fontsize'),
+        name: theme.of(e.kind, e.stereotypes, 'attributefontname') ??
+            _themed(e, 'fontname'),
         style: theme.of(e.kind, e.stereotypes, 'attributefontstyle'),
       );
+
+  /// What the theme says about all text in boxes like [e].
+  String? _themed(DescriptionElement e, String property) =>
+      diagram.style?.theme == null
+          ? null
+          : theme._sheet(_Theme.namesOf(e.kind).first, property);
 
   TextBlock _classHeader(DescriptionElement e) {
     final c = e.classifier!;
     var font = _font(e);
     final small = theme.font(
       font.copyWith(fontSize: 12, fontStyle: FontStyle.italic),
-      color: theme.of(e.kind, e.stereotypes, 'stereotypefontcolor'),
-      size: theme.of(e.kind, e.stereotypes, 'stereotypefontsize'),
+      color: theme.of(e.kind, e.stereotypes, 'stereotypefontcolor') ??
+          theme._sheet('stereotype', 'fontcolor'),
+      size: theme.of(e.kind, e.stereotypes, 'stereotypefontsize') ??
+          theme._sheet('stereotype', 'fontsize'),
     );
     if (e.kind == ElementKind.classifier &&
         (c.kind == ClassKind.abstractClass || c.kind == ClassKind.interface)) {
@@ -287,33 +298,72 @@ extension on _Drawing {
   void _drawClass(_Item item, ShapeInk ink) {
     final e = item.element, r = item.rect, c = e.classifier!;
     final box = _boxes[e.id]!;
+    // Themes with wide borders have wide rules, too.
+    final least = diagram.style?.theme == null ? 0.0 : ink.strokeWidth;
     void line(Offset a, Offset b, double width, [String style = '']) =>
         _shapes.add(ScenePath(
           path: Path()
             ..moveTo(a.dx, a.dy)
             ..lineTo(b.dx, b.dy),
           stroke: ink.stroke,
-          strokeWidth: width,
+          strokeWidth: math.max(width, least),
           dash: style == '..' ? (1, 2) : null,
         ));
 
     _shapes.add(ScenePath(
       path: Path()
         ..addRRect(RRect.fromRectAndRadius(r, Radius.circular(_radius(e)))),
+      shadow: ink.shadow,
       fill: ink.fill,
       stroke: ink.stroke,
       strokeWidth: ink.strokeWidth,
       dash: ink.dash,
     ));
+    final band = e.kind == ElementKind.classifier
+        ? _Theme.color(theme.any(['classheaderbackgroundcolor']) ??
+            theme._sheet('class.header', 'backgroundcolor'))
+        : null;
+    if (band != null) {
+      final corner = Radius.circular(_radius(e));
+      final bottom = box.rules.firstOrNull?.y ?? r.height;
+      final whole = bottom >= r.height;
+      _shapes.add(ScenePath(
+        path: Path()
+          ..addRRect(RRect.fromRectAndCorners(
+            r.topLeft & Size(r.width, bottom),
+            topLeft: corner,
+            topRight: corner,
+            bottomLeft: whole ? corner : Radius.zero,
+            bottomRight: whole ? corner : Radius.zero,
+          )),
+        fill: band,
+        stroke: _clear,
+      ));
+      _shapes.add(ScenePath(
+        path: Path()..addRRect(RRect.fromRectAndRadius(r, corner)),
+        stroke: ink.stroke,
+        strokeWidth: ink.strokeWidth,
+        dash: ink.dash,
+      ));
+    }
     if (box.spot case final at?) {
       final (letter, color) = _spots[c.kind]!;
       final shown = c.spot ?? letter;
       String? skin(String property) {
         final key = 'stereotype${letter.toLowerCase()}$property';
+        final selector = c.spot != null
+            ? 'spot'
+            : switch (c.kind) {
+                ClassKind.abstractClass => 'spotabstractclass',
+                final kind =>
+                  'spot${kind.name.toLowerCase().replaceFirst('_', '')}',
+              };
         return theme.any([
-          for (final s in e.stereotypes) '$key<<${s.toLowerCase()}>>',
-          key,
-        ]);
+              for (final s in e.stereotypes) '$key<<${s.toLowerCase()}>>',
+              key,
+            ]) ??
+            theme._sheet(
+                selector, property == 'bordercolor' ? 'linecolor' : property);
       }
 
       _shapes.add(SceneSpot(
@@ -324,6 +374,8 @@ extension on _Drawing {
             _Theme.color(skin('backgroundcolor')) ??
             (c.spot == null ? color : const Color(0xFFADD1B2)),
         stroke: _Theme.color(skin('bordercolor')) ?? _ink,
+        ink: _Theme.color(theme._sheet('spotclass', 'fontcolor')) ??
+            const Color(0xFF000000),
       ));
     }
     if (c.visibility != null) {
@@ -388,6 +440,8 @@ extension on _Drawing {
   }
 
   void _visibilityIcon(Visibility v, Offset c, {required bool filled}) {
+    // Themes give all of them one colour and leave them empty.
+    final themed = _Theme.color(theme._sheet('visibilityicon', 'linecolor'));
     final (path, stroke, fill) = switch (v) {
       Visibility.public => (
           Path()..addOval(Rect.fromCircle(center: c, radius: 3)),
@@ -428,8 +482,10 @@ extension on _Drawing {
     };
     _shapes.add(ScenePath(
       path: path,
-      fill: filled || v == Visibility.mandatory ? fill : _clear,
-      stroke: stroke,
+      fill: themed == null && (filled || v == Visibility.mandatory)
+          ? fill
+          : _clear,
+      stroke: themed ?? stroke,
     ));
   }
 }

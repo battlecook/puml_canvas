@@ -269,6 +269,8 @@ class TreeParser extends LineBodyParser {
     skinparams.forEach((name, value) {
       if (name.startsWith('default')) {
         style.addDefault(const [], name.substring(7), value);
+      } else if (name == 'shadowing') {
+        style.addDefault(const ['node'], name, value);
       } else if (name.startsWith('node')) {
         style.addDefault(const ['node'], name.substring(4), value);
       } else if (name == 'arrowcolor' || name == 'arrowthickness') {

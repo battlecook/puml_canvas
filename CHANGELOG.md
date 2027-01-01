@@ -111,6 +111,12 @@
   bars, partitions and `{{salt}}` blocks inside labels.
 - Sequence diagrams: participant stereotypes and labels on `...delays...`.
 - `PumlView`, `Renderer` and `FlutterTextMeasurer` take a `fontFamily`.
+- `!theme` with PlantUML's 43 themes in every kind of diagram,
+  `!theme name from path`, `%get_all_theme()` and `%get_current_theme()`.
+- Gradients (`#red-blue`, `|`, `/`, `\`) in fills, borders, lines and page
+  backgrounds, and shadows (`skinparam shadowing`, `Shadowing` in styles).
+- `skinparam handwritten`, `participantPadding`, and colours, borders and
+  fonts of titles, legends, headers, footers and captions.
 - `tool/fidelity`: renders every example sample and compares it with the
   output of the official PlantUML jar.
 
@@ -173,6 +179,9 @@
 - Unterminated blocks and unknown lines in activity and Gantt diagrams are
   reported as `ParserException`.
 - `PumlView` keeps its layout between rebuilds.
+- An unknown name after `!theme` is a `PreprocessorException`; the line used
+  to be ignored.
+- The legend has no fill on a page with a background colour.
 
 ## 0.13.0
 

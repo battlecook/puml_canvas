@@ -1,6 +1,7 @@
 import 'package:flutter/painting.dart';
 
 import '../text/style_block.dart';
+import '../text/theme.dart';
 
 sealed class Diagram {
   const Diagram();
@@ -25,6 +26,16 @@ class DiagramDecorations {
   /// Pictures for `<$name>` in texts.
   final Map<String, Sprite> sprites;
 
+  /// Styles of `title`, `header`, `footer`, `legend`, `caption` and
+  /// `mainframe`, where they are not the usual ones.
+  final Map<String, BlockLook> looks;
+
+  /// Set with `!theme`.
+  final PumlTheme? theme;
+
+  /// Whether lines look drawn by hand.
+  final bool handwritten;
+
   const DiagramDecorations({
     this.title,
     this.caption,
@@ -35,7 +46,51 @@ class DiagramDecorations {
     this.mainframe,
     this.scale,
     this.sprites = const {},
+    this.looks = const {},
+    this.theme,
+    this.handwritten = false,
   });
+}
+
+/// Style of a block of text; null where it is the default.
+class BlockLook {
+  final Color? fill;
+  final Color? stroke;
+  final double? strokeWidth;
+  final double? corner;
+  final Color? fontColor;
+  final double? fontSize;
+  final String? fontName;
+
+  /// Such as `bold italic`.
+  final String? fontStyle;
+
+  const BlockLook({
+    this.fill,
+    this.stroke,
+    this.strokeWidth,
+    this.corner,
+    this.fontColor,
+    this.fontSize,
+    this.fontName,
+    this.fontStyle,
+  });
+
+  TextStyle on(TextStyle base) => base.copyWith(
+        color: fontColor,
+        fontSize: fontSize,
+        fontFamily: fontName,
+        fontWeight: fontStyle == null
+            ? null
+            : fontStyle!.contains('bold')
+                ? FontWeight.bold
+                : FontWeight.normal,
+        fontStyle: fontStyle == null
+            ? null
+            : fontStyle!.contains('italic')
+                ? FontStyle.italic
+                : FontStyle.normal,
+      );
 }
 
 /// Size of the whole drawing, either as a [factor] or in pixels.

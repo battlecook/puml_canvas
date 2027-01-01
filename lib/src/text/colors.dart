@@ -150,7 +150,66 @@ const namedColors = <String, Color>{
   'yellowgreen': Color(0xFF9ACD32),
 };
 
+/// Where a gradient runs to; it starts on the opposite side.
+enum GradientEnd { bottom, right, bottomRight, topRight }
+
+/// A colour that changes to [second] across the shape it fills.
+///
+/// It counts as its first colour wherever only one can be used.
+class GradientColor extends Color {
+  final Color second;
+  final GradientEnd end;
+
+  GradientColor(Color first, this.second, this.end) : super(first.toARGB32());
+
+  Shader shader(Rect rect) {
+    final (from, to) = switch (end) {
+      GradientEnd.bottom => (Alignment.topCenter, Alignment.bottomCenter),
+      GradientEnd.right => (Alignment.centerLeft, Alignment.centerRight),
+      GradientEnd.bottomRight => (Alignment.topLeft, Alignment.bottomRight),
+      GradientEnd.topRight => (Alignment.bottomLeft, Alignment.topRight),
+    };
+    return LinearGradient(
+        begin: from,
+        end: to,
+        colors: [Color(toARGB32()), second]).createShader(rect);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is GradientColor &&
+      super == other &&
+      other.second == second &&
+      other.end == end;
+
+  @override
+  int get hashCode => Object.hash(super.hashCode, second, end);
+}
+
+/// Reads a name or hexadecimal value, or two of them joined by `-`, `|`, `/`
+/// or `\\`, which make a gradient.
 Color? tryParseColor(String spec) {
+  final joint = spec.length < 2 ? -1 : spec.indexOf(RegExp(r'[-|/\\]'), 1);
+  if (joint > 0) {
+    final first = _tryParseSolid(spec.substring(0, joint));
+    final second = _tryParseSolid(spec.substring(joint + 1));
+    if (first == null || second == null) return first;
+    return GradientColor(
+        first,
+        second,
+        switch (spec[joint]) {
+          '|' => GradientEnd.right,
+          '/' => GradientEnd.bottomRight,
+          '\\' => GradientEnd.topRight,
+          _ => GradientEnd.bottom,
+        });
+  }
+  return _tryParseSolid(spec);
+}
+
+Color? _tryParseSolid(String spec) {
+  spec = spec.trim();
+  if (spec.toLowerCase() == 'transparent') return const Color(0x00000000);
   final body = spec.startsWith('#') ? spec.substring(1) : spec;
   if (_isHex(body)) {
     int? value;

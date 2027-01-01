@@ -66,7 +66,9 @@ class _Theme {
           'state',
       ];
 
-  String? of(ElementKind kind, List<String> stereotypes, String property) {
+  /// [container]: for an element with others inside.
+  String? of(ElementKind kind, List<String> stereotypes, String property,
+      {bool container = false}) {
     final p = property.toLowerCase();
     final names = namesOf(kind);
     for (final s in stereotypes) {
@@ -82,7 +84,7 @@ class _Theme {
       if (styled != null) return styled;
     }
     for (final name in names) {
-      final v = skin['$name$p'] ?? _sheet(name, p);
+      final v = skin['$name$p'] ?? _sheet(container ? '$name+' : name, p);
       if (v != null) return v;
     }
     return _sheet('element', p) ?? _sheet('', p);
@@ -121,7 +123,7 @@ class _Theme {
   static Color? color(String? raw) {
     if (raw == null) return null;
     if (raw.toLowerCase() == 'transparent') return _clear;
-    return text_colors.tryParseColor(raw.split(RegExp(r'[-|/\\]')).first);
+    return text_colors.tryParseColor(raw);
   }
 
   TextStyle font(
@@ -136,7 +138,11 @@ class _Theme {
       color: _Theme.color(color),
       fontSize: size == null ? null : double.tryParse(size),
       fontFamily: name,
-      fontWeight: s.contains('bold') ? FontWeight.bold : null,
+      fontWeight: s.contains('bold')
+          ? FontWeight.bold
+          : s.contains('plain')
+              ? FontWeight.normal
+              : null,
       fontStyle: s.contains('italic') ? FontStyle.italic : null,
     );
   }
@@ -258,7 +264,9 @@ class _Drawing {
   }
 
   Scene _mainframe(Scene scene, String label) {
-    final title = TextBlock([(label, _baseFont)], measurer);
+    final look = diagram.decorations.looks['mainframe'];
+    final title =
+        TextBlock([(label, look?.on(_baseFont) ?? _baseFont)], measurer);
     final r = Rect.fromLTRB(
         5,
         10,
@@ -266,17 +274,7 @@ class _Drawing {
         scene.size.height + 37);
     final x = r.left + title.size.width + 13, y = r.top + title.size.height + 3;
     return Scene(size: Size(r.right + 11, r.bottom + 15), shapes: [
-      ScenePath(
-        path: Path()
-          ..addRect(r)
-          ..moveTo(x, r.top)
-          ..lineTo(x, y - 10)
-          ..lineTo(x - 10, y)
-          ..lineTo(r.left, y),
-        fill: _clear,
-        stroke: _ink,
-        strokeWidth: 1.5,
-      ),
+      mainframeShape(r, Offset(x, y), look),
       ...(() {
         final shapes = <SceneShape>[];
         title.paint(shapes, Offset(r.left + 3, r.top + 1));
@@ -825,7 +823,9 @@ class _Drawing {
         _Theme.color(_arrow('color') ?? theme._sheet('arrow', 'linecolor')) ??
         _ink;
     final width = link.thickness ??
-        double.tryParse(_arrow('thickness') ?? '') ??
+        double.tryParse(_arrow('thickness') ??
+            theme._sheet('arrow', 'linethickness') ??
+            '') ??
         (link.line == LinkLine.bold ? 2 : 1);
 
     final Path path;
@@ -955,8 +955,20 @@ class _Drawing {
         y += text.size.height;
       }
       if (link.note != null) {
-        _noteBox(Rect.fromLTRB(label.left, y, label.right, label.bottom),
-            _linkNote(link), link.noteColor ?? _noteFill, _ink);
+        _noteBox(
+            Rect.fromLTRB(label.left, y, label.right, label.bottom),
+            _linkNote(link),
+            link.noteColor ??
+                _Theme.color(
+                    theme.of(ElementKind.note, const [], 'backgroundcolor')) ??
+                _noteFill,
+            _Theme.color(theme.of(ElementKind.note, const [], 'bordercolor')) ??
+                _ink,
+            width: double.tryParse(
+                    theme.of(ElementKind.note, const [], 'borderthickness') ??
+                        '') ??
+                0.5,
+            radius: _noteRadius());
       }
     }
     // Multiplicities sit next to the element, beside the line.
@@ -1066,7 +1078,9 @@ class _Drawing {
           stroke: color,
           strokeWidth: width,
         ));
-    const white = Color(0xFFFFFFFF);
+    // Empty ends hide the line, so they have the colour of the page.
+    final white =
+        diagram.decorations.skin.backgroundColor ?? const Color(0xFFFFFFFF);
     switch (kind) {
       case LinkEnd.arrow:
         polygon([tip, at(9, -4), at(5), at(9, 4)], color);
@@ -1184,16 +1198,23 @@ class _Drawing {
               : null) ??
           (kind == ElementKind.end
               ? null
-              : _Theme.color(
-                  theme.of(e.kind, e.stereotypes, 'backgroundcolor'))) ??
+              : _Theme.color(theme.of(e.kind, e.stereotypes, 'backgroundcolor',
+                  container: container))) ??
           filled,
       style.line ??
-          _Theme.color(theme.of(e.kind, e.stereotypes, 'bordercolor')) ??
-          (heavy ? const Color(0xFF000000) : _ink),
-      double.tryParse(
-              theme.of(e.kind, e.stereotypes, 'borderthickness') ?? '') ??
+          _Theme.color(theme.of(e.kind, e.stereotypes, 'bordercolor',
+              container: container)) ??
+          (heavy
+              ? const Color(0xFF000000)
+              : kind == ElementKind.start
+                  ? filled
+                  : _ink),
+      double.tryParse(theme.of(e.kind, e.stereotypes, 'borderthickness',
+                  container: container) ??
+              '') ??
           switch (style.lineStyle) {
             LinkLine.bold => 2,
+            null when kind == ElementKind.start => 1,
             null => heavy || kind == ElementKind.lollipop
                 ? 1.5
                 : container && !diagram.unlinkedInRow
@@ -1206,8 +1227,21 @@ class _Drawing {
         LinkLine.dotted => (1, 3),
         _ => null,
       },
+      _shadowOf(e),
     );
   }
+
+  double _shadowOf(DescriptionElement e) => switch (e.kind) {
+        ElementKind.action ||
+        ElementKind.hexagon ||
+        ElementKind.label ||
+        ElementKind.process ||
+        ElementKind.usecase =>
+          0,
+        _ => parseShadow(theme.of(e.kind, e.stereotypes, 'shadowing') ??
+                theme.any(['shadowing'])) ??
+            0,
+      };
 
   double _radius(DescriptionElement e) {
     final raw = theme.of(e.kind, e.stereotypes, 'roundcorner') ??
@@ -1231,6 +1265,7 @@ class _Drawing {
   void _paint(ElementOutline o, ShapeInk ink, {bool filledDetails = false}) {
     _shapes.add(ScenePath(
       path: o.outline,
+      shadow: ink.shadow,
       fill: ink.fill,
       stroke: ink.stroke,
       strokeWidth: ink.strokeWidth,
@@ -1398,7 +1433,7 @@ class _Drawing {
         item.outline = [Path()..addRect(box)];
         if (e.hidden) return;
         _paint(iconOutline(kind, box, ''),
-            ShapeInk(ink.fill, ink.stroke, 1.5, ink.dash));
+            ShapeInk(ink.fill, ink.stroke, 1.5, ink.dash, ink.shadow));
         final up = _placement(kind) == NodePlacement.entry;
         text.paint(
             _shapes,
@@ -1417,8 +1452,10 @@ class _Drawing {
         item.outline = [o.outline];
         if (e.hidden) return;
         if (kind == ElementKind.end) {
-          final chosen = _Theme.color(theme.any(['stateendcolor'])) ?? _dark;
-          _paint(o, ShapeInk(_clear, chosen, 1));
+          final chosen = _Theme.color(theme.any(['stateendcolor']) ??
+                  theme._sheet('end', 'linecolor')) ??
+              _dark;
+          _paint(o, ShapeInk(_clear, chosen, 1, null, ink.shadow));
         } else {
           _paint(o, ink);
         }
@@ -1431,7 +1468,13 @@ class _Drawing {
           _shapes.add(ScenePath(
             path: Path()
               ..addOval(Rect.fromCircle(center: box.center, radius: 6)),
-            fill: _Theme.color(theme.any(['stateendcolor'])) ?? _dark,
+            fill: _Theme.color(theme.any(['stateendcolor']) ??
+                    theme._sheet('end', 'backgroundcolor') ??
+                    theme._sheet('end', 'linecolor')) ??
+                _dark,
+            stroke: _Theme.color(theme.any(['stateendcolor']) ??
+                    theme._sheet('end', 'linecolor')) ??
+                _dark,
           ));
         }
       case ElementKind.circle || ElementKind.interface:
@@ -1466,9 +1509,9 @@ class _Drawing {
     final table = _DataTable(e.data, _font(e), measurer);
     _paint((
       outline: Path()
-        ..addRRect(RRect.fromRectAndRadius(r, const Radius.circular(2.5))),
+        ..addRRect(RRect.fromRectAndRadius(r, Radius.circular(_radius(e)))),
       details: null
-    ), ShapeInk(ink.fill, ink.stroke, 1, ink.dash));
+    ), ShapeInk(ink.fill, ink.stroke, 1, ink.dash, ink.shadow));
     final title = item.text;
     title.paint(_shapes, Offset(r.center.dx - title.size.width / 2, r.top + 2));
     final top = r.top + title.size.height + 4;
@@ -1528,11 +1571,21 @@ class _Drawing {
         }
       }
     }
-    _noteBox(r, item.text, ink.fill, ink.stroke, tip);
+    _noteBox(r, item.text, ink.fill, ink.stroke,
+        tip: tip,
+        shadow: ink.shadow,
+        width: ink.strokeWidth,
+        radius: _noteRadius(e.stereotypes));
   }
 
+  double _noteRadius([List<String> stereotypes = const []]) =>
+      (double.tryParse(
+              theme.of(ElementKind.note, stereotypes, 'roundcorner') ?? '') ??
+          0) /
+      2;
+
   void _noteBox(Rect r, TextBlock text, Color fill, Color stroke,
-      [Offset? tip]) {
+      {Offset? tip, double shadow = 0, double width = 0.5, double radius = 0}) {
     const fold = 10.0;
     double along(double wanted, double low, double high) =>
         high <= low ? (low + high) / 2 : wanted.clamp(low, high);
@@ -1561,8 +1614,14 @@ class _Drawing {
       pointer(Offset(r.left, y + 4), Offset(r.left, y - 4));
     }
     _shapes
-      ..add(ScenePolygon(
-          points: points, fill: fill, stroke: stroke, strokeWidth: 0.5))
+      ..add(ScenePath(
+          path: radius <= 0
+              ? (Path()..addPolygon(points, true))
+              : _roundedNote(points, r, radius),
+          fill: fill,
+          stroke: stroke,
+          strokeWidth: width,
+          shadow: shadow))
       ..add(ScenePolygon(
         points: [
           Offset(r.right - fold, r.top),
@@ -1571,11 +1630,37 @@ class _Drawing {
         ],
         closed: false,
         stroke: stroke,
-        strokeWidth: 0.5,
+        strokeWidth: width,
       ));
     text.paint(_shapes, r.topLeft + const Offset(6, 5),
         span: (r.left, r.right), ink: stroke);
   }
+}
+
+/// The outline [points] of a note in [r], with all corners round but the folded
+/// one.
+Path _roundedNote(List<Offset> points, Rect r, double radius) {
+  final round = math.min(radius, r.shortestSide / 2 - 1);
+  final path = Path();
+  for (final (i, p) in points.indexed) {
+    void step(Offset to) => i == 0 && path.getBounds().isEmpty
+        ? path.moveTo(to.dx, to.dy)
+        : path.lineTo(to.dx, to.dy);
+    if (p != r.topLeft && p != r.bottomRight && p != r.bottomLeft) {
+      step(p);
+      continue;
+    }
+    Offset toward(Offset other) {
+      final way = other - p;
+      return p + way / way.distance * math.min(round, way.distance);
+    }
+
+    final from = toward(points[(i - 1) % points.length]);
+    final to = toward(points[(i + 1) % points.length]);
+    step(from);
+    path.quadraticBezierTo(p.dx, p.dy, to.dx, to.dy);
+  }
+  return path..close();
 }
 
 /// Nested table of a JSON value: maps have a key column, lists one row per

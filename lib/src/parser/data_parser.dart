@@ -37,6 +37,8 @@ class DataParser extends LineBodyParser {
         if (body.isNotEmpty || line.text.trim().isNotEmpty) body.add(line);
       }
     }
+    // Neither JSON nor YAML is drawn in another resolution.
+    skinparams.remove('dpi');
     return DataDiagram(
       root: format == DataFormat.json ? _Json(body).read() : _Yaml(body).read(),
       format: format,

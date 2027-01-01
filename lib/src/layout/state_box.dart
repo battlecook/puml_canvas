@@ -167,6 +167,7 @@ extension on _Drawing {
     if (header == null || chosen != null) {
       _shapes.add(ScenePath(
           path: Path()..addRRect(box),
+          shadow: ink.shadow,
           fill: chosen ?? ink.fill,
           stroke: _clear));
     } else {
@@ -192,6 +193,7 @@ extension on _Drawing {
     }
     _shapes.add(ScenePath(
       path: frame,
+      shadow: header == null || chosen != null ? 0 : ink.shadow,
       fill: _clear,
       stroke: ink.stroke,
       strokeWidth: ink.strokeWidth,
@@ -213,7 +215,7 @@ extension on _Drawing {
         path: Path()
           ..moveTo(r.left + from.dx, r.top + from.dy)
           ..lineTo(r.left + to.dx, r.top + to.dy),
-        stroke: _ink,
+        stroke: ink.stroke,
         strokeWidth: 1.5,
         dash: (8, 10),
       ));

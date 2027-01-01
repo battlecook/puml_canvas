@@ -116,6 +116,9 @@ void main() {
       // Fonts that differ a lot in width from the default.
       for (final (family, file) in const [
         ('Impact', 'Impact.ttf'),
+        ('Verdana', 'Verdana.ttf'),
+        ('IBM Plex Sans', 'Verdana.ttf'),
+        ('Hack', 'Courier New.ttf'),
         ('monospace', 'Courier New.ttf'),
         ('monospaced', 'Courier New.ttf'),
         ('courier', 'Courier New.ttf'),

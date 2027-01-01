@@ -70,7 +70,10 @@ class _GanttPainter {
   /// Names of tasks and milestones, drawn over all bars.
   final labels = <SceneShape>[];
 
-  late final double dayWidth = _dayWidths[d.scale]! * d.zoom;
+  /// Themes with a larger font have wider days.
+  late final double dayWidth = _dayWidths[d.scale]! *
+      d.zoom *
+      (style.theme == null ? 1 : (timelineStyle.fontSize ?? 10) / 10);
   late final DateTime first;
   late final DateTime last;
   late final int dayCount;
@@ -114,8 +117,11 @@ class _GanttPainter {
               row.top + _rowMargin + _milestoneRadius),
           radius: _milestoneRadius);
     }
-    final x1 = math.max(left, _startX(item)) + _taskMargin;
-    final x2 = math.min(right, _endX(item)) - _taskMargin;
+    // Themes with wide margins have them above and below only.
+    final side =
+        style.theme != null && _taskMargin > 5 ? _rowMargin : _taskMargin;
+    final x1 = math.max(left, _startX(item)) + side;
+    final x2 = math.min(right, _endX(item)) - side;
     return Rect.fromLTRB(x1, row.top + _taskMargin, math.max(x1 + 1, x2),
         row.top + row.height - _taskMargin);
   }
@@ -225,8 +231,9 @@ class _GanttPainter {
 
   // --- Table -------------------------------------------------------------
 
-  TextStyle get _tableStyle =>
-      TextStyle(color: timelineStyle.color, fontSize: 10);
+  TextStyle get _tableStyle => style.theme == null
+      ? TextStyle(color: timelineStyle.color, fontSize: 10)
+      : timelineStyle.copyWith(fontWeight: FontWeight.normal);
 
   List<String> _tableCells(GanttItem item) {
     final start = _start(item);
@@ -695,15 +702,16 @@ class _GanttPainter {
           background);
     }
     final y = row.center;
+    final ink = _color('separator', 'LineColor') ?? _ink;
     if (section.title.isEmpty) {
-      _line(Offset(left, y), Offset(right - 1, y), _ink);
+      _line(Offset(left, y), Offset(right - 1, y), ink);
       return right;
     }
     final textLeft = left + _separatorPadding + 5;
-    _line(Offset(left, y), Offset(textLeft - 5, y), _ink);
+    _line(Offset(left, y), Offset(textLeft - 5, y), ink);
     final textRight = textLeft + size.width;
     if (textRight + 5 < right - 1) {
-      _line(Offset(textRight + 5, y), Offset(right - 1, y), _ink);
+      _line(Offset(textRight + 5, y), Offset(right - 1, y), ink);
     }
     _text(section.title, separatorStyle, textLeft, y - size.height / 2);
     return textRight;
@@ -790,6 +798,9 @@ class _GanttPainter {
     final undone = _color('undone', 'BackGroundColor') ??
         _color('task.unstarted', 'BackGroundColor') ??
         const Color(0xFFFFFFFF);
+    // Interrupted tasks are filled first and the open share drawn on top, so
+    // a clear colour leaves them whole.
+    if (segments.length > 1 && undone.a == 0) done = worked;
     for (final (x1, x2) in segments) {
       final split = (x1 + done).clamp(x1, x2);
       if (split > x1) area(outline(x1, split), fill);
@@ -875,9 +886,11 @@ class _GanttPainter {
       rect: rect,
       text: '',
       textStyle: noteStyle,
+      shadow:
+          parseShadow(style.value('ganttDiagram', 'note', 'Shadowing')) ?? 0,
       fill: _color('note', 'BackGroundColor') ?? const Color(0xFFFEFFDD),
       stroke: _color('note', 'LineColor') ?? _ink,
-      strokeWidth: 0.5,
+      strokeWidth: style.number('ganttDiagram', 'note', 'LineThickness') ?? 0.5,
       foldSize: 10,
     ));
     block.paint(shapes, rect.topLeft + const Offset(_notePadding, 5),

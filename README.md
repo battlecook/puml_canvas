@@ -316,6 +316,13 @@ forms as arrow `[#color]` modifiers; `defaultFontSize` accepts an integer.
 | `participantBorderColor`           | color | Actor box stroke                                    |
 | `noteBackgroundColor`              | color | Note fill                                           |
 | `noteBorderColor`                  | color | Note stroke                                         |
+| `shadowing`                        | bool or number | Shadows, 3 pixels away by default          |
+| `participantPadding`               | number | Room on both sides of participant boxes            |
+| `titleBorderColor`, `legendFontColor`, … | | Colours, fonts, `BorderThickness` and `BorderRoundCorner` of `title`, `legend`, `header`, `footer` and `caption` |
+| `handwritten`                      | bool  | Uneven lines                                        |
+
+Two colours make a gradient: `#red-blue` runs down, `#red|blue` to the
+right, and `/` and `\` along the diagonals.
 
 ### Class, object and ER diagrams
 
@@ -433,8 +440,7 @@ The parser recognises them by a `state` declaration or by `[*]`, `[H]` or
 | Colours            | `state A #pink;line:red;line.dashed`, `##[dashed]blue`  |
 | Others             | notes, `frame`, `json`, `hide empty description`, `skinparam stateDiagramEdgeLabelStyle node`, `<style> stateDiagram` |
 
-State names are unique in the whole diagram. Gradients are drawn in their
-first colour.
+State names are unique in the whole diagram.
 
 ### Timing diagrams
 
@@ -555,7 +561,7 @@ several lines;
 `<style>` knows `node`, `rootNode`, `leafNode`, `boxless`, `arrow`,
 `:depth(n)`, `.name` and `.name *` with colours, fonts, `Padding`, `Margin`,
 `RoundCorner`, `LineStyle`, `LineThickness`, `MaximumWidth` and
-`HorizontalAlignment`. Shadows and gradients are not drawn.
+`HorizontalAlignment`. Shadows and gradients are drawn.
 
 ### WBS
 
@@ -762,7 +768,8 @@ cells separated by `|`:
 | Sprite              | `<<name` ... `>>`, then `<<name>>`                  |
 
 Containers nest, and `{{salt ... }}` puts a wireframe into an activity or
-the label of an element. `!option handwritten true` is ignored.
+the label of an element. `!option handwritten true` draws uneven
+lines.
 
 ### Preprocessor
 
@@ -790,6 +797,14 @@ Expressions cover integers, strings, JSON arrays and objects, `+ - * /`,
 comparisons, `&& || !`, function calls, `defined(NAME)` and most of
 PlantUML's `%builtin()` functions. `%date()` names months in English, and
 `%getenv()` / `%filename()` are always empty.
+
+`!theme name` selects one of PlantUML's 43 themes, such as `cerulean`,
+`plain` or `sketchy`; `%get_all_theme()` lists them. Skin parameters and
+styles after the theme override it. `$success()`, `$failure()` and
+`$warning()` colour messages in the themes that have them.
+`!theme name from path` loads `path/puml-theme-name.puml` with the
+`FileLoader`. Themes name fonts such as Verdana; where one is missing, the
+`fontFamily` of `PumlView` is used.
 
 `$variables` and calls are expanded everywhere; `!define` macros are left
 alone inside double quotes.

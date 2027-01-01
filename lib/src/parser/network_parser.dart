@@ -121,6 +121,10 @@ class NetworkParser extends LineBodyParser {
   }
 
   NetworkDiagram _build() {
+    final shadow = skinparams['shadowing'];
+    if (shadow != null && style.value('root', '', 'Shadowing') == null) {
+      style.addBlock('root {\nShadowing $shadow\n}');
+    }
     final fontColor = skinparams['defaultfontcolor'];
     if (fontColor != null && style.value('root', '', 'FontColor') == null) {
       style.addBlock('root {\nFontColor $fontColor\n}');

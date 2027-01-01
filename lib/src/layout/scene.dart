@@ -9,18 +9,25 @@ class Scene {
 
   /// Factor to draw [shapes] with; [size] includes it.
   final double scale;
+
+  /// Whether to draw uneven lines.
+  final bool handwritten;
+
   const Scene({
     required this.size,
     required this.shapes,
     this.background,
     this.scale = 1,
+    this.handwritten = false,
   });
 
   static const empty = Scene(size: Size.zero, shapes: []);
 }
 
 sealed class SceneShape {
-  const SceneShape();
+  /// How far down and to the right the shadow lies; 0 draws none.
+  final double shadow;
+  const SceneShape({this.shadow = 0});
 }
 
 class SceneBox extends SceneShape {
@@ -39,6 +46,7 @@ class SceneBox extends SceneShape {
   final double? labelInset;
 
   const SceneBox({
+    super.shadow,
     this.cornerRadius = 0,
     this.notch = 0,
     this.labelInset,
@@ -60,7 +68,11 @@ class SceneNote extends SceneShape {
   final double strokeWidth;
   final double foldSize;
 
+  /// Of the corners that are not folded.
+  final double cornerRadius;
+
   const SceneNote({
+    super.shadow,
     required this.rect,
     required this.text,
     required this.textStyle,
@@ -68,6 +80,7 @@ class SceneNote extends SceneShape {
     this.stroke = const Color(0xFF000000),
     this.strokeWidth = 1.0,
     this.foldSize = 8.0,
+    this.cornerRadius = 0,
   });
 }
 
@@ -100,6 +113,7 @@ class SceneSymbol extends SceneShape {
   final bool labelOnTop;
 
   const SceneSymbol({
+    super.shadow,
     required this.rect,
     required this.label,
     required this.labelStyle,
@@ -121,6 +135,7 @@ class SceneEllipse extends SceneShape {
   final double strokeWidth;
 
   const SceneEllipse({
+    super.shadow,
     required this.rect,
     required this.label,
     required this.textStyle,
@@ -143,6 +158,7 @@ class SceneDiamond extends SceneShape {
   final double strokeWidth;
 
   const SceneDiamond({
+    super.shadow,
     required this.rect,
     this.cornerDepth,
     this.label,
@@ -179,6 +195,7 @@ class SceneCircle extends SceneShape {
   final bool ring;
 
   const SceneCircle({
+    super.shadow,
     required this.center,
     required this.radius,
     this.fill = const Color(0xFF000000),
@@ -198,6 +215,7 @@ class SceneRoundedBox extends SceneShape {
   final double cornerRadius;
 
   const SceneRoundedBox({
+    super.shadow,
     required this.rect,
     this.label,
     required this.textStyle,
@@ -216,12 +234,16 @@ class SceneSpot extends SceneShape {
   final Color fill;
   final Color stroke;
 
+  /// Of the letter.
+  final Color ink;
+
   const SceneSpot({
     required this.center,
     required this.radius,
     required this.letter,
     required this.fill,
     this.stroke = const Color(0xFF000000),
+    this.ink = const Color(0xFF000000),
   });
 }
 
@@ -268,6 +290,7 @@ class ScenePath extends SceneShape {
   final (double, double)? dash;
 
   const ScenePath({
+    super.shadow,
     required this.path,
     this.fill = const Color(0x00000000),
     this.stroke = const Color(0xFF000000),
@@ -285,6 +308,7 @@ class ScenePolygon extends SceneShape {
   final double strokeWidth;
 
   const ScenePolygon({
+    super.shadow,
     required this.points,
     this.closed = true,
     this.fill = const Color(0x00000000),

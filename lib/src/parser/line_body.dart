@@ -7,11 +7,15 @@ import '../text/colors.dart' as text_colors;
 import '../text/pictures.dart';
 import '../text/sprite_codec.dart';
 import '../text/style_block.dart';
+import '../text/theme.dart';
 import 'parser.dart' show ParserException;
 
 typedef SourceLine = ({String text, int line, int column});
 
 RegExp _re(String pattern) => RegExp('^$pattern', caseSensitive: false);
+
+/// The skin parameter the preprocessor turns `!theme` into.
+const themeParam = 'puml-theme';
 
 /// Shared machinery for diagram bodies that are parsed line by line: cursor,
 /// comments, `<style>`, skinparam and the title/header/... decorations.
@@ -98,10 +102,62 @@ abstract class LineBodyParser {
     }
     m = _re(r'skinparam\s+((?:<<.*?>>|\S)+)\s+(.+)$').firstMatch(s);
     if (m != null) {
-      skinparams[m[1]!.toLowerCase()] = m[2]!.trim();
+      final name = m[1]!.toLowerCase(), value = m[2]!.trim();
+      if (name == themeParam) {
+        _useTheme(value);
+      } else {
+        skinparams[name] = value;
+      }
       return true;
     }
     return _parseDecoration(s);
+  }
+
+  static final _look = RegExp(
+      r'color|font|thickness|roundcorner|shadowing|padding|dpi|handwritten');
+
+  /// A theme replaces the looks set before it.
+  void _useTheme(String name) {
+    final theme = PumlTheme.of(name);
+    style.theme = theme;
+    skinparams.removeWhere((key, _) => key.contains(_look));
+    if (theme != null) skinparams.addAll(theme.skinparams);
+  }
+
+  BlockLook? _blockLook(String name) {
+    String? read(String skin, String property) =>
+        skinparams['$name$skin'] ?? style.value('document', name, property);
+    final values = [
+      read('backgroundcolor', 'BackgroundColor'),
+      read('bordercolor', 'LineColor'),
+      read('borderthickness', 'LineThickness'),
+      read('borderroundcorner', 'RoundCorner'),
+      read('fontcolor', 'FontColor'),
+      read('fontsize', 'FontSize'),
+      read('fontname', 'FontName'),
+      read('fontstyle', 'FontStyle'),
+    ];
+    if (values.every((v) => v == null)) return null;
+    Color? color(String? v) => v == null
+        ? null
+        : v.toLowerCase() == 'transparent'
+            ? const Color(0x00000000)
+            : text_colors.tryParseColor(v);
+    double? number(String? v) {
+      final n = double.tryParse(v ?? '');
+      return n == null || !n.isFinite ? null : n.clamp(0, 1000);
+    }
+
+    return BlockLook(
+      fill: color(values[0]),
+      stroke: color(values[1]),
+      strokeWidth: number(values[2]),
+      corner: number(values[3]),
+      fontColor: color(values[4]),
+      fontSize: number(values[5]),
+      fontName: values[6],
+      fontStyle: values[7]?.toLowerCase(),
+    );
   }
 
   bool _readScale(String s) {
@@ -239,7 +295,9 @@ abstract class LineBodyParser {
   }
 
   DiagramDecorations buildDecorations() {
-    final background = skinparams['backgroundcolor'];
+    final background = skinparams['backgroundcolor'] ??
+        style.value('document', '', 'BackgroundColor') ??
+        style.value('root', '', 'BackgroundColor');
     final fontSize = skinparams['defaultfontsize'];
     final dpi = double.tryParse(skinparams['dpi'] ?? '');
     return DiagramDecorations(
@@ -250,11 +308,27 @@ abstract class LineBodyParser {
       legend: legend,
       mainframe: mainframe,
       sprites: sprites,
+      looks: {
+        for (final name in const [
+          'title',
+          'header',
+          'footer',
+          'legend',
+          'caption',
+          'mainframe',
+        ])
+          if (_blockLook(name) case final look?) name: look,
+      },
+      theme: style.theme,
+      handwritten: skinparams['handwritten']?.toLowerCase() == 'true',
       scale:
           scale ?? (dpi == null || dpi <= 0 ? null : Scale(factor: dpi / 96)),
       skin: SkinParams(
-        backgroundColor:
-            background == null ? null : text_colors.tryParseColor(background),
+        backgroundColor: background == null
+            ? null
+            : background.toLowerCase() == 'transparent'
+                ? const Color(0x00000000)
+                : text_colors.tryParseColor(background),
         defaultFontSize: fontSize == null ? null : double.tryParse(fontSize),
       ),
     );
