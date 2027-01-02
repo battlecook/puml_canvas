@@ -1,21 +1,71 @@
 # puml_canvas
 
 A native [PlantUML](https://plantuml.com/)-compatible diagram renderer for
-Flutter. Parses a subset of the PlantUML language directly in Dart and paints
-the result onto a `CustomPaint` canvas — **no server, no WebView, no
-JavaScript bridge**.
+Flutter. Parses the PlantUML language directly in Dart and paints the result
+onto a `CustomPaint` canvas — **no server, no WebView, no JavaScript bridge**.
 
 > `puml_canvas` is an independent reimplementation that accepts PlantUML's
 > textual syntax. It is **not affiliated with, sponsored by, or endorsed by the
 > PlantUML project**. "PlantUML" is a trademark of its respective owner; the
 > name is used here only to describe input syntax compatibility.
 
+## Compared with PlantUML
+
+The same source, drawn by `puml_canvas` on the left and by the official Java
+program (1.2026.10) on the right.
+
+**Sequence**
+
+<img src="https://raw.githubusercontent.com/battlecook/puml_canvas/main/doc/images/sequence.png" width="760" alt="Sequence diagram drawn by puml_canvas and by PlantUML">
+
+**Class**
+
+<img src="https://raw.githubusercontent.com/battlecook/puml_canvas/main/doc/images/class.png" width="760" alt="Class diagram drawn by puml_canvas and by PlantUML">
+
+**Component**
+
+<img src="https://raw.githubusercontent.com/battlecook/puml_canvas/main/doc/images/component.png" width="640" alt="Component diagram drawn by puml_canvas and by PlantUML">
+
+**State**
+
+<img src="https://raw.githubusercontent.com/battlecook/puml_canvas/main/doc/images/state.png" width="394" alt="State diagram drawn by puml_canvas and by PlantUML">
+
+**Activity**
+
+<img src="https://raw.githubusercontent.com/battlecook/puml_canvas/main/doc/images/activity.png" width="760" alt="Activity diagram drawn by puml_canvas and by PlantUML">
+
+**Gantt**
+
+<img src="https://raw.githubusercontent.com/battlecook/puml_canvas/main/doc/images/gantt.png" width="760" alt="Gantt diagram drawn by puml_canvas and by PlantUML">
+
+**Mindmap**
+
+<img src="https://raw.githubusercontent.com/battlecook/puml_canvas/main/doc/images/mindmap.png" width="760" alt="Mindmap diagram drawn by puml_canvas and by PlantUML">
+
+**JSON**
+
+<img src="https://raw.githubusercontent.com/battlecook/puml_canvas/main/doc/images/json.png" width="760" alt="JSON diagram drawn by puml_canvas and by PlantUML">
+
+More than 90% of the 748 samples of the example app have the same texts as the
+official output and about the same size (within a third). It is not a
+pixel-perfect copy: fonts differ, and elements of larger graphs can end up in
+another order, for instance when links lead into a container and back out. The
+pictures were made without Graphviz, with the layout engine that PlantUML
+brings along; with Graphviz its layouts can differ.
+
+The sources are in [`tool/showcase`](https://github.com/battlecook/puml_canvas/tree/main/tool/showcase).
+To compare your own, run the app in `example/`: it shows both next to each
+other. It gets the official picture from plantuml.com, so it sends the source
+there. The package itself never goes online.
+
 ## Features
 
 - Pure-Dart pipeline: `source → lexer → parser → AST → layout → scene → renderer → widget`.
-- Sequence diagrams: messages (solid/dashed), self-messages, notes
-  (`left of` / `right of` / `over`), `activate`/`deactivate` bars, and
-  group blocks (`alt` / `opt` / `loop` / `par`) with nesting and `else` branches.
+- Sequence, class, object, ER, use case, component, deployment, activity,
+  state, timing, Archimate, Gantt, mindmap, WBS, network, JSON, YAML, EBNF,
+  regex and Salt wireframe diagrams.
+- `!theme`, `skinparam`, `<style>`, the preprocessor, sprites, gradients,
+  shadows and handwritten style.
 - Runs offline on every Flutter target: mobile, desktop, web.
 - Test-friendly: a `TextMeasurer` abstraction lets layout be unit-tested
   without a Flutter binding; rendering is verified with golden tests.
@@ -26,12 +76,8 @@ Add `puml_canvas` to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  puml_canvas:
-    git:
-      url: https://github.com/battlecook/puml_canvas.git
+  puml_canvas: ^0.14.1
 ```
-
-(Once published to pub.dev the dependency line will be `puml_canvas: ^x.y.z`.)
 
 ## Usage
 

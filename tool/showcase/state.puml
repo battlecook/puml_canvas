@@ -1,0 +1,13 @@
+@startuml
+[*] --> Idle
+state Active {
+  [*] --> Loading
+  Loading --> Ready : done
+  Ready --> Loading : refresh
+}
+Idle --> Active : start
+Active --> Done : stop
+Active --> Failed : error
+Done --> [*]
+Failed --> [*]
+@enduml

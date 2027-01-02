@@ -1,6 +1,6 @@
 name: puml_canvas
 description: "A native PlantUML-compatible diagram renderer for Flutter. Parses PUML in Dart and paints directly onto a Canvas — no server, no WebView."
-version: 0.14.0
+version: 0.14.1
 homepage: https://github.com/battlecook/puml_canvas
 repository: https://github.com/battlecook/puml_canvas
 issue_tracker: https://github.com/battlecook/puml_canvas/issues
@@ -11,6 +11,18 @@ topics:
   - diagram
   - rendering
   - canvas
+
+screenshots:
+  - description: 'Sequence diagram, puml_canvas on the left, PlantUML on the right'
+    path: doc/images/sequence.png
+  - description: 'Class diagram, puml_canvas on the left, PlantUML on the right'
+    path: doc/images/class.png
+  - description: 'Component diagram, puml_canvas on the left, PlantUML on the right'
+    path: doc/images/component.png
+  - description: 'State diagram, puml_canvas on the left, PlantUML on the right'
+    path: doc/images/state.png
+  - description: 'Activity diagram, puml_canvas on the left, PlantUML on the right'
+    path: doc/images/activity.png
 
 environment:
   sdk: ^3.6.0

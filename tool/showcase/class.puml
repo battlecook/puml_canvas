@@ -1,0 +1,26 @@
+@startuml
+interface Shape {
+  +area(): double
+}
+abstract class Base {
+  #name: String
+  +describe(): String
+}
+class Circle {
+  -radius: double
+  +area(): double
+}
+class Square {
+  -side: double
+  +area(): double
+}
+enum Color {
+  RED
+  GREEN
+  BLUE
+}
+Shape <|.. Base
+Base <|-- Circle
+Base <|-- Square
+Base "1" o-- "0..1" Color : filled with
+@enduml

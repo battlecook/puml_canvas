@@ -1,0 +1,18 @@
+@startuml
+actor User
+participant "Web Client" as W
+participant "API Server" as S
+database Store as DB
+
+User -> W : sign in
+W -> S ++ : POST /login
+S -> DB ++ : find user
+DB --> S -- : row
+alt valid credentials
+  S --> W : 200 OK
+else invalid
+  S --> W : 401 Unauthorized
+end
+deactivate S
+note right of W : the token is\nkept in memory
+@enduml

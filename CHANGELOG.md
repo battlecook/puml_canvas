@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.1
+
+- README shows diagrams next to the output of the official PlantUML program
+  and lists all supported diagram types. No code changes.
+
 ## 0.14.0
 
 ### Added

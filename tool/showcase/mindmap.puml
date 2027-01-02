@@ -1,0 +1,15 @@
+@startmindmap
+* Release
+** Code
+*** Parser
+*** Layout
+** Tests
+*** Unit
+*** Golden
+left side
+** Docs
+*** Readme
+** Publish
+*** Tag
+*** pub.dev
+@endmindmap

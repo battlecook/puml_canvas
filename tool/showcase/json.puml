@@ -1,0 +1,11 @@
+@startjson
+{
+  "name": "puml_canvas",
+  "offline": true,
+  "platforms": ["android", "ios", "web", "desktop"],
+  "author": {
+    "account": "battlecook",
+    "language": "Dart"
+  }
+}
+@endjson

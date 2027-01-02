@@ -1,0 +1,18 @@
+@startuml
+start
+:Receive order;
+if (In stock?) then (yes)
+  fork
+    :Pack goods;
+  fork again
+    :Send invoice;
+  end fork
+else (no)
+  :Order from supplier;
+endif
+while (Paid?) is (no)
+  :Send reminder;
+endwhile (yes)
+:Ship;
+stop
+@enduml

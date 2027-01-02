@@ -1,0 +1,20 @@
+@startuml
+actor Customer
+package "Front end" {
+  [Web shop] as Web
+  [Mobile app] as App
+}
+cloud Backend {
+  [Gateway]
+  [Orders]
+  [Payments]
+}
+database "Orders DB" as DB
+Customer --> Web
+Customer --> App
+Web --> Gateway : HTTPS
+App --> Gateway : HTTPS
+Gateway --> Orders
+Gateway --> Payments
+Orders --> DB
+@enduml

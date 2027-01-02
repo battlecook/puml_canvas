@@ -1,0 +1,14 @@
+@startgantt
+Project starts 2026-03-02
+saturday are closed
+sunday are closed
+-- Design --
+[Research] requires 4 days
+[Prototype] requires 5 days
+[Prototype] starts at [Research]'s end
+-- Build --
+[Implementation] requires 8 days
+[Implementation] starts at [Prototype]'s end
+[Implementation] is colored in LightGreen
+[Release] happens at [Implementation]'s end
+@endgantt
